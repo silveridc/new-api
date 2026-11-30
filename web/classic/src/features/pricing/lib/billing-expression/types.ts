@@ -28,18 +28,18 @@ export const TOKEN_VARIABLES = [
   'img_o',
   'ai',
   'ao',
-] as const
-export type TokenVariable = (typeof TOKEN_VARIABLES)[number]
-export const BILLING_VARIABLES = [...TOKEN_VARIABLES, 'image_count'] as const
-export type BillingVariable = (typeof BILLING_VARIABLES)[number]
+] as const;
+export type TokenVariable = (typeof TOKEN_VARIABLES)[number];
+export const BILLING_VARIABLES = [...TOKEN_VARIABLES, 'image_count'] as const;
+export type BillingVariable = (typeof BILLING_VARIABLES)[number];
 export const TIME_FUNCTIONS = [
   'hour',
   'minute',
   'weekday',
   'month',
   'day',
-] as const
-export type TimeFunction = (typeof TIME_FUNCTIONS)[number]
+] as const;
+export type TimeFunction = (typeof TIME_FUNCTIONS)[number];
 export const BILLING_FUNCTIONS: Readonly<Record<string, number>> = {
   tier: 2,
   fixed: 1,
@@ -57,94 +57,89 @@ export const BILLING_FUNCTIONS: Readonly<Record<string, number>> = {
   abs: 1,
   ceil: 1,
   floor: 1,
-}
+};
 
 export type ExpressionNode = (
   | {
-      kind: 'literal'
-      value: string | number | boolean | null
-      integer?: boolean
+      kind: 'literal';
+      value: string | number | boolean | null;
+      integer?: boolean;
     }
   | { kind: 'variable'; name: BillingVariable }
   | { kind: 'call'; name: string; args: ExpressionNode[] }
   | { kind: 'unary'; operator: string; operand: ExpressionNode }
   | {
-      kind: 'binary'
-      operator: string
-      left: ExpressionNode
-      right: ExpressionNode
+      kind: 'binary';
+      operator: string;
+      left: ExpressionNode;
+      right: ExpressionNode;
     }
   | {
-      kind: 'conditional'
-      condition: ExpressionNode
-      yes: ExpressionNode
-      no: ExpressionNode
+      kind: 'conditional';
+      condition: ExpressionNode;
+      yes: ExpressionNode;
+      no: ExpressionNode;
     }
-) & { start: number; end: number }
+) & { start: number; end: number };
 
 export type DiagnosticCode =
-  | 'syntax'
-  | 'unsupported'
-  | 'missing_context'
-  | 'type'
-  | 'number'
-  | 'limit'
+  'syntax' | 'unsupported' | 'missing_context' | 'type' | 'number' | 'limit';
 export type ExpressionDiagnostic = {
-  code: DiagnosticCode
-  detail: string
-  position?: number
-}
+  code: DiagnosticCode;
+  detail: string;
+  position?: number;
+};
 export class BillingExpressionError extends Error {
   constructor(readonly diagnostic: ExpressionDiagnostic) {
-    super(diagnostic.detail)
+    super(diagnostic.detail);
   }
 }
 
 export type BillingRequestRule = {
-  cond: string
-  multiplier: number
-  matched: boolean
-}
+  cond: string;
+  multiplier: number;
+  matched: boolean;
+};
 export type CompiledBillingExpression = {
-  status: 'ready'
-  source: string
-  version: 1
-  ast: ExpressionNode
-  variables: ReadonlySet<BillingVariable>
-  functions: ReadonlySet<string>
+  status: 'ready';
+  source: string;
+  version: 1;
+  ast: ExpressionNode;
+  variables: ReadonlySet<BillingVariable>;
+  functions: ReadonlySet<string>;
   requestRules: {
-    node: ExpressionNode
-    condition: ExpressionNode
-    multiplier: number
-    cond: string
-  }[]
-}
+    node: ExpressionNode;
+    condition: ExpressionNode;
+    multiplier: number;
+    cond: string;
+  }[];
+};
 export type ExpressionFailure = {
-  status: 'unsupported' | 'invalid' | 'missing_context'
-  diagnostic: ExpressionDiagnostic
-}
-export type CompilationResult = CompiledBillingExpression | ExpressionFailure
+  status: 'unsupported' | 'invalid' | 'missing_context';
+  diagnostic: ExpressionDiagnostic;
+};
+export type CompilationResult = CompiledBillingExpression | ExpressionFailure;
 export type BillingSimulationContext = {
-  imageCount?: number
+  imageCount?: number;
   /** Already normalized billable counts; no implicit cache subtraction. */
-  tokens?: Partial<Record<TokenVariable, number>>
+  tokens?: Partial<Record<TokenVariable, number>>;
   /** Absent means unknown. An explicitly provided empty request means empty. */
-  request?: { body?: unknown; headers?: Record<string, string> }
-  usage?: Record<string, unknown>
-  now?: Date
-}
+  request?: { body?: unknown; headers?: Record<string, string> };
+  usage?: Record<string, unknown>;
+  now?: Date;
+};
 export type BillingEvaluationResult =
   | ExpressionFailure
   | {
-      status: 'success'
+      status: 'success';
       /** Token expressions are unscaled; task expressions already return cost. */
-      cost: number
-      billingUnit: 'token' | 'request'
-      fixedPrice?: number
-      imageCount?: number
-      matchedTier: string
-      requestRules: BillingRequestRule[]
-    }
+      cost: number;
+      billingUnit: 'token' | 'request';
+      fixedPrice?: number;
+      imageCount?: number;
+      matchedTier: string;
+      requestRules: BillingRequestRule[];
+    };
 
 export function expressionFailure(error: unknown): ExpressionFailure {
   const diagnostic =
@@ -153,60 +148,60 @@ export function expressionFailure(error: unknown): ExpressionFailure {
       : {
           code: 'syntax' as const,
           detail: error instanceof Error ? error.message : String(error),
-        }
-  let status: ExpressionFailure['status'] = 'invalid'
-  if (diagnostic.code === 'missing_context') status = 'missing_context'
+        };
+  let status: ExpressionFailure['status'] = 'invalid';
+  if (diagnostic.code === 'missing_context') status = 'missing_context';
   if (diagnostic.code === 'unsupported' || diagnostic.code === 'limit') {
-    status = 'unsupported'
+    status = 'unsupported';
   }
-  return { status, diagnostic }
+  return { status, diagnostic };
 }
 
 export function visitExpression(
   node: ExpressionNode,
-  visitor: (node: ExpressionNode) => void
+  visitor: (node: ExpressionNode) => void,
 ): void {
   // Postorder matches the backend's instrumentation; bound traversal as well
   // as parsing so long left-associative expressions cannot exhaust the stack.
-  const stack = [{ node, visited: false, depth: 0 }]
+  const stack = [{ node, visited: false, depth: 0 }];
   while (stack.length > 0) {
-    const entry = stack.pop()
-    if (!entry) break
+    const entry = stack.pop();
+    if (!entry) break;
     if (entry.depth > 256) {
       throw new BillingExpressionError({
         code: 'limit',
         detail: 'expression depth',
-      })
+      });
     }
     if (entry.visited) {
-      visitor(entry.node)
-      continue
+      visitor(entry.node);
+      continue;
     }
-    stack.push({ ...entry, visited: true })
-    const children: ExpressionNode[] = []
-    if (entry.node.kind === 'call') children.push(...entry.node.args)
-    if (entry.node.kind === 'unary') children.push(entry.node.operand)
+    stack.push({ ...entry, visited: true });
+    const children: ExpressionNode[] = [];
+    if (entry.node.kind === 'call') children.push(...entry.node.args);
+    if (entry.node.kind === 'unary') children.push(entry.node.operand);
     if (entry.node.kind === 'binary') {
-      children.push(entry.node.left, entry.node.right)
+      children.push(entry.node.left, entry.node.right);
     }
     if (entry.node.kind === 'conditional') {
-      children.push(entry.node.condition, entry.node.yes, entry.node.no)
+      children.push(entry.node.condition, entry.node.yes, entry.node.no);
     }
     for (const child of children.reverse()) {
-      stack.push({ node: child, visited: false, depth: entry.depth + 1 })
+      stack.push({ node: child, visited: false, depth: entry.depth + 1 });
     }
   }
 }
 
 export function expressionDependencies(node: ExpressionNode): {
-  variables: Set<BillingVariable>
-  functions: Set<string>
+  variables: Set<BillingVariable>;
+  functions: Set<string>;
 } {
-  const variables = new Set<BillingVariable>()
-  const functions = new Set<string>()
+  const variables = new Set<BillingVariable>();
+  const functions = new Set<string>();
   visitExpression(node, (part) => {
-    if (part.kind === 'variable') variables.add(part.name)
-    if (part.kind === 'call') functions.add(part.name)
-  })
-  return { variables, functions }
+    if (part.kind === 'variable') variables.add(part.name);
+    if (part.kind === 'call') functions.add(part.name);
+  });
+  return { variables, functions };
 }

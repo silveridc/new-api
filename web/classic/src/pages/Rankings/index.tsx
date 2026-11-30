@@ -45,10 +45,16 @@ import {
 } from '../../services/rankings';
 import VendorLabel from './VendorLabel';
 import RankingTrendCharts from './RankingTrendCharts';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { RankingPeriod, RankingsSnapshot } from '../../services/rankings';
+
+type ModelRow = ReturnType<typeof buildModelRows>[number];
+type VendorRow = ReturnType<typeof buildVendorRows>[number];
+type MoverRow = ReturnType<typeof buildMoverRows>[number];
 
 const { Text, Title } = Typography;
 
-function growthTag(label, value) {
+function growthTag(label: string, value: number): React.ReactElement {
   if (label === '-') return <Text type='tertiary'>-</Text>;
   const color = value > 0 ? 'green' : value < 0 ? 'red' : 'grey';
   return <Tag color={color}>{label}</Tag>;
@@ -56,25 +62,32 @@ function growthTag(label, value) {
 
 export default function Rankings() {
   const { t } = useTranslation();
-  const [period, setPeriod] = useState(DEFAULT_RANKING_PERIOD);
+  const [period, setPeriod] = useState<RankingPeriod>(DEFAULT_RANKING_PERIOD);
   const [loading, setLoading] = useState(false);
-  const [snapshot, setSnapshot] = useState(null);
+  const [snapshot, setSnapshot] = useState<RankingsSnapshot | null>(null);
 
-  const loadRankings = useCallback(async (nextPeriod) => {
-    setLoading(true);
-    try {
-      const data = await getRankings(nextPeriod);
-      setSnapshot(data);
-    } catch (error) {
-      setSnapshot(null);
-      showError(error.message || t('获取排行榜数据失败'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadRankings = useCallback(
+    async (nextPeriod: RankingPeriod): Promise<void> => {
+      setLoading(true);
+      try {
+        const data = await getRankings(nextPeriod);
+        setSnapshot(data);
+      } catch (error) {
+        setSnapshot(null);
+        showError(
+          error instanceof Error && error.message
+            ? error.message
+            : t('获取排行榜数据失败'),
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    loadRankings(period);
+    void loadRankings(period);
   }, [period, loadRankings]);
 
   const modelRows = buildModelRows(snapshot?.models);
@@ -82,61 +95,66 @@ export default function Rankings() {
   const moverRows = buildMoverRows(snapshot?.top_movers);
   const dropperRows = buildMoverRows(snapshot?.top_droppers);
 
-  const modelColumns = [
+  const modelColumns: ColumnProps<ModelRow>[] = [
     {
       title: t('排名'),
       dataIndex: 'display_rank',
       width: 90,
-      render: (text, record) =>
+      render: (_text: unknown, record) =>
         record.is_new ? (
           <Tag color='blue'>{t('新上榜')}</Tag>
         ) : (
-          <Text strong>{text}</Text>
+          <Text strong>{record.display_rank}</Text>
         ),
     },
     {
       title: t('模型'),
       dataIndex: 'model_name',
-      render: (text, record) => (
+      render: (_text: unknown, record) => (
         <VendorLabel icon={record.vendor_icon}>
-          <Text strong>{text}</Text>
+          <Text strong>{record.model_name}</Text>
         </VendorLabel>
       ),
     },
     {
       title: t('厂商'),
       dataIndex: 'vendor',
-      render: (text, record) => (
-        <VendorLabel icon={record.vendor_icon}>{text}</VendorLabel>
+      render: (_text: unknown, record) => (
+        <VendorLabel icon={record.vendor_icon}>{record.vendor}</VendorLabel>
       ),
     },
     { title: t('分类'), dataIndex: 'category' },
     {
       title: t('Tokens'),
       dataIndex: 'total_tokens_label',
-      render: (text) => <Text>{text}</Text>,
+      render: (_text: unknown, record) => (
+        <Text>{record.total_tokens_label}</Text>
+      ),
     },
     { title: t('份额'), dataIndex: 'share_label' },
     {
       title: t('环比'),
       dataIndex: 'growth_label',
-      render: (text, record) => growthTag(text, record.growth_pct),
+      render: (_text: unknown, record) =>
+        growthTag(record.growth_label, record.growth_pct),
     },
   ];
 
-  const vendorColumns = [
+  const vendorColumns: ColumnProps<VendorRow>[] = [
     {
       title: t('排名'),
       dataIndex: 'display_rank',
       width: 90,
-      render: (text) => <Text strong>{text}</Text>,
+      render: (_text: unknown, record) => (
+        <Text strong>{record.display_rank}</Text>
+      ),
     },
     {
       title: t('厂商'),
       dataIndex: 'vendor',
-      render: (text, record) => (
+      render: (_text: unknown, record) => (
         <VendorLabel icon={record.vendor_icon}>
-          <Text strong>{text}</Text>
+          <Text strong>{record.vendor}</Text>
         </VendorLabel>
       ),
     },
@@ -144,8 +162,8 @@ export default function Rankings() {
     {
       title: t('最热门模型'),
       dataIndex: 'top_model',
-      render: (text, record) => (
-        <VendorLabel icon={record.vendor_icon}>{text}</VendorLabel>
+      render: (_text: unknown, record) => (
+        <VendorLabel icon={record.vendor_icon}>{record.top_model}</VendorLabel>
       ),
     },
     { title: t('Tokens'), dataIndex: 'total_tokens_label' },
@@ -153,31 +171,34 @@ export default function Rankings() {
     {
       title: t('环比'),
       dataIndex: 'growth_label',
-      render: (text, record) => growthTag(text, record.growth_pct),
+      render: (_text: unknown, record) =>
+        growthTag(record.growth_label, record.growth_pct),
     },
   ];
 
-  const moverColumns = [
+  const moverColumns: ColumnProps<MoverRow>[] = [
     {
       title: t('当前排名'),
       dataIndex: 'current_rank',
       width: 100,
-      render: (text) => <Text strong>#{text}</Text>,
+      render: (_text: unknown, record) => (
+        <Text strong>#{record.current_rank}</Text>
+      ),
     },
     {
       title: t('模型'),
       dataIndex: 'model_name',
-      render: (text, record) => (
+      render: (_text: unknown, record) => (
         <VendorLabel icon={record.vendor_icon}>
-          <Text strong>{text}</Text>
+          <Text strong>{record.model_name}</Text>
         </VendorLabel>
       ),
     },
     {
       title: t('厂商'),
       dataIndex: 'vendor',
-      render: (text, record) => (
-        <VendorLabel icon={record.vendor_icon}>{text}</VendorLabel>
+      render: (_text: unknown, record) => (
+        <VendorLabel icon={record.vendor_icon}>{record.vendor}</VendorLabel>
       ),
     },
     { title: t('Tokens 环比'), dataIndex: 'growth_label' },
@@ -186,7 +207,15 @@ export default function Rankings() {
   const periodSelector = (
     <Select
       value={period}
-      onChange={(value) => setPeriod(value)}
+      onChange={(value) => {
+        if (
+          value === 'today' ||
+          value === 'week' ||
+          value === 'month' ||
+          value === 'year'
+        )
+          setPeriod(value);
+      }}
       optionList={RANKING_PERIODS.map((p) => ({ ...p, label: t(p.label) }))}
       style={{ width: 140 }}
       aria-label={t('时间范围')}
@@ -199,9 +228,7 @@ export default function Rankings() {
         <Col xs={24} sm={16}>
           <Title heading={4}>{t('模型排行榜')}</Title>
           <Text type='tertiary' size='small'>
-            {t(
-              '基于时间窗口内的 Tokens 用量统计（服务端缓存约 5 分钟刷新）。',
-            )}
+            {t('基于时间窗口内的 Tokens 用量统计（服务端缓存约 5 分钟刷新）。')}
           </Text>
         </Col>
         <Col xs={24} sm={8}>
@@ -210,7 +237,9 @@ export default function Rankings() {
             <Button
               icon={<IconRefresh />}
               loading={loading}
-              onClick={() => loadRankings(period)}
+              onClick={() => {
+                void loadRankings(period);
+              }}
             >
               {t('刷新')}
             </Button>
@@ -237,20 +266,18 @@ export default function Rankings() {
               />
             </Tabs.TabPane>
             <Tabs.TabPane tab={t('模型调用排行')} itemKey='models'>
-              <Table
+              <Table<ModelRow>
                 columns={modelColumns}
                 dataSource={modelRows}
                 rowKey='key'
                 loading={loading}
                 pagination={modelRows.length > 10 ? { pageSize: 10 } : false}
                 size='small'
-                empty={
-                  <Empty description={t('当前时间范围内暂无数据')} />
-                }
+                empty={<Empty description={t('当前时间范围内暂无数据')} />}
               />
             </Tabs.TabPane>
             <Tabs.TabPane tab={t('厂商市场份额')} itemKey='vendors'>
-              <Table
+              <Table<VendorRow>
                 columns={vendorColumns}
                 dataSource={vendorRows}
                 rowKey='key'
@@ -266,7 +293,7 @@ export default function Rankings() {
                   <Title heading={6} style={{ marginBottom: 8 }}>
                     {t('上升最快')}
                   </Title>
-                  <Table
+                  <Table<MoverRow>
                     columns={moverColumns}
                     dataSource={moverRows}
                     rowKey='key'
@@ -280,7 +307,7 @@ export default function Rankings() {
                   <Title heading={6} style={{ marginBottom: 8 }}>
                     {t('下降最快')}
                   </Title>
-                  <Table
+                  <Table<MoverRow>
                     columns={moverColumns}
                     dataSource={dropperRows}
                     rowKey='key'

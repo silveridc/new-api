@@ -17,58 +17,51 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-/**
- * 系统更新的本地持久化层（对齐新版 web/src/features/system-update/store.ts）。
- *
- * 两块存储，别混用：
- * - `system-update:v1` 是「最近一次检查的结果快照」，全站共享、与用户无关，
- *   写它的是检查逻辑，读它的是所有界面；失败的尝试也要写（lastAttemptAt 前移），
- *   这样切标签页/重挂载不会把 GitHub 接口再锤一遍。
- * - `system-update-preferences:v1` 是「按用户 id 忽略哪些 tag」，多标签页要互相同步，
- *   所以额外监听 window 的 storage 事件（该事件只在**其它**标签页写入时触发）。
- *
- * 读到的数据必须整体校验后再用：schema 不合就退回空态，宁当没存过，
- * 也不能让脏数据把「有更新」的判定带偏。localStorage 在隐私模式/被禁用时会抛，
- * 所有访问都要 try/catch —— 存储不可用只是丢了缓存，功能还得能用。
- */
-
 import { UPDATE_CHECK_ERROR_CODES } from '../services/systemUpdate';
+import type {
+  SystemRelease,
+  SystemUpdateErrorCode,
+} from '../services/systemUpdate';
 
+export interface SystemUpdateSnapshot {
+  release: SystemRelease | null;
+  lastCheckedAt: number;
+  lastAttemptAt: number;
+  error: SystemUpdateErrorCode | null;
+}
+type StoreListener = () => void;
+
+// The snapshot is shared; ignored versions belong to each user and sync across tabs.
 export const SNAPSHOT_STORAGE_KEY = 'system-update:v1';
 export const PREFERENCES_STORAGE_KEY = 'system-update-preferences:v1';
-
-const ERROR_CODES = new Set(UPDATE_CHECK_ERROR_CODES);
+const ERROR_CODES = new Set<string>(UPDATE_CHECK_ERROR_CODES);
 const USER_ID_PATTERN = /^[1-9]\d*$/;
 
-function safeGet(key) {
+function safeGet(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
-
-function safeSet(key, value) {
+function safeSet(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
-    /* 存储被禁用时只用内存态。 */
+    /* Storage is optional. */
   }
 }
-
-function safeRemove(key) {
+function safeRemove(key: string): void {
   try {
     localStorage.removeItem(key);
   } catch {
-    /* 同上。 */
+    /* Storage is optional. */
   }
 }
-
-function isPlainObject(value) {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-
-function normalizeRelease(value) {
+function normalizeRelease(value: unknown): SystemRelease | null {
   if (!isPlainObject(value)) return null;
   if (typeof value.tag_name !== 'string' || !value.tag_name.trim()) return null;
   if (typeof value.prerelease !== 'boolean') return null;
@@ -81,9 +74,8 @@ function normalizeRelease(value) {
     (publishedAt !== null &&
       (typeof publishedAt !== 'string' ||
         Number.isNaN(Date.parse(publishedAt))))
-  ) {
+  )
     return null;
-  }
   return {
     tag_name: value.tag_name.trim(),
     name,
@@ -93,40 +85,54 @@ function normalizeRelease(value) {
   };
 }
 
-/**
- * 快照校验（对齐 updateSnapshotSchema 的 refine：lastCheckedAt <= lastAttemptAt <= now）。
- * 时间倒挂说明数据被手改过或跨了时钟，直接当作没存过。
- */
-export function normalizeSnapshot(value, now = Date.now()) {
+/** The whole persisted shape is checked; lastCheckedAt <= lastAttemptAt <= now. */
+export function normalizeSnapshot(
+  value: unknown,
+  now = Date.now(),
+): SystemUpdateSnapshot | null {
   if (!isPlainObject(value)) return null;
-  if (!('release' in value) || !Number.isFinite(value.lastCheckedAt))
+  if (
+    !('release' in value) ||
+    typeof value.lastCheckedAt !== 'number' ||
+    !Number.isFinite(value.lastCheckedAt)
+  )
     return null;
-  if (!Number.isFinite(value.lastAttemptAt)) return null;
+  if (
+    typeof value.lastAttemptAt !== 'number' ||
+    !Number.isFinite(value.lastAttemptAt)
+  )
+    return null;
   if (
     value.lastCheckedAt < 0 ||
     value.lastAttemptAt < 0 ||
     value.lastCheckedAt > value.lastAttemptAt ||
     value.lastAttemptAt > now
-  ) {
+  )
     return null;
-  }
   if (value.release !== null && !normalizeRelease(value.release)) return null;
-  // error 键必须存在（对齐 zod 的 nullable 而非 optional）：写入方永远会给出
-  // null 或四种错误码之一，缺键说明这是别的形状的数据，整体拒绝。
-  if (value.error !== null && !ERROR_CODES.has(value.error)) return null;
+  const error = value.error;
+  // Presence is mandatory: undefined is not one of the four persisted error codes.
+  if (
+    error !== null &&
+    error !== 'network' &&
+    error !== 'rate-limit' &&
+    error !== 'timeout' &&
+    error !== 'payload'
+  )
+    return null;
+  if (error !== null && !ERROR_CODES.has(error)) return null;
   return {
     release: value.release === null ? null : normalizeRelease(value.release),
     lastCheckedAt: value.lastCheckedAt,
     lastAttemptAt: value.lastAttemptAt,
-    error: value.error,
+    error,
   };
 }
 
-let snapshot = null;
+let snapshot: SystemUpdateSnapshot | null = null;
 let snapshotLoaded = false;
-const snapshotListeners = new Set();
-
-function loadSnapshot() {
+const snapshotListeners = new Set<StoreListener>();
+function loadSnapshot(): void {
   if (snapshotLoaded) return;
   snapshotLoaded = true;
   const raw = safeGet(SNAPSHOT_STORAGE_KEY);
@@ -137,45 +143,38 @@ function loadSnapshot() {
     snapshot = null;
   }
 }
-
-export function getSnapshot() {
+export function getSnapshot(): SystemUpdateSnapshot | null {
   loadSnapshot();
   return snapshot;
 }
-
-/** 成功与失败都写：失败时保留上一次的 release，只把 lastAttemptAt 前移。 */
-export function setSnapshot(next) {
+/** Failures keep the previous release but advance lastAttemptAt too. */
+export function setSnapshot(next: unknown): SystemUpdateSnapshot | null {
   const valid = normalizeSnapshot(next);
   snapshot = valid;
   snapshotLoaded = true;
-  if (!valid) {
-    safeRemove(SNAPSHOT_STORAGE_KEY);
-  } else {
-    safeSet(SNAPSHOT_STORAGE_KEY, JSON.stringify(valid));
-  }
+  if (!valid) safeRemove(SNAPSHOT_STORAGE_KEY);
+  else safeSet(SNAPSHOT_STORAGE_KEY, JSON.stringify(valid));
   emit(snapshotListeners);
   return valid;
 }
-
-export function subscribeSnapshot(listener) {
+export function subscribeSnapshot(listener: StoreListener): () => boolean {
   snapshotListeners.add(listener);
   return () => snapshotListeners.delete(listener);
 }
 
-let ignoredByUserId = {};
+let ignoredByUserId: Record<string, string[]> = {};
 let preferencesLoaded = false;
-const preferenceListeners = new Set();
+const preferenceListeners = new Set<StoreListener>();
 let storageWatchers = 0;
-
-function normalizePreferences(value) {
+function normalizePreferences(value: unknown): Record<string, string[]> | null {
   if (!isPlainObject(value)) return null;
   const source = value.ignoredVersionsByUserId;
   if (!isPlainObject(source)) return null;
-  const result = {};
+  const result: Record<string, string[]> = {};
   for (const [userId, tags] of Object.entries(source)) {
     if (!USER_ID_PATTERN.test(userId) || !Array.isArray(tags)) return null;
-    const cleaned = [];
-    for (const tag of tags) {
+    const cleaned: string[] = [];
+    for (const tag of tags as unknown[]) {
       if (typeof tag !== 'string' || !tag) return null;
       if (!cleaned.includes(tag)) cleaned.push(tag);
     }
@@ -183,8 +182,7 @@ function normalizePreferences(value) {
   }
   return result;
 }
-
-function loadPreferences() {
+function loadPreferences(): void {
   if (preferencesLoaded) return;
   preferencesLoaded = true;
   const raw = safeGet(PREFERENCES_STORAGE_KEY);
@@ -195,32 +193,28 @@ function loadPreferences() {
     ignoredByUserId = {};
   }
 }
-
-/** 返回该用户忽略的 tag 列表（副本，调用方改动不影响 store）。 */
-export function getIgnoredVersions(userId) {
+export function getIgnoredVersions(
+  userId: string | number | null | undefined,
+): string[] {
   loadPreferences();
   if (!userId) return [];
   return [...(ignoredByUserId[String(userId)] || [])];
 }
-
-/**
- * 设置忽略状态。返回值表示是否真的发生了变化——新版用同一个判断跳过无谓的写入，
- * 避免每次打开对话框都往 localStorage 砸一发并触发跨标签页广播。
- */
-export function setVersionIgnored(userId, tag, ignored) {
+/** Returns false without a write when the ignored state has not changed. */
+export function setVersionIgnored(
+  userId: string | number | null | undefined,
+  tag: string,
+  ignored: boolean,
+): boolean {
   loadPreferences();
   if (!userId || !tag || !USER_ID_PATTERN.test(String(userId))) return false;
   const key = String(userId);
   const tags = ignoredByUserId[key] || [];
   if (tags.includes(tag) === ignored) return false;
-
   const nextTags = ignored ? [...tags, tag] : tags.filter((v) => v !== tag);
   ignoredByUserId = { ...ignoredByUserId };
-  if (nextTags.length) {
-    ignoredByUserId[key] = nextTags;
-  } else {
-    delete ignoredByUserId[key];
-  }
+  if (nextTags.length) ignoredByUserId[key] = nextTags;
+  else delete ignoredByUserId[key];
   safeSet(
     PREFERENCES_STORAGE_KEY,
     JSON.stringify({ ignoredVersionsByUserId: ignoredByUserId }),
@@ -228,15 +222,10 @@ export function setVersionIgnored(userId, tag, ignored) {
   emit(preferenceListeners);
   return true;
 }
-
-function emit(listeners) {
-  for (const listener of [...listeners]) {
-    listener();
-  }
+function emit(listeners: Set<StoreListener>): void {
+  for (const listener of [...listeners]) listener();
 }
-
-function handleStorageEvent(event) {
-  // event.key === null 是「整站存储被清空」，这时也必须重新加载。
+function handleStorageEvent(event: StorageEvent): void {
   if (
     event.key === PREFERENCES_STORAGE_KEY ||
     event.key === SNAPSHOT_STORAGE_KEY ||
@@ -250,13 +239,15 @@ function handleStorageEvent(event) {
     emit(snapshotListeners);
   }
 }
-
-/**
- * 顶栏按钮和设置页共用同一份数据，所以 window 的 storage 监听只注册一个（引用计数），
- * 最后一个订阅者退订时再摘掉。
- */
-export function subscribeSystemUpdates({ onSnapshot, onPreferences }) {
-  const unsubscribers = [];
+/** Reference-count the single storage listener used by all update surfaces. */
+export function subscribeSystemUpdates({
+  onSnapshot,
+  onPreferences,
+}: {
+  onSnapshot?: StoreListener;
+  onPreferences?: StoreListener;
+}): () => void {
+  const unsubscribers: (() => boolean)[] = [];
   if (onSnapshot) {
     loadSnapshot();
     unsubscribers.push(subscribeSnapshot(onSnapshot));
@@ -267,33 +258,25 @@ export function subscribeSystemUpdates({ onSnapshot, onPreferences }) {
   }
   if (storageWatchers === 0) {
     window.addEventListener('storage', handleStorageEvent);
-    // 首次挂载即对齐一次：另一标签页可能已经写过而本标签页还没读过。
     preferencesLoaded = false;
     loadPreferences();
     snapshotLoaded = false;
     loadSnapshot();
   }
   storageWatchers += 1;
-
   return () => {
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     storageWatchers -= 1;
-    if (storageWatchers === 0) {
+    if (storageWatchers === 0)
       window.removeEventListener('storage', handleStorageEvent);
-    }
   };
 }
-
-function subscribePreferences(listener) {
+function subscribePreferences(listener: StoreListener): () => boolean {
   preferenceListeners.add(listener);
   return () => preferenceListeners.delete(listener);
 }
-
-/**
- * 清空两块数据并**放弃内存缓存**（下次读取会重新回源 localStorage）。
- * 生产路径不用它，单测靠它把模块级状态复位到「刚打开页面」的样子。
- */
-export function clearSystemUpdateStorage() {
+/** Drop persisted and in-memory caches (used by focused regression tests). */
+export function clearSystemUpdateStorage(): void {
   snapshot = null;
   snapshotLoaded = false;
   ignoredByUserId = {};

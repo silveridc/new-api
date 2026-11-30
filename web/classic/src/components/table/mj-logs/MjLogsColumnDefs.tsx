@@ -18,6 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { TFunction } from 'i18next';
+import type { MjLogRow, LogColumn } from '../../../types/logs';
+import type { MjLogsData } from '../../../hooks/mj-logs/useMjLogsData';
 import { Button, Progress, Tag, Typography } from '@douyinfe/semi-ui';
 import {
   Palette,
@@ -63,10 +66,10 @@ const colors = [
   'teal',
   'violet',
   'yellow',
-];
+] as const;
 
 // Render functions
-function renderType(type, t) {
+function renderType(type: string, t: TFunction) {
   switch (type) {
     case 'IMAGINE':
       return (
@@ -193,7 +196,7 @@ function renderType(type, t) {
   }
 }
 
-function renderCode(code, t) {
+function renderCode(code: number, t: TFunction) {
   switch (code) {
     case 1:
       return (
@@ -232,7 +235,7 @@ function renderCode(code, t) {
   }
 }
 
-function renderStatus(type, t) {
+function renderStatus(type: string, t: TFunction) {
   switch (type) {
     case 'SUCCESS':
       return (
@@ -287,7 +290,7 @@ function renderStatus(type, t) {
   }
 }
 
-const renderTimestamp = (timestampInSeconds) => {
+const renderTimestamp = (timestampInSeconds: number) => {
   const date = new Date(timestampInSeconds * 1000);
   const year = date.getFullYear();
   const month = ('0' + (date.getMonth() + 1)).slice(-2);
@@ -299,14 +302,14 @@ const renderTimestamp = (timestampInSeconds) => {
   return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
 };
 
-function renderDuration(submit_time, finishTime, t) {
+function renderDuration(submit_time: number, finishTime: number, t: TFunction) {
   if (!submit_time || !finishTime) return 'N/A';
 
   const start = new Date(submit_time);
   const finish = new Date(finishTime);
-  const durationMs = finish - start;
+  const durationMs = finish.getTime() - start.getTime();
   const durationSec = (durationMs / 1000).toFixed(1);
-  const color = durationSec > 60 ? 'red' : 'green';
+  const color = Number(durationSec) > 60 ? 'red' : 'green';
 
   return (
     <Tag color={color} shape='circle' prefixIcon={<Clock size={14} />}>
@@ -322,13 +325,22 @@ export const getMjLogsColumns = ({
   openContentModal,
   openImageModal,
   isAdminUser,
-}) => {
+}: Pick<
+  MjLogsData,
+  | 't'
+  | 'COLUMN_KEYS'
+  | 'copyText'
+  | 'openContentModal'
+  | 'openImageModal'
+  | 'isAdminUser'
+>): LogColumn<MjLogRow>[] => {
   return [
     {
       key: COLUMN_KEYS.SUBMIT_TIME,
       title: t('提交时间'),
       dataIndex: 'submit_time',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.submit_time;
         return <div>{renderTimestamp(text / 1000)}</div>;
       },
     },
@@ -336,7 +348,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.DURATION,
       title: t('花费时间'),
       dataIndex: 'finish_time',
-      render: (finish, record) => {
+      render: (_value, record) => {
+        const finish = record.finish_time;
         return renderDuration(record.submit_time, finish, t);
       },
     },
@@ -344,15 +357,16 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.CHANNEL,
       title: t('渠道'),
       dataIndex: 'channel_id',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.channel_id;
         return isAdminUser ? (
           <div>
             <Tag
-              color={colors[parseInt(text) % colors.length]}
+              color={colors[parseInt(String(text)) % colors.length]}
               shape='circle'
               prefixIcon={<Hash size={14} />}
               onClick={() => {
-                copyText(text);
+                void copyText(text);
               }}
             >
               {' '}
@@ -368,7 +382,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.TYPE,
       title: t('类型'),
       dataIndex: 'action',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.action;
         return <div>{renderType(text, t)}</div>;
       },
     },
@@ -376,7 +391,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.TASK_ID,
       title: t('任务ID'),
       dataIndex: 'mj_id',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.mj_id;
         return <div>{text}</div>;
       },
     },
@@ -384,7 +400,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.SUBMIT_RESULT,
       title: t('提交结果'),
       dataIndex: 'code',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.code;
         return isAdminUser ? <div>{renderCode(text, t)}</div> : <></>;
       },
     },
@@ -392,7 +409,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.TASK_STATUS,
       title: t('任务状态'),
       dataIndex: 'status',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.status;
         return <div>{renderStatus(text, t)}</div>;
       },
     },
@@ -400,7 +418,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.PROGRESS,
       title: t('进度'),
       dataIndex: 'progress',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.progress;
         return (
           <div>
             {
@@ -408,7 +427,7 @@ export const getMjLogsColumns = ({
                 stroke={
                   record.status === 'FAILURE'
                     ? 'var(--semi-color-warning)'
-                    : null
+                    : undefined
                 }
                 percent={text ? parseInt(text.replace('%', '')) : 0}
                 showInfo={true}
@@ -424,7 +443,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.IMAGE,
       title: t('结果图片'),
       dataIndex: 'image_url',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.image_url;
         if (!text) {
           return t('无');
         }
@@ -444,7 +464,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.PROMPT,
       title: 'Prompt',
       dataIndex: 'prompt',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.prompt;
         if (!text) {
           return t('无');
         }
@@ -466,7 +487,8 @@ export const getMjLogsColumns = ({
       key: COLUMN_KEYS.PROMPT_EN,
       title: 'PromptEn',
       dataIndex: 'prompt_en',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.prompt_en;
         if (!text) {
           return t('无');
         }
@@ -489,7 +511,8 @@ export const getMjLogsColumns = ({
       title: t('失败原因'),
       dataIndex: 'fail_reason',
       fixed: 'right',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.fail_reason;
         if (!text) {
           return t('无');
         }

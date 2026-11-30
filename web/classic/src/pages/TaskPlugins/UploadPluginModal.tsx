@@ -16,6 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 import React, { useEffect, useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
+import type { TaskPluginDetail } from '../../services/taskPlugins';
+import type { UploadPluginModalProps } from '../../types/task-plugins-pages';
+import { taskPluginErrorMessage } from '../../types/task-plugins-pages';
 import { useTranslation } from 'react-i18next';
 import {
   Banner,
@@ -43,19 +47,25 @@ import {
 
 const MAX_ICON_BYTES = 512 * 1024;
 
-function readFileText(file) {
+function readFileText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('read failed'));
+    };
     reader.onerror = () => reject(reader.error || new Error('read failed'));
     reader.readAsText(file);
   });
 }
 
-function readFileDataUri(file) {
+function readFileDataUri(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('read failed'));
+    };
     reader.onerror = () => reject(reader.error || new Error('read failed'));
     reader.readAsDataURL(file);
   });
@@ -69,7 +79,12 @@ function readFileDataUri(file) {
  * 后端是拿 moejs 真跑过声明才得到这三项的，比前端静态猜可靠；
  * 真正让插件能发请求的是「绑定渠道」，所以提示落在绑定动作上。
  */
-const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
+const UploadPluginModal = ({
+  visible,
+  onClose,
+  initialKey,
+  onUploaded,
+}: UploadPluginModalProps) => {
   const { t } = useTranslation();
   const [source, setSource] = useState('');
   const [fileName, setFileName] = useState('');
@@ -80,9 +95,9 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
   const [submitting, setSubmitting] = useState(false);
   const [activating, setActivating] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState(null);
-  const sourceInputRef = useRef(null);
-  const iconInputRef = useRef(null);
+  const [result, setResult] = useState<TaskPluginDetail | null>(null);
+  const sourceInputRef = useRef<HTMLInputElement | null>(null);
+  const iconInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (visible) {
@@ -96,7 +111,7 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
     }
   }, [visible, initialKey]);
 
-  const handleSourceFile = async (event) => {
+  const handleSourceFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -115,7 +130,7 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
     }
   };
 
-  const handleIconFile = async (event) => {
+  const handleIconFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -157,7 +172,7 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
             : t('无法抓取插件源码：主机可能限制了跨域请求或不可达'),
         );
       } else {
-        setError(fetchError.message);
+        setError(taskPluginErrorMessage(fetchError));
       }
     } finally {
       setImporting(false);
@@ -172,21 +187,21 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
       setResult(detail);
       await onUploaded?.();
     } catch (submitError) {
-      setError(submitError.message);
+      setError(taskPluginErrorMessage(submitError));
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleActivate = async () => {
-    if (!result) return;
+    if (!result?.meta.version) return;
     setActivating(true);
     try {
       await activateTaskPlugin(result.meta.key, result.meta.version);
       await onUploaded?.();
       onClose();
     } catch (activateError) {
-      setError(activateError.message);
+      setError(taskPluginErrorMessage(activateError));
     } finally {
       setActivating(false);
     }
@@ -210,7 +225,9 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
               theme='solid'
               type='primary'
               loading={activating}
-              onClick={handleActivate}
+              onClick={() => {
+                void handleActivate();
+              }}
             >
               {t('立即激活')}
             </Button>
@@ -222,7 +239,9 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
           closeIcon={null}
           description={
             needsActivation
-              ? t('该版本已保存但未激活。激活后才会替换当前版本，也可稍后在版本列表中激活。')
+              ? t(
+                  '该版本已保存但未激活。激活后才会替换当前版本，也可稍后在版本列表中激活。',
+                )
               : t('插件版本已激活')
           }
         />
@@ -237,7 +256,13 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
             row
             size='small'
             className='!mt-1'
-            data={getPluginAccessFacts(result.meta, t)}
+            data={getPluginAccessFacts(
+              {
+                ...result.meta,
+                allowedHosts: result.meta.allowedHosts ?? undefined,
+              },
+              t,
+            )}
           />
           <Typography.Text type='tertiary' size='small'>
             {t(
@@ -254,11 +279,7 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
 
   return (
     <Modal
-      title={
-        initialKey
-          ? t('上传插件新版本')
-          : t('上传任务插件')
-      }
+      title={initialKey ? t('上传插件新版本') : t('上传任务插件')}
       visible={visible}
       onCancel={onClose}
       width={720}
@@ -273,7 +294,9 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
           icon={<Upload size={14} />}
           loading={submitting}
           disabled={!source.trim()}
-          onClick={handleSubmit}
+          onClick={() => {
+            void handleSubmit();
+          }}
         >
           {t('上传')}
         </Button>,
@@ -293,14 +316,16 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
             {t('选择 .js 文件')}
           </Button>
           {fileName ? (
-            <Typography.Text small>{fileName}</Typography.Text>
+            <Typography.Text {...{ small: true }}>{fileName}</Typography.Text>
           ) : null}
           <input
             ref={sourceInputRef}
             type='file'
             accept='.js,.mjs,text/javascript'
             className='hidden'
-            onChange={handleSourceFile}
+            onChange={(event) => {
+              void handleSourceFile(event);
+            }}
           />
         </div>
         <div className='flex items-center gap-2'>
@@ -309,7 +334,12 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
             value={importUrl}
             onChange={setImportUrl}
           />
-          <Button loading={importing} onClick={handleImportUrl}>
+          <Button
+            loading={importing}
+            onClick={() => {
+              void handleImportUrl();
+            }}
+          >
             {t('抓取')}
           </Button>
         </div>
@@ -319,7 +349,8 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
               {t('插件源码')}
             </Typography.Text>
             <Typography.Text type='tertiary' size='small'>
-              {pluginSourceByteLength(source)} bytes / {MAX_PLUGIN_SOURCE_BYTES} bytes
+              {pluginSourceByteLength(source)} bytes / {MAX_PLUGIN_SOURCE_BYTES}{' '}
+              bytes
             </Typography.Text>
           </div>
           <Spin spinning={importing}>
@@ -344,7 +375,11 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
           {icon ? (
             <>
               <img src={icon} alt={t('插件图标')} className='h-8 w-8' />
-              <Button type='danger' theme='borderless' onClick={() => setIcon('')}>
+              <Button
+                type='danger'
+                theme='borderless'
+                onClick={() => setIcon('')}
+              >
                 {t('移除')}
               </Button>
             </>
@@ -354,7 +389,9 @@ const UploadPluginModal = ({ visible, onClose, initialKey, onUploaded }) => {
             type='file'
             accept='.svg,.png,image/svg+xml,image/png'
             className='hidden'
-            onChange={handleIconFile}
+            onChange={(event) => {
+              void handleIconFile(event);
+            }}
           />
         </div>
         <Input

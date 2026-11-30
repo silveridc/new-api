@@ -17,13 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { memo } from 'react';
+import { memo } from 'react';
+import type { PricingVendorIntroProps } from '../../../../../types/model-pricing';
 import PricingVendorIntro from './PricingVendorIntro';
 import PricingVendorIntroSkeleton from './PricingVendorIntroSkeleton';
 import { useMinimumLoadingTime } from '../../../../../hooks/common/useMinimumLoadingTime';
 
 const PricingVendorIntroWithSkeleton = memo(
-  ({ loading = false, filterVendor, ...restProps }) => {
+  ({
+    loading = false,
+    filterVendor,
+    ...restProps
+  }: PricingVendorIntroProps) => {
     const showSkeleton = useMinimumLoadingTime(loading);
 
     if (showSkeleton) {

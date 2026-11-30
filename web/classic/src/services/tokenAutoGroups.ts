@@ -17,7 +17,22 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { API } from '../helpers';
+import { API } from '../helpers/api-client';
+import { isObject, isList, isString, serviceData } from './dto';
+
+export interface TokenAutoGroups {
+  groups: string[];
+  maxCount: number;
+}
+export interface TokenAutoGroupsForm {
+  auto_groups_mode: 'inherit' | 'custom';
+  auto_groups: string[];
+}
+export interface TokenAutoGroupsInput {
+  group?: string;
+  auto_groups_mode?: string;
+  auto_groups?: string[] | null;
+}
 
 /**
  * 令牌 Auto 分组（auto_groups）。契约来源：
@@ -34,21 +49,21 @@ import { API } from '../helpers';
 // 与后端 setting.DefaultMaxTokenAutoGroups 对齐
 export const DEFAULT_MAX_TOKEN_AUTO_GROUPS = 5;
 
-const normalizeMaxCount = (value) =>
-  Number.isInteger(value) && value > 0 ? value : DEFAULT_MAX_TOKEN_AUTO_GROUPS;
+const normalizeMaxCount = (value: unknown): number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0
+    ? value
+    : DEFAULT_MAX_TOKEN_AUTO_GROUPS;
 
 /**
  * 拉取当前用户的全局 Auto 顺序与单令牌上限。
  * @returns {Promise<{groups: string[], maxCount: number}>}
  */
-export async function getTokenAutoGroups() {
+export async function getTokenAutoGroups(): Promise<TokenAutoGroups> {
   const res = await API.get('/api/token/auto-groups');
-  const { success, message, data } = res.data || {};
-  if (!success) {
-    throw new Error(message || 'Failed to load auto groups');
-  }
+  const raw = serviceData(res, 'Failed to load auto groups');
+  const data = isObject(raw) ? raw : {};
   return {
-    groups: Array.isArray(data?.groups) ? data.groups : [],
+    groups: isList(data.groups, isString) ? data.groups : [],
     maxCount: normalizeMaxCount(data?.max_count),
   };
 }
@@ -62,10 +77,10 @@ export async function getTokenAutoGroups() {
  * @returns {{auto_groups_mode: 'inherit'|'custom', auto_groups: string[]}}
  */
 export function deriveTokenAutoGroupsForm(
-  token,
-  availableGroups = [],
+  token: Pick<TokenAutoGroupsInput, 'auto_groups'> | null | undefined,
+  availableGroups: string[] = [],
   maxCount = DEFAULT_MAX_TOKEN_AUTO_GROUPS,
-) {
+): TokenAutoGroupsForm {
   const max = normalizeMaxCount(maxCount);
   const stored = Array.isArray(token?.auto_groups) ? token.auto_groups : [];
   // availableGroups 为空时视为「可选集未知」，不做可选性过滤，避免与分组列表
@@ -88,7 +103,9 @@ export function deriveTokenAutoGroupsForm(
  * @param {{group?: string, auto_groups_mode?: string, auto_groups?: string[]}} form
  * @returns {string[]}
  */
-export function buildTokenAutoGroupsPayload(form) {
+export function buildTokenAutoGroupsPayload(
+  form: TokenAutoGroupsInput | null | undefined,
+): string[] {
   if (
     form?.group === 'auto' &&
     form?.auto_groups_mode === 'custom' &&

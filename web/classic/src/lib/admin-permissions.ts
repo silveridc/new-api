@@ -16,27 +16,28 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ROLE } from './roles'
+import { ROLE } from './roles';
+import { isObject } from '../services/dto';
 
-export type AdminPermissionMatrix = Record<string, Record<string, boolean>>
-export type AdminCapabilities = AdminPermissionMatrix
+export type AdminPermissionMatrix = Record<string, Record<string, boolean>>;
+export type AdminCapabilities = AdminPermissionMatrix;
 
 // 本文件是从新版前端复制到 classic 的自包含副本，此处把对
 // `@/stores/auth-store` 的类型依赖改为本地最小定义，避免 classic
 // 反向依赖新前端的源码目录。
 export interface AuthUser {
-  id: number
-  role: number
+  id: number;
+  role: number;
   permissions?: {
-    admin_permissions?: AdminPermissionMatrix
-  }
+    admin_permissions?: AdminPermissionMatrix;
+  };
 }
 
 export const ADMIN_PERMISSION_RESOURCES = {
   AUDIT: 'audit',
   CHANNEL: 'channel',
   TASK_PLUGIN: 'task_plugin',
-} as const
+} as const;
 
 export const ADMIN_PERMISSION_ACTIONS = {
   READ: 'read',
@@ -45,110 +46,138 @@ export const ADMIN_PERMISSION_ACTIONS = {
   SENSITIVE_WRITE: 'sensitive_write',
   SECRET_VIEW: 'secret_view',
   BIND: 'bind',
-} as const
+} as const;
 
 // The role whose baseline grants are used as defaults in the permission editor.
-export const ADMIN_ROLE_KEY = 'admin'
+export const ADMIN_ROLE_KEY = 'admin';
 
 // The permission catalog (resources, actions, labels and role baselines) is owned
 // by the backend authz package and fetched from GET /api/authz/catalog. It is
 // intentionally NOT duplicated here so the schema stays defined in one place.
 // These types mirror the backend JSON shape.
 export interface PermissionActionDef {
-  action: string
-  label_key: string
-  description_key: string
+  action: string;
+  label_key: string;
+  description_key: string;
 }
 
 export interface PermissionResourceDef {
-  resource: string
-  label_key: string
-  actions: PermissionActionDef[]
+  resource: string;
+  label_key: string;
+  actions: PermissionActionDef[];
 }
 
 export interface PermissionRoleDef {
-  key: string
-  name: string
-  built_in: boolean
-  superuser: boolean
-  grants: AdminPermissionMatrix
+  key: string;
+  name: string;
+  description?: string;
+  built_in: boolean;
+  superuser: boolean;
+  enabled?: boolean;
+  grants: AdminPermissionMatrix;
 }
 
 export interface PermissionCatalog {
-  resources: PermissionResourceDef[]
-  roles: PermissionRoleDef[]
+  resources: PermissionResourceDef[];
+  roles: PermissionRoleDef[];
 }
 
 export const EMPTY_PERMISSION_CATALOG: PermissionCatalog = {
   resources: [],
   roles: [],
-}
+};
 
 export function hasPermission(
-  user: AuthUser | null | undefined,
+  user: { role?: unknown; permissions?: unknown } | null | undefined,
   resource: string,
-  action: string
+  action: string,
 ): boolean {
-  if (!user) return false
-  if (user.role === ROLE.SUPER_ADMIN) return true
-  return user.permissions?.admin_permissions?.[resource]?.[action] === true
+  if (!user || typeof user.role !== 'number' || user.role < ROLE.ADMIN)
+    return false;
+  if (user.role === ROLE.SUPER_ADMIN) return true;
+  if (resource === 'channel' && action === 'secret_view') return false;
+  const permissions = user.permissions;
+  if (!isObject(permissions) || !isObject(permissions.admin_permissions))
+    return false;
+  const actions = permissions.admin_permissions[resource];
+  return isObject(actions) && actions[action] === true;
+}
+
+const ADMIN_PAGE_RESOURCES = {
+  channel: 'channel',
+  subscription: 'billing',
+  models: 'model',
+  deployment: 'deployment',
+  redemption: 'redemption',
+  user: 'user',
+  systemInfo: 'log',
+  setting: 'ui_deployment',
+} as const;
+
+export type AdminPage = keyof typeof ADMIN_PAGE_RESOURCES;
+
+export function canAccessAdminPage(
+  user: { role?: unknown; permissions?: unknown } | null | undefined,
+  page: AdminPage,
+): boolean {
+  return hasPermission(user, ADMIN_PAGE_RESOURCES[page], 'read');
 }
 
 // roleGrants returns the baseline grant matrix for the given role key.
 export function roleGrants(
   catalog: PermissionCatalog,
-  roleKey: string
+  roleKey: string,
 ): AdminPermissionMatrix {
-  return catalog.roles.find((role) => role.key === roleKey)?.grants ?? {}
+  return catalog.roles.find((role) => role.key === roleKey)?.grants ?? {};
 }
 
 // normalizeAdminPermissions produces a full matrix for the catalog, filling any
 // value missing from `value` with the admin role's baseline grant.
 export function normalizeAdminPermissions(
   value: AdminPermissionMatrix | null | undefined,
-  catalog: PermissionCatalog
+  catalog: PermissionCatalog,
 ): AdminPermissionMatrix {
-  const baseline = roleGrants(catalog, ADMIN_ROLE_KEY)
-  const normalized: AdminPermissionMatrix = {}
+  const baseline = roleGrants(catalog, ADMIN_ROLE_KEY);
+  const normalized: AdminPermissionMatrix = {};
   for (const resource of catalog.resources) {
-    const actions: Record<string, boolean> = {}
+    const actions: Record<string, boolean> = {};
     for (const action of resource.actions) {
       actions[action.action] =
         value?.[resource.resource]?.[action.action] ??
         baseline[resource.resource]?.[action.action] ??
-        false
+        false;
     }
-    normalized[resource.resource] = actions
+    normalized[resource.resource] = actions;
   }
-  return normalized
+  return normalized;
 }
 
 // permissionMatrixToScopes lists the granted cells of a matrix as sorted
 // `resource:action` scope keys.
 export function permissionMatrixToScopes(
-  matrix: AdminPermissionMatrix
+  matrix: AdminPermissionMatrix,
 ): string[] {
-  const scopes: string[] = []
+  const scopes: string[] = [];
   for (const [resource, actions] of Object.entries(matrix)) {
     for (const [action, granted] of Object.entries(actions)) {
-      if (granted) scopes.push(`${resource}:${action}`)
+      if (granted) scopes.push(`${resource}:${action}`);
     }
   }
-  return scopes.sort()
+  return scopes.sort();
 }
 
 // scopesToPermissionMatrix is the inverse of permissionMatrixToScopes; keys
 // without a separator are ignored.
 export function scopesToPermissionMatrix(
-  scopes: readonly string[]
+  scopes: readonly string[],
 ): AdminPermissionMatrix {
-  const matrix: AdminPermissionMatrix = {}
+  const matrix: AdminPermissionMatrix = {};
   for (const scope of scopes) {
-    const separator = scope.indexOf(':')
-    if (separator <= 0) continue
-    const resource = scope.slice(0, separator)
-    const action = scope.slice(separator + 1)
-    matrix[resource] = { ...matrix[resource], [action]: true }
+    const separator = scope.indexOf(':');
+    if (separator <= 0) continue;
+    const resource = scope.slice(0, separator);
+    const action = scope.slice(separator + 1);
+    matrix[resource] = { ...matrix[resource], [action]: true };
   }
-  return matrix
+  return matrix;
 }

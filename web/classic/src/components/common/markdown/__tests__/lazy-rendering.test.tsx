@@ -23,19 +23,37 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import SystemUpdateDialog from '../../SystemUpdateDialog';
 import MessageContent from '../../../playground/MessageContent';
 import LazyMarkdownRenderer from '../LazyMarkdownRenderer';
+// Compile the real renderer during collection. React.lazy still suspends on
+// its first render; the interaction should not time the dependency transform.
+import '../MarkdownRenderer';
+
+import type { PlaygroundMessage } from '../../../../types/playground-message';
+import type { SystemUpdateDialogProps } from '../../SystemUpdateDialog';
 
 const { originalGetContext } = vi.hoisted(() => {
-  const originalGetContext = HTMLCanvasElement.prototype.getContext;
-  HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
-    fillStyle: '',
-    fillRect() {},
-    measureText: (text) => ({ width: String(text).length }),
-  }));
+  const originalGetContext = Object.getOwnPropertyDescriptor(
+    HTMLCanvasElement.prototype,
+    'getContext',
+  );
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    writable: true,
+    value: vi.fn(() => ({
+      fillStyle: '',
+      fillRect() {},
+      measureText: (text: string) => ({ width: text.length }),
+    })),
+  });
   return { originalGetContext };
 });
 
 afterAll(() => {
-  HTMLCanvasElement.prototype.getContext = originalGetContext;
+  if (originalGetContext)
+    Object.defineProperty(
+      HTMLCanvasElement.prototype,
+      'getContext',
+      originalGetContext,
+    );
 });
 
 describe('lazy markdown rendering', () => {
@@ -43,6 +61,9 @@ describe('lazy markdown rendering', () => {
     const { rerender } = render(
       <LazyMarkdownRenderer content='# Outdated draft' />,
     );
+    expect(
+      screen.queryByRole('heading', { name: 'Outdated draft' }),
+    ).not.toBeInTheDocument();
     rerender(
       <LazyMarkdownRenderer
         content={
@@ -72,10 +93,15 @@ describe('lazy markdown rendering', () => {
 
   it('preserves reasoning and the final reply when an assistant message finishes', async () => {
     const commonProps = {
+      className: '',
+      editValue: '',
+      onEditSave: vi.fn(),
+      onEditCancel: vi.fn(),
+      onEditValueChange: vi.fn(),
       styleState: { isMobile: false },
       onToggleReasoningExpansion: vi.fn(),
     };
-    const message = {
+    const message: PlaygroundMessage = {
       id: 'reply-1',
       role: 'assistant',
       status: 'incomplete',
@@ -113,12 +139,15 @@ describe('lazy markdown rendering', () => {
   });
 
   it('renders release notes only after the system update dialog opens', async () => {
-    const update = {
+    const update: NonNullable<SystemUpdateDialogProps['update']> = {
       currentVersion: 'v1.0.0',
       online: true,
       hasUpdate: true,
       comparison: 1,
       release: {
+        name: null,
+        published_at: null,
+        prerelease: false,
         tag_name: 'v1.0.1',
         body: '# Release notes\n\n- **Markdown rendering fixed**',
       },

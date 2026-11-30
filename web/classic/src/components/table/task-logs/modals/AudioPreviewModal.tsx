@@ -18,23 +18,25 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useState, useRef, useEffect } from 'react';
+import type { AudioClip } from '../../../../types/logs';
+import type { TaskLogsData } from '../../../../hooks/task-logs/useTaskLogsData';
 import { Modal, Typography, Tag, Button } from '@douyinfe/semi-ui';
 import { IconExternalOpen, IconCopy } from '@douyinfe/semi-icons';
 import { useTranslation } from 'react-i18next';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
-const formatDuration = (seconds) => {
+const formatDuration = (seconds: number) => {
   if (!seconds || seconds <= 0) return '--:--';
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
 };
 
-const AudioClipCard = ({ clip }) => {
+const AudioClipCard = ({ clip }: { clip: AudioClip }) => {
   const { t } = useTranslation();
   const [hasError, setHasError] = useState(false);
-  const audioRef = useRef(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
     setHasError(false);
@@ -69,7 +71,7 @@ const AudioClipCard = ({ clip }) => {
             flexShrink: 0,
           }}
           onError={(e) => {
-            e.target.style.display = 'none';
+            e.currentTarget.style.display = 'none';
           }}
         />
       )}
@@ -82,10 +84,14 @@ const AudioClipCard = ({ clip }) => {
             marginBottom: '4px',
           }}
         >
-          <Text strong ellipsis={{ showTooltip: true }} style={{ fontSize: 15 }}>
+          <Text
+            strong
+            ellipsis={{ showTooltip: true }}
+            style={{ fontSize: 15 }}
+          >
             {title}
           </Text>
-          {duration > 0 && (
+          {duration !== undefined && duration > 0 && (
             <Tag size='small' color='grey' shape='circle'>
               {formatDuration(duration)}
             </Tag>
@@ -126,7 +132,9 @@ const AudioClipCard = ({ clip }) => {
             <Button
               size='small'
               icon={<IconCopy />}
-              onClick={() => navigator.clipboard.writeText(audioUrl)}
+              onClick={() => {
+                void navigator.clipboard.writeText(audioUrl);
+              }}
             >
               {t('复制链接')}
             </Button>
@@ -146,7 +154,11 @@ const AudioClipCard = ({ clip }) => {
   );
 };
 
-const AudioPreviewModal = ({ isModalOpen, setIsModalOpen, audioClips }) => {
+const AudioPreviewModal = ({
+  isModalOpen,
+  setIsModalOpen,
+  audioClips,
+}: Pick<TaskLogsData, 'isModalOpen' | 'setIsModalOpen' | 'audioClips'>) => {
   const { t } = useTranslation();
   const clips = Array.isArray(audioClips) ? audioClips : [];
 
@@ -156,7 +168,7 @@ const AudioPreviewModal = ({ isModalOpen, setIsModalOpen, audioClips }) => {
       visible={isModalOpen}
       onOk={() => setIsModalOpen(false)}
       onCancel={() => setIsModalOpen(false)}
-      closable={null}
+      closable={false}
       footer={null}
       bodyStyle={{
         maxHeight: '70vh',

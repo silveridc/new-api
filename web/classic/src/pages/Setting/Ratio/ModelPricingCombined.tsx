@@ -17,13 +17,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState } from 'react';
 import { Radio, RadioGroup } from '@douyinfe/semi-ui';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { SettingsPageProps } from '../../../types/settings-pages';
 import ModelPricingEditor from './components/ModelPricingEditor';
 import ModelRatioSettings from './ModelRatioSettings';
 
-export default function ModelPricingCombined({ options, refresh }) {
+export default function ModelPricingCombined({
+  options,
+  refresh,
+}: SettingsPageProps) {
   const { t } = useTranslation();
   const [editMode, setEditMode] = useState('visual');
 
@@ -32,9 +36,10 @@ export default function ModelPricingCombined({ options, refresh }) {
       <div style={{ marginTop: 12, marginBottom: 16 }}>
         <RadioGroup
           type='button'
-          size='small'
           value={editMode}
-          onChange={(e) => setEditMode(e.target.value)}
+          onChange={(e) =>
+            setEditMode(e.target.value === 'manual' ? 'manual' : 'visual')
+          }
         >
           <Radio value='visual'>{t('可视化编辑')}</Radio>
           <Radio value='manual'>{t('手动编辑')}</Radio>

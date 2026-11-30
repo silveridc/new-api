@@ -17,17 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState } from 'react';
+import { useState } from 'react';
+import type { DeploymentMutationResult } from '../../../types/model-deployments';
+import { createCardProPagination } from '../../../helpers/utils';
+import { useIsMobile } from '../../../hooks/common/useIsMobile';
+import { useDeploymentsData } from '../../../hooks/model-deployments/useDeploymentsData';
 import CardPro from '../../common/ui/CardPro';
-import DeploymentsTable from './DeploymentsTable';
 import DeploymentsActions from './DeploymentsActions';
 import DeploymentsFilters from './DeploymentsFilters';
-import EditDeploymentModal from './modals/EditDeploymentModal';
-import CreateDeploymentModal from './modals/CreateDeploymentModal';
+import DeploymentsTable from './DeploymentsTable';
 import ColumnSelectorModal from './modals/ColumnSelectorModal';
-import { useDeploymentsData } from '../../../hooks/model-deployments/useDeploymentsData';
-import { useIsMobile } from '../../../hooks/common/useIsMobile';
-import { createCardProPagination } from '../../../helpers/utils';
+import CreateDeploymentModal from './modals/CreateDeploymentModal';
+import EditDeploymentModal from './modals/EditDeploymentModal';
 
 const DeploymentsPage = () => {
   const deploymentsData = useDeploymentsData();
@@ -73,11 +74,20 @@ const DeploymentsPage = () => {
     t,
   } = deploymentsData;
 
+  // HEAD wires onSuccess={refresh}, so the create-result object reaches the
+  // numeric page parameter unchanged. This assertion is deliberately local to
+  // that legacy mismatch; do not coerce/drop the result or widen refresh globally.
+  const refreshAfterCreate = refresh as (
+    result: DeploymentMutationResult,
+  ) => Promise<void>;
+
   return (
     <>
       {/* Modals */}
       <EditDeploymentModal
-        refresh={refresh}
+        refresh={() => {
+          void refresh();
+        }}
         editingDeployment={editingDeployment}
         visible={showEdit}
         handleClose={closeEdit}
@@ -86,7 +96,9 @@ const DeploymentsPage = () => {
       <CreateDeploymentModal
         visible={showCreateModal}
         onCancel={() => setShowCreateModal(false)}
-        onSuccess={refresh}
+        onSuccess={(result) => {
+          void refreshAfterCreate(result);
+        }}
         t={t}
       />
 

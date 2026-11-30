@@ -17,16 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { API } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-    post: vi.fn(),
-    put: vi.fn(),
-    delete: vi.fn(),
-  },
-}));
-
-vi.mock('../../helpers', () => ({ API }));
+import { calls as API, transport } from './http';
 
 import {
   TaskPluginUsageError,
@@ -46,7 +37,7 @@ import {
   getTaskPluginBindOptions,
 } from '../taskPlugins';
 
-const ok = (data) => ({ data: { success: true, message: '', data } });
+const ok = (data: unknown) => ({ data: { success: true, message: '', data } });
 
 describe('taskPlugins service contract', () => {
   beforeEach(() => {
@@ -55,7 +46,9 @@ describe('taskPlugins service contract', () => {
 
   describe('unwrapTaskPluginPayload', () => {
     it('returns payload.data on success', () => {
-      expect(unwrapTaskPluginPayload(ok([{ key: 'a' }]))).toEqual([{ key: 'a' }]);
+      expect(unwrapTaskPluginPayload(ok([{ key: 'a' }]))).toEqual([
+        { key: 'a' },
+      ]);
     });
 
     it('throws TaskPluginUsageError when data carries channels + in_flight_count', () => {
@@ -66,13 +59,15 @@ describe('taskPlugins service contract', () => {
           data: { channels: [{ id: 1, name: 'ch' }], in_flight_count: 3 },
         },
       };
-      let caught;
+      let caught: unknown;
       try {
         unwrapTaskPluginPayload(response);
       } catch (error) {
         caught = error;
       }
       expect(caught).toBeInstanceOf(TaskPluginUsageError);
+      if (!(caught instanceof TaskPluginUsageError))
+        throw new Error('Expected usage conflict');
       expect(caught.usage).toEqual({
         channels: [{ id: 1, name: 'ch' }],
         in_flight_count: 3,
@@ -87,13 +82,13 @@ describe('taskPlugins service contract', () => {
   });
 
   it('listTaskPlugins GETs /api/plugin/task and unwraps list', async () => {
-    API.get.mockResolvedValue(ok([{ meta: { key: 'a' } }]));
+    transport.get.mockResolvedValue(ok([{ meta: { key: 'a' } }]));
     await expect(listTaskPlugins()).resolves.toEqual([{ meta: { key: 'a' } }]);
     expect(API.get).toHaveBeenCalledWith('/api/plugin/task');
   });
 
   it('getTaskPlugin encodes key and sends optional version param', async () => {
-    API.get.mockResolvedValue(ok({ meta: { key: 'a b' } }));
+    transport.get.mockResolvedValue(ok({ meta: { key: 'a b' } }));
     await getTaskPlugin('a b');
     expect(API.get).toHaveBeenCalledWith('/api/plugin/task/a%20b', {
       params: undefined,
@@ -105,13 +100,13 @@ describe('taskPlugins service contract', () => {
   });
 
   it('getTaskPluginVersions GETs versions endpoint', async () => {
-    API.get.mockResolvedValue(ok([{ version: 'v1' }]));
+    transport.get.mockResolvedValue(ok([{ version: 'v1' }]));
     await getTaskPluginVersions('k1');
     expect(API.get).toHaveBeenCalledWith('/api/plugin/task/k1/versions');
   });
 
   it('uploadTaskPlugin POSTs source/remark/icon and omits empty icon', async () => {
-    API.post.mockResolvedValue(ok({ meta: { key: 'x' } }));
+    transport.post.mockResolvedValue(ok({ meta: { key: 'x' } }));
     await uploadTaskPlugin({ source: 'export default {}', remark: 'r1' });
     expect(API.post).toHaveBeenCalledWith('/api/plugin/task', {
       source: 'export default {}',
@@ -137,7 +132,7 @@ describe('taskPlugins service contract', () => {
   });
 
   it('activateTaskPlugin POSTs { version }', async () => {
-    API.post.mockResolvedValue(ok(null));
+    transport.post.mockResolvedValue(ok(null));
     await activateTaskPlugin('k', 'v2');
     expect(API.post).toHaveBeenCalledWith('/api/plugin/task/k/activate', {
       version: 'v2',
@@ -145,11 +140,15 @@ describe('taskPlugins service contract', () => {
   });
 
   it('setTaskPluginStatus posts body and maps cascade/force to query params', async () => {
-    API.post.mockResolvedValue(ok(null));
+    transport.post.mockResolvedValue(ok(null));
     await setTaskPluginStatus('k', false, { cascade: true, force: true });
-    expect(API.post).toHaveBeenCalledWith('/api/plugin/task/k/status', {
-      enabled: false,
-    }, { params: { cascade: true, force: true } });
+    expect(API.post).toHaveBeenCalledWith(
+      '/api/plugin/task/k/status',
+      {
+        enabled: false,
+      },
+      { params: { cascade: true, force: true } },
+    );
 
     await setTaskPluginStatus('k', true);
     expect(API.post).toHaveBeenLastCalledWith(
@@ -160,7 +159,7 @@ describe('taskPlugins service contract', () => {
   });
 
   it('deleteTaskPluginVersion DELETEs with encoded version and force param', async () => {
-    API.delete.mockResolvedValue(ok(null));
+    transport.delete.mockResolvedValue(ok(null));
     await deleteTaskPluginVersion('k', '1.0/beta', true);
     expect(API.delete).toHaveBeenCalledWith(
       '/api/plugin/task/k/versions/1.0%2Fbeta',
@@ -174,7 +173,7 @@ describe('taskPlugins service contract', () => {
   });
 
   it('dryRunTaskPlugin posts hook/member/args', async () => {
-    API.post.mockResolvedValue(ok({ output: 1 }));
+    transport.post.mockResolvedValue(ok({ output: 1 }));
     await dryRunTaskPlugin('k', { hook: 'fetch', member: 'm', args: [1] });
     expect(API.post).toHaveBeenCalledWith('/api/plugin/task/k/dryrun', {
       hook: 'fetch',
@@ -189,13 +188,15 @@ describe('taskPlugins service contract', () => {
   });
 
   it('marketplace sources GET/PUT wrap /api/plugin/task/marketplace/sources', async () => {
-    API.get.mockResolvedValue(ok([{ name: 'official', index_url: 'https://x' }]));
+    transport.get.mockResolvedValue(
+      ok([{ name: 'official', index_url: 'https://x' }]),
+    );
     await listMarketplaceSources();
     expect(API.get).toHaveBeenCalledWith(
       '/api/plugin/task/marketplace/sources',
     );
 
-    API.put.mockResolvedValue(ok([]));
+    transport.put.mockResolvedValue(ok([]));
     await updateMarketplaceSources([{ name: 'a', index_url: 'https://y' }]);
     expect(API.put).toHaveBeenCalledWith(
       '/api/plugin/task/marketplace/sources',
@@ -204,7 +205,7 @@ describe('taskPlugins service contract', () => {
   });
 
   it('enabled option reads/writes TaskPluginEnabled via /api/option/', async () => {
-    API.get.mockResolvedValue(
+    transport.get.mockResolvedValue(
       ok([
         { key: 'TaskPluginEnabled', value: 'true' },
         { key: 'Other', value: 'x' },
@@ -213,12 +214,12 @@ describe('taskPlugins service contract', () => {
     await expect(getTaskPluginEnabledOption()).resolves.toBe(true);
     expect(API.get).toHaveBeenCalledWith('/api/option/');
 
-    API.get.mockResolvedValue(
+    transport.get.mockResolvedValue(
       ok([{ key: 'TaskPluginEnabled', value: 'false' }]),
     );
     await expect(getTaskPluginEnabledOption()).resolves.toBe(false);
 
-    API.put.mockResolvedValue(ok(null));
+    transport.put.mockResolvedValue(ok(null));
     await setTaskPluginEnabledOption(false);
     expect(API.put).toHaveBeenCalledWith('/api/option/', {
       key: 'TaskPluginEnabled',
@@ -227,10 +228,11 @@ describe('taskPlugins service contract', () => {
   });
 
   it('getTaskPluginBindOptions GETs /api/task_plugin_options', async () => {
-    API.get.mockResolvedValue(ok([{ key: 'suno', name: 'Suno' }]));
-    await expect(getTaskPluginBindOptions()).resolves.toEqual([
-      { key: 'suno', name: 'Suno' },
-    ]);
+    const options = [
+      { key: 'suno', name: 'Suno', usageSchema: null, usageProfiles: null },
+    ];
+    transport.get.mockResolvedValue(ok(options));
+    await expect(getTaskPluginBindOptions()).resolves.toEqual(options);
     expect(API.get).toHaveBeenCalledWith('/api/task_plugin_options');
   });
 });

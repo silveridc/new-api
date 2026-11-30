@@ -21,8 +21,8 @@ import { useEffect, useState } from 'react';
 import { fetchTokenKeys, getServerAddress } from '../../helpers/token';
 import { showError } from '../../helpers';
 
-export function useTokenKeys(id) {
-  const [keys, setKeys] = useState([]);
+export function useTokenKeys(_id?: unknown) {
+  const [keys, setKeys] = useState<string[]>([]);
   const [serverAddress, setServerAddress] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
@@ -42,7 +42,7 @@ export function useTokenKeys(id) {
       setServerAddress(address);
     };
 
-    loadAllData();
+    void loadAllData();
   }, []);
 
   return { keys, serverAddress, isLoading };

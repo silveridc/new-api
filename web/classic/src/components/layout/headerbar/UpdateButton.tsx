@@ -35,17 +35,20 @@ import SystemUpdateDialog from '../../common/SystemUpdateDialog';
  *
  * 红点用 Badge 的 dot 形态而不是数字：一个站点最多只有「有 / 没有新版本」。
  */
-const UpdateButton = () => {
+import type { TFunction } from 'i18next';
+
+const UpdateButton = (): React.JSX.Element | null => {
   const { t } = useTranslation();
   const [userState] = useContext(UserContext);
-  const isAdmin = Boolean(userState?.user && (userState.user.role ?? 0) >= 10);
+  const role = userState.user?.role;
+  const isAdmin = Boolean(userState.user && Number(role ?? 0) >= 10);
   if (!isAdmin) return null;
   return <UpdateButtonInner t={t} />;
 };
 
 // 拆成两层是刻意的：非管理员连 hook 都不该挂载，
 // 否则会白挂一组 visibility/focus 监听器（上游 system-update-action.tsx 同构）。
-const UpdateButtonInner = ({ t }) => {
+const UpdateButtonInner = ({ t }: { t: TFunction }): React.JSX.Element => {
   const update = useSystemUpdate();
   const [visible, setVisible] = useState(false);
 

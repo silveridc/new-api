@@ -17,56 +17,73 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import {
   Button,
   Col,
   Form,
+  Modal,
   Progress,
   Row,
   Spin,
-  DatePicker,
   Typography,
-  Modal,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
 import dayjs from 'dayjs';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
 } from '../../../helpers';
+import type {
+  LogCleanupTask,
+  SettingsDataResponse,
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
 const LOG_CLEANUP_TASK_TYPE = 'log_cleanup';
 const LOG_CLEANUP_ACTIVE_STATUSES = ['pending', 'running'];
 
-function isActiveLogCleanupTask(task) {
+function isActiveLogCleanupTask(
+  task: LogCleanupTask | null | undefined,
+): boolean {
   return (
     !!task && LOG_CLEANUP_ACTIVE_STATUSES.includes(String(task.status || ''))
   );
 }
 
-export default function SettingsLog(props) {
+interface LogSettingsFormValues {
+  LogConsumeEnabled?: boolean | string;
+  RecordIpLogEnabled?: boolean | string;
+  SentryChannelErrorsEnabled?: boolean | string;
+  historyTimestamp: Date | string | null;
+}
+
+export default function SettingsLog(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [loadingCleanHistoryLog, setLoadingCleanHistoryLog] = useState(false);
-  const [cleanupTask, setCleanupTask] = useState(null);
-  const [inputs, setInputs] = useState({
+  const [cleanupTask, setCleanupTask] = useState<LogCleanupTask | null>(null);
+  const [inputs, setInputs] = useState<LogSettingsFormValues>({
     LogConsumeEnabled: false,
     RecordIpLogEnabled: false,
+    SentryChannelErrorsEnabled: false,
     historyTimestamp: dayjs().subtract(1, 'month').toDate(),
   });
-  const refForm = useRef();
+  const refForm = useRef<FormApi<LogSettingsFormValues> | null>(null);
   const [inputsRow, setInputsRow] = useState(inputs);
 
   // 挂载时检查是否已有进行中的清理任务，恢复进度条
   useEffect(() => {
     let cancelled = false;
-    API.get('/api/system-task/current', {
+    API.get<SettingsDataResponse<LogCleanupTask>>('/api/system-task/current', {
       params: { type: LOG_CLEANUP_TASK_TYPE },
     })
       .then((res) => {
@@ -87,27 +104,32 @@ export default function SettingsLog(props) {
   useEffect(() => {
     if (!cleanupTask || !isActiveLogCleanupTask(cleanupTask)) return undefined;
     const taskId = cleanupTask.task_id;
-    const interval = setInterval(async () => {
-      try {
-        const res = await API.get(`/api/system-task/${taskId}`);
-        if (!res.data?.success || !res.data?.data) return;
-        const task = res.data.data;
-        setCleanupTask(task);
-        if (!isActiveLogCleanupTask(task)) {
-          if (task.status === 'succeeded') {
-            const count = task.result?.deleted_count ?? task.state?.processed ?? 0;
-            showSuccess(
-              count > 0
-                ? `${count} ${t('条日志已清理！')}`
-                : t('没有匹配所选时间的日志'),
-            );
-          } else if (task.status === 'failed') {
-            showError(t('日志清理失败：') + (task.error || ''));
+    const interval = setInterval(() => {
+      void (async () => {
+        try {
+          const res = await API.get<SettingsDataResponse<LogCleanupTask>>(
+            `/api/system-task/${taskId}`,
+          );
+          if (!res.data?.success || !res.data?.data) return;
+          const task = res.data.data;
+          setCleanupTask(task);
+          if (!isActiveLogCleanupTask(task)) {
+            if (task.status === 'succeeded') {
+              const count =
+                task.result?.deleted_count ?? task.state?.processed ?? 0;
+              showSuccess(
+                count > 0
+                  ? `${count} ${t('条日志已清理！')}`
+                  : t('没有匹配所选时间的日志'),
+              );
+            } else if (task.status === 'failed') {
+              showError(t('日志清理失败：') + (task.error || ''));
+            }
           }
+        } catch {
+          // 保持轮询，网络抖动时忽略
         }
-      } catch {
-        // 保持轮询，网络抖动时忽略
-      }
+      })();
     }, 1000);
     return () => clearInterval(interval);
   }, [cleanupTask, t]);
@@ -126,28 +148,27 @@ export default function SettingsLog(props) {
 
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
-      let value = '';
-      if (typeof inputs[item.key] === 'boolean') {
-        value = String(inputs[item.key]);
-      } else {
-        value = inputs[item.key];
-      }
-      return API.put('/api/option/', {
+      const value = inputs[item.key];
+      const savedValue = typeof value === 'boolean' ? String(value) : value;
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
-        value,
+        value: savedValue,
       });
     });
     setLoading(true);
     Promise.all(requestQueue)
       .then((res) => {
-        if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
-        } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
-            return showError(t('部分保存失败，请重试'));
+        const failed = res.findIndex((response) => !response?.data?.success);
+        if (failed !== -1) {
+          const message = res[failed]?.data?.message;
+          return showError(
+            requestQueue.length > 1
+              ? t('部分保存失败，请重试')
+              : message || t('保存失败，请重试'),
+          );
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -156,7 +177,7 @@ export default function SettingsLog(props) {
         setLoading(false);
       });
   }
-  async function onCleanHistoryLog() {
+  function onCleanHistoryLog() {
     if (!inputs.historyTimestamp) {
       showError(t('请选择日志记录时间'));
       return;
@@ -229,12 +250,16 @@ export default function SettingsLog(props) {
         try {
           setLoadingCleanHistoryLog(true);
           // 新版改为异步系统任务：提交后轮询 /api/system-task/:task_id 展示进度
-          const res = await API.post('/api/system-task/log-cleanup', null, {
-            params: {
-              target_timestamp:
-                Date.parse(inputs.historyTimestamp) / 1000,
+          const res = await API.post<SettingsDataResponse<LogCleanupTask>>(
+            '/api/system-task/log-cleanup',
+            null,
+            {
+              params: {
+                target_timestamp:
+                  Date.parse(String(inputs.historyTimestamp)) / 1000,
+              },
             },
-          });
+          );
           const { success, message, data } = res.data;
           if (!success || !data) {
             throw new Error(t('日志清理失败：') + message);
@@ -242,7 +267,7 @@ export default function SettingsLog(props) {
           setCleanupTask(data);
           showSuccess(t('日志清理任务已开始'));
         } catch (error) {
-          showError(error.message);
+          showError(error instanceof Error ? error.message : String(error));
           throw error;
         } finally {
           setLoadingCleanHistoryLog(false);
@@ -252,22 +277,27 @@ export default function SettingsLog(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
-        currentInputs[key] = props.options[key];
+    const currentInputs: LogSettingsFormValues = {
+      SentryChannelErrorsEnabled: false,
+      historyTimestamp: inputs.historyTimestamp,
+    };
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key) && key !== 'historyTimestamp') {
+        const value = props.options[key];
+        if (typeof value === 'boolean' || typeof value === 'string')
+          currentInputs[key] = value;
       }
     }
     currentInputs['historyTimestamp'] = inputs.historyTimestamp;
     setInputs(Object.assign(inputs, currentInputs));
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<LogSettingsFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -307,6 +337,21 @@ export default function SettingsLog(props) {
                 />
               </Col>
               <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Switch
+                  field={'SentryChannelErrorsEnabled'}
+                  label={t('向 Sentry 报告渠道错误')}
+                  extraText={t(
+                    '配置 Sentry 后，向其发送渠道和上游错误报告。本地日志不受影响。',
+                  )}
+                  size='default'
+                  checkedText='｜'
+                  uncheckedText='〇'
+                  onChange={(value) => {
+                    setInputs({ ...inputs, SentryChannelErrorsEnabled: value });
+                  }}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
                 <Spin spinning={loadingCleanHistoryLog}>
                   <Form.DatePicker
                     label={t('清除历史日志')}
@@ -316,7 +361,9 @@ export default function SettingsLog(props) {
                     onChange={(value) => {
                       setInputs({
                         ...inputs,
-                        historyTimestamp: value,
+                        historyTimestamp: Array.isArray(value)
+                          ? (value[0] ?? null)
+                          : (value ?? null),
                       });
                     }}
                   />
@@ -330,7 +377,9 @@ export default function SettingsLog(props) {
                   <Button
                     size='default'
                     type='danger'
-                    onClick={onCleanHistoryLog}
+                    onClick={() => {
+                      void onCleanHistoryLog();
+                    }}
                     disabled={cleanupActive}
                   >
                     {t('清除历史日志')}
@@ -352,9 +401,17 @@ export default function SettingsLog(props) {
                   <Progress
                     percent={cleanupProgress}
                     showInfo
-                    stroke={cleanupTask.status === 'failed' ? 'var(--semi-color-danger)' : undefined}
+                    stroke={
+                      cleanupTask.status === 'failed'
+                        ? 'var(--semi-color-danger)'
+                        : undefined
+                    }
                   />
-                  <Text type='tertiary' size='small' style={{ display: 'block', marginTop: 4 }}>
+                  <Text
+                    type='tertiary'
+                    size='small'
+                    style={{ display: 'block', marginTop: 4 }}
+                  >
                     {cleanupActive
                       ? `${cleanupProcessed} / ${cleanupTotal}`
                       : cleanupTask.status === 'succeeded'

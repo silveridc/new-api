@@ -25,6 +25,8 @@ import { IconCheckCircleStroked } from '@douyinfe/semi-icons';
  * 步骤导航组件
  * 负责渲染上一步、下一步和完成按钮
  */
+import type { StepNavigationProps } from '../../../types/auth-layout';
+
 const StepNavigation = ({
   currentStep,
   steps,
@@ -33,7 +35,7 @@ const StepNavigation = ({
   onSubmit,
   loading,
   t,
-}) => {
+}: StepNavigationProps): React.JSX.Element => {
   return (
     <div className='flex justify-between items-center pt-4'>
       {/* 上一步按钮 */}

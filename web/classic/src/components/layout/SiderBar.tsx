@@ -25,24 +25,36 @@ import { ChevronLeft, ScrollText, ServerCog } from 'lucide-react';
 import { useSidebarCollapsed } from '../../hooks/common/useSidebarCollapsed';
 import { useSidebar } from '../../hooks/common/useSidebar';
 import { useMinimumLoadingTime } from '../../hooks/common/useMinimumLoadingTime';
-import { isAdmin, isRoot, showError } from '../../helpers';
+import { isAdmin, showError } from '../../helpers';
+import { useAdminCapabilities } from '../../hooks/common/useAdminCapabilities';
+import type { AdminPage } from '../../lib/admin-permissions';
 import SkeletonWrapper from './components/SkeletonWrapper';
 
 import { Nav, Divider, Button } from '@douyinfe/semi-ui';
 
 // 新增页面的本地图标映射（避免改动 helpers/render.jsx）
-const LOCAL_ICONS = {
+import type { LucideIcon } from 'lucide-react';
+import type { ItemKey } from '@douyinfe/semi-ui/lib/es/navigation';
+import { isRecord } from '../../types/auth-layout';
+
+interface SidebarItem {
+  text: string;
+  itemKey: string;
+  to?: string;
+  className?: string;
+  items?: SidebarItem[];
+}
+
+const LOCAL_ICONS: Record<string, LucideIcon | undefined> = {
   audit: ScrollText,
   systemInfo: ServerCog,
 };
 
-function getMenuItemIcon(key, selected) {
+function getMenuItemIcon(key: string, selected: boolean): React.ReactNode {
   const LocalIcon = LOCAL_ICONS[key];
   if (LocalIcon) {
     const size = 16;
-    const iconColor = selected
-      ? 'var(--semi-color-primary)'
-      : 'currentColor';
+    const iconColor = selected ? 'var(--semi-color-primary)' : 'currentColor';
     return (
       <LocalIcon
         size={size}
@@ -55,7 +67,7 @@ function getMenuItemIcon(key, selected) {
   return getLucideIcon(key, selected);
 }
 
-const routerMap = {
+const routerMap: Record<string, string | undefined> = {
   home: '/',
   channel: '/console/channel',
   token: '/console/token',
@@ -78,8 +90,13 @@ const routerMap = {
   personal: '/console/personal',
 };
 
-const SiderBar = ({ onNavigate = () => {} }) => {
+const SiderBar = ({
+  onNavigate = () => {},
+}: {
+  onNavigate?: () => void;
+}): React.JSX.Element => {
   const { t } = useTranslation();
+  const { canAccessPage } = useAdminCapabilities();
   const [collapsed, toggleCollapsed] = useSidebarCollapsed();
   const {
     isModuleVisible,
@@ -89,9 +106,9 @@ const SiderBar = ({ onNavigate = () => {} }) => {
 
   const showSkeleton = useMinimumLoadingTime(sidebarLoading, 200);
 
-  const [selectedKeys, setSelectedKeys] = useState(['home']);
-  const [chatItems, setChatItems] = useState([]);
-  const [openedKeys, setOpenedKeys] = useState([]);
+  const [selectedKeys, setSelectedKeys] = useState<ItemKey[]>(['home']);
+  const [chatItems, setChatItems] = useState<SidebarItem[]>([]);
+  const [openedKeys, setOpenedKeys] = useState<ItemKey[]>([]);
   const location = useLocation();
   const [routerMapState, setRouterMapState] = useState(routerMap);
 
@@ -225,18 +242,20 @@ const SiderBar = ({ onNavigate = () => {} }) => {
         text: t('系统设置'),
         itemKey: 'setting',
         to: '/setting',
-        className: isRoot() ? '' : 'tableHiddle',
+        // 管理员可进入设置页；页面内的 Root 专属 Tab 仍按 isRoot 渲染，
+        // 非 Root 管理员只看到「界面部署」Tab（接口挂 AdminAuth）。
+        className: isAdmin() ? '' : 'tableHiddle',
       },
     ];
 
     // 根据配置过滤项目
     const filteredItems = items.filter((item) => {
       const configVisible = isModuleVisible('admin', item.itemKey);
-      return configVisible;
+      return configVisible && canAccessPage(item.itemKey as AdminPage);
     });
 
     return filteredItems;
-  }, [isAdmin(), isRoot(), t, isModuleVisible]);
+  }, [canAccessPage, t, isModuleVisible]);
 
   const chatMenuItems = useMemo(() => {
     const items = [
@@ -262,7 +281,9 @@ const SiderBar = ({ onNavigate = () => {} }) => {
   }, [chatItems, t, isModuleVisible]);
 
   // 更新路由映射，添加聊天路由
-  const updateRouterMapWithChats = (chats) => {
+  const updateRouterMapWithChats = (
+    chats: unknown[],
+  ): Record<string, string | undefined> => {
     const newRouterMap = { ...routerMap };
 
     if (Array.isArray(chats) && chats.length > 0) {
@@ -277,18 +298,20 @@ const SiderBar = ({ onNavigate = () => {} }) => {
 
   // 加载聊天项
   useEffect(() => {
-    let chats = localStorage.getItem('chats');
-    if (chats) {
+    const savedChats = localStorage.getItem('chats');
+    if (savedChats) {
       try {
-        chats = JSON.parse(chats);
+        const chats: unknown = JSON.parse(savedChats);
         if (Array.isArray(chats)) {
-          let chatItems = [];
+          const parsedItems: SidebarItem[] = [];
           for (let i = 0; i < chats.length; i++) {
             let shouldSkip = false;
-            let chat = {};
-            for (let key in chats[i]) {
-              let link = chats[i][key];
-              if (typeof link !== 'string') continue; // 确保链接是字符串
+            let text = '';
+            const entry: unknown = chats[i];
+            if (!isRecord(entry)) continue;
+            for (const key in entry) {
+              const link = entry[key];
+              if (typeof link !== 'string') continue;
               if (
                 link.startsWith('fluent') ||
                 link.startsWith('ccswitch') ||
@@ -297,17 +320,19 @@ const SiderBar = ({ onNavigate = () => {} }) => {
                 shouldSkip = true;
                 break;
               }
-              chat.text = key;
-              chat.itemKey = 'chat' + i;
-              chat.to = '/console/chat/' + i;
+              text = key;
             }
-            if (shouldSkip || !chat.text) continue; // 避免推入空项
-            chatItems.push(chat);
+            if (shouldSkip || !text) continue;
+            parsedItems.push({
+              text,
+              itemKey: 'chat' + i,
+              to: '/console/chat/' + i,
+            });
           }
-          setChatItems(chatItems);
+          setChatItems(parsedItems);
           updateRouterMapWithChats(chats);
         }
-      } catch (e) {
+      } catch {
         showError('聊天数据解析失败');
       }
     }
@@ -323,7 +348,7 @@ const SiderBar = ({ onNavigate = () => {} }) => {
     // 处理聊天路由
     if (!matchingKey && currentPath.startsWith('/console/chat/')) {
       const chatIndex = currentPath.split('/').pop();
-      if (!isNaN(chatIndex)) {
+      if (chatIndex !== undefined && !isNaN(Number(chatIndex))) {
         matchingKey = 'chat' + chatIndex;
       } else {
         matchingKey = 'chat';
@@ -349,7 +374,7 @@ const SiderBar = ({ onNavigate = () => {} }) => {
   const SELECTED_COLOR = 'var(--semi-color-primary)';
 
   // 渲染自定义菜单项
-  const renderNavItem = (item) => {
+  const renderNavItem = (item: SidebarItem): React.JSX.Element | null => {
     // 跳过隐藏的项目
     if (item.className === 'tableHiddle') return null;
 
@@ -379,7 +404,7 @@ const SiderBar = ({ onNavigate = () => {} }) => {
   };
 
   // 渲染子菜单项
-  const renderSubItem = (item) => {
+  const renderSubItem = (item: SidebarItem): React.JSX.Element | null => {
     if (item.items && item.items.length > 0) {
       const isSelected = selectedKeys.includes(item.itemKey);
       const textColor = isSelected ? SELECTED_COLOR : 'inherit';
@@ -448,12 +473,11 @@ const SiderBar = ({ onNavigate = () => {} }) => {
           isCollapsed={collapsed}
           onCollapseChange={toggleCollapsed}
           selectedKeys={selectedKeys}
-          itemStyle='sidebar-nav-item'
-          hoverStyle='sidebar-nav-item:hover'
-          selectedStyle='sidebar-nav-item-selected'
           renderWrapper={({ itemElement, props }) => {
             const to =
-              routerMapState[props.itemKey] || routerMap[props.itemKey];
+              props.itemKey === undefined
+                ? undefined
+                : routerMapState[props.itemKey] || routerMap[props.itemKey];
 
             // 如果没有路由，直接返回元素
             if (!to) return itemElement;
@@ -478,7 +502,7 @@ const SiderBar = ({ onNavigate = () => {} }) => {
           }}
           openKeys={openedKeys}
           onOpenChange={(data) => {
-            setOpenedKeys(data.openKeys);
+            setOpenedKeys(data.openKeys || []);
           }}
         >
           {/* 聊天区域 */}
@@ -518,17 +542,19 @@ const SiderBar = ({ onNavigate = () => {} }) => {
           )}
 
           {/* 管理员区域 - 只在管理员时显示且配置允许时显示 */}
-          {isAdmin() && hasSectionVisibleModules('admin') && (
-            <>
-              <Divider className='sidebar-divider' />
-              <div>
-                {!collapsed && (
-                  <div className='sidebar-group-label'>{t('管理员')}</div>
-                )}
-                {adminItems.map((item) => renderNavItem(item))}
-              </div>
-            </>
-          )}
+          {isAdmin() &&
+            adminItems.length > 0 &&
+            hasSectionVisibleModules('admin') && (
+              <>
+                <Divider className='sidebar-divider' />
+                <div>
+                  {!collapsed && (
+                    <div className='sidebar-group-label'>{t('管理员')}</div>
+                  )}
+                  {adminItems.map((item) => renderNavItem(item))}
+                </div>
+              </>
+            )}
         </Nav>
       </SkeletonWrapper>
 

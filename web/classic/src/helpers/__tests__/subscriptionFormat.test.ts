@@ -20,9 +20,90 @@ For commercial licensing, please contact support@quantumnous.com
 import { describe, it, expect } from 'vitest';
 
 import {
+  getEpayMethods,
+  getMinTopupAmount,
+  getOfficialAlipayCnyAmount,
+  isOfficialAlipayRedirect,
+  isOfficialAlipayReady,
+} from '../payment';
+
+import {
   DEFAULT_QUOTA_PER_UNIT,
   getSubscriptionBalanceQuota,
 } from '../subscriptionFormat';
+
+describe('official Alipay subscription checkout', () => {
+  it('does not apply official Alipay minimum to Stripe or other numeric providers', () => {
+    const info = {
+      enable_online_topup: false,
+      enable_alipay_official_topup: true,
+      alipay_official_exchange_rate: '7.3',
+      pay_methods: [{ type: 'alipay_official', min_topup: 100 }],
+      min_topup: 100,
+      enable_stripe_topup: true,
+      stripe_min_topup: 1,
+      enable_creem_topup: true,
+    };
+    expect(getMinTopupAmount(info)).toBe(1);
+    expect(
+      getMinTopupAmount({
+        ...info,
+        enable_stripe_topup: false,
+        enable_waffo_pancake_topup: true,
+        waffo_pancake_min_topup: 5,
+      }),
+    ).toBe(5);
+    expect(getMinTopupAmount({ ...info, enable_stripe_topup: false })).toBe(
+      100,
+    );
+  });
+  it('excludes official Alipay from Epay while keeping existing Alipay and custom providers', () => {
+    const methods = [
+      'alipay_official',
+      'alipay',
+      'wxpay',
+      'stripe',
+      'creem',
+      'custom',
+    ].map((type) => ({ name: type, type }));
+    expect(getEpayMethods(methods).map((method) => method.type)).toEqual([
+      'alipay',
+      'wxpay',
+      'custom',
+    ]);
+  });
+
+  it('uses the dedicated rate for a two-decimal CNY estimate and fails closed without one', () => {
+    expect(getOfficialAlipayCnyAmount(10, '7.3')).toBe('73.00');
+    expect(getOfficialAlipayCnyAmount(1.15, '7.3')).toBe('8.40');
+    expect(getOfficialAlipayCnyAmount(10, undefined)).toBeNull();
+    expect(isOfficialAlipayReady({ enable_alipay_official_topup: false })).toBe(
+      false,
+    );
+  });
+
+  it('refuses error responses and non-official redirect gateways', () => {
+    const response = {
+      message: 'success',
+      url: 'https://openapi.alipay.com/gateway.do',
+      data: { sign: 'signature' },
+    };
+    expect(isOfficialAlipayRedirect(response)).toBe(true);
+    expect(
+      isOfficialAlipayRedirect({
+        ...response,
+        message: 'error',
+        data: 'disabled',
+      }),
+    ).toBe(false);
+    expect(
+      isOfficialAlipayRedirect({
+        ...response,
+        url: 'https://openapi.alipay.com.evil.test/gateway.do',
+      }),
+    ).toBe(false);
+  });
+});
 
 describe('getSubscriptionBalanceQuota', () => {
   it('rounds the wallet charge up like the backend does', () => {

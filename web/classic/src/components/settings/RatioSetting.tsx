@@ -27,12 +27,15 @@ import ModelRatioNotSetEditor from '../../pages/Setting/Ratio/ModelRationNotSetE
 import UpstreamRatioSync from '../../pages/Setting/Ratio/UpstreamRatioSync';
 import ToolPriceSettings from '../../pages/Setting/Ratio/ToolPriceSettings';
 
-import { API, showError, toBoolean } from '../../helpers';
+import { showError, toBoolean } from '../../helpers';
+
+import { getSettingsOptions } from './settingsData';
+import type { SettingsOptionMap } from '../../types/settings-pages';
 
 const RatioSetting = () => {
   const { t } = useTranslation();
 
-  let [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<SettingsOptionMap>({
     ModelPrice: '',
     ModelRatio: '',
     CacheRatio: '',
@@ -53,15 +56,14 @@ const RatioSetting = () => {
   const [loading, setLoading] = useState(false);
 
   const getOptions = async () => {
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {};
+      const newInputs: SettingsOptionMap = {};
       data.forEach((item) => {
         if (item.value.startsWith('{') || item.value.startsWith('[')) {
           try {
             item.value = JSON.stringify(JSON.parse(item.value), null, 2);
-          } catch (e) {
+          } catch {
             // 如果后端返回的不是合法 JSON，直接展示
           }
         }
@@ -81,7 +83,7 @@ const RatioSetting = () => {
     try {
       setLoading(true);
       await getOptions();
-    } catch (error) {
+    } catch {
       showError('刷新失败');
     } finally {
       setLoading(false);
@@ -89,7 +91,7 @@ const RatioSetting = () => {
   };
 
   useEffect(() => {
-    onRefresh();
+    void onRefresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

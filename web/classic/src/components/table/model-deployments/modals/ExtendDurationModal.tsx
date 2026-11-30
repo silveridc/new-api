@@ -17,27 +17,39 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useRef, useState } from 'react';
 import {
-  Modal,
-  Form,
-  InputNumber,
-  Typography,
-  Card,
-  Space,
-  Divider,
-  Button,
-  Tag,
   Banner,
+  Button,
+  Card,
+  Divider,
+  Form,
+  Modal,
+  Space,
   Spin,
+  Tag,
+  Typography,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
 import {
-  FaClock,
   FaCalculator,
-  FaInfoCircle,
+  FaClock,
   FaExclamationTriangle,
+  FaInfoCircle,
 } from 'react-icons/fa';
 import { API, showError, showSuccess } from '../../../../helpers';
+import type {
+  DeploymentDetailsDto,
+  DeploymentMutationModalProps,
+  DeploymentPriceEstimation,
+} from '../../../../types/model-deployments';
+import {
+  deploymentErrorMessage,
+  deploymentResponse,
+  isDeploymentDetails,
+  isDeploymentMutation,
+  isDeploymentPrice,
+} from '../../../../types/model-deployments';
 
 const { Text } = Typography;
 
@@ -47,15 +59,17 @@ const ExtendDurationModal = ({
   deployment,
   onSuccess,
   t,
-}) => {
-  const formRef = useRef(null);
+}: DeploymentMutationModalProps) => {
+  const formRef = useRef<FormApi<{ duration_hours: number }> | null>(null);
   const [loading, setLoading] = useState(false);
   const [durationHours, setDurationHours] = useState(1);
   const [costLoading, setCostLoading] = useState(false);
-  const [priceEstimation, setPriceEstimation] = useState(null);
-  const [priceError, setPriceError] = useState(null);
+  const [priceEstimation, setPriceEstimation] =
+    useState<DeploymentPriceEstimation | null>(null);
+  const [priceError, setPriceError] = useState<string | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
-  const [deploymentDetails, setDeploymentDetails] = useState(null);
+  const [deploymentDetails, setDeploymentDetails] =
+    useState<DeploymentDetailsDto | null>(null);
   const costRequestIdRef = useRef(0);
 
   const resetState = () => {
@@ -67,10 +81,13 @@ const ExtendDurationModal = ({
     setCostLoading(false);
   };
 
-  const fetchDeploymentDetails = async (deploymentId) => {
+  const fetchDeploymentDetails = async (deploymentId: string) => {
     setDetailsLoading(true);
     try {
-      const response = await API.get(`/api/deployments/${deploymentId}`);
+      const raw = await API.get(`/api/deployments/${deploymentId}`);
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentDetails),
+      };
       if (response.data.success) {
         const details = response.data.data;
         setDeploymentDetails(details);
@@ -86,7 +103,7 @@ const ExtendDurationModal = ({
       setPriceError(errorMessage);
       return null;
     } catch (error) {
-      const message = error?.response?.data?.message || error.message || '';
+      const message = deploymentErrorMessage(error) || '';
       const errorMessage = t('获取详情失败') + (message ? `: ${message}` : '');
       showError(errorMessage);
       setDeploymentDetails(null);
@@ -98,7 +115,10 @@ const ExtendDurationModal = ({
     }
   };
 
-  const calculatePrice = async (hours, details) => {
+  const calculatePrice = async (
+    hours: number,
+    details: DeploymentDetailsDto,
+  ) => {
     if (!visible || !details) {
       return;
     }
@@ -165,10 +185,10 @@ const ExtendDurationModal = ({
     };
 
     try {
-      const response = await API.post(
-        '/api/deployments/price-estimation',
-        payload,
-      );
+      const raw = await API.post('/api/deployments/price-estimation', payload);
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentPrice),
+      };
 
       if (costRequestIdRef.current !== requestId) {
         return;
@@ -186,7 +206,7 @@ const ExtendDurationModal = ({
         return;
       }
 
-      const message = error?.response?.data?.message || error.message || '';
+      const message = deploymentErrorMessage(error) || '';
       setPriceEstimation(null);
       setPriceError(t('价格计算失败') + (message ? `: ${message}` : ''));
     } finally {
@@ -202,7 +222,7 @@ const ExtendDurationModal = ({
       if (formRef.current) {
         formRef.current.setValue('duration_hours', 1);
       }
-      fetchDeploymentDetails(deployment.id);
+      void fetchDeploymentDetails(deployment.id);
     }
     if (!visible) {
       resetState();
@@ -217,23 +237,24 @@ const ExtendDurationModal = ({
     if (!deploymentDetails) {
       return;
     }
-    calculatePrice(durationHours, deploymentDetails);
+    void calculatePrice(durationHours, deploymentDetails);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [durationHours, deploymentDetails, visible]);
 
   const handleExtend = async () => {
+    if (!deployment) return;
     try {
       if (formRef.current) {
         await formRef.current.validate();
       }
       setLoading(true);
 
-      const response = await API.post(
-        `/api/deployments/${deployment.id}/extend`,
-        {
-          duration_hours: Math.round(durationHours),
-        },
-      );
+      const raw = await API.post(`/api/deployments/${deployment.id}/extend`, {
+        duration_hours: Math.round(durationHours),
+      });
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentMutation),
+      };
 
       if (response.data.success) {
         showSuccess(t('容器时长延长成功'));
@@ -241,11 +262,7 @@ const ExtendDurationModal = ({
         handleCancel();
       }
     } catch (error) {
-      showError(
-        t('延长时长失败') +
-          ': ' +
-          (error?.response?.data?.message || error.message),
-      );
+      showError(t('延长时长失败') + ': ' + deploymentErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -356,7 +373,7 @@ const ExtendDurationModal = ({
           }
         />
 
-        <Form
+        <Form<{ duration_hours: number }>
           getFormApi={(api) => (formRef.current = api)}
           layout='vertical'
           onValueChange={(values) => {

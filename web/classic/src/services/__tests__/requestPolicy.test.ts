@@ -19,15 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { API } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-    patch: vi.fn(),
-    put: vi.fn(),
-  },
-}));
-
-vi.mock('../../helpers', () => ({ API }));
+import { calls as API, transport } from './http';
 
 import {
   CHANNEL_TEST_MODES,
@@ -91,7 +83,7 @@ describe('requestPolicy service contract', () => {
   it('PATCHes /api/option/request_policy with options map', async () => {
     // controller/request_policy.go:14-27：请求体 { options }，成功回传 GET 响应。
     const options = { 'channel_affinity_setting.session_mode': 'strict' };
-    API.patch.mockResolvedValue({
+    transport.patch.mockResolvedValue({
       data: {
         success: true,
         data: { options: { ...options, RetryTimes: '3' } },
@@ -111,16 +103,18 @@ describe('requestPolicy service contract', () => {
 
   it('throws backend validation message from PATCH', async () => {
     // model/request_policy.go:181 invalid global session mode → 400
-    API.patch.mockResolvedValue({
+    transport.patch.mockResolvedValue({
       data: { success: false, message: 'invalid global session mode' },
     });
     await expect(
-      saveRequestPolicyOptions({ 'channel_affinity_setting.session_mode': 'x' }),
+      saveRequestPolicyOptions({
+        'channel_affinity_setting.session_mode': 'x',
+      }),
     ).rejects.toThrow('invalid global session mode');
   });
 
   it('GETs /api/option/request_policy options', async () => {
-    API.get.mockResolvedValue({
+    transport.get.mockResolvedValue({
       data: {
         success: true,
         data: { options: { 'channel_affinity_setting.enabled': 'true' } },

@@ -17,54 +17,66 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef, useMemo } from 'react';
 import {
   Banner,
   Button,
   Col,
   Form,
+  Input,
+  Modal,
   Row,
   Spin,
-  Modal,
-  Input,
   Typography,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
-export default function GeneralSettings(props) {
+const DEFAULT_GENERAL_INPUTS = {
+  TopUpLink: '',
+  'general_setting.docs_link': '',
+  'general_setting.quota_display_type': 'USD',
+  'general_setting.custom_currency_symbol': '¤',
+  'general_setting.custom_currency_exchange_rate': '',
+  QuotaPerUnit: '',
+  RetryTimes: '',
+  USDExchangeRate: '',
+  DisplayTokenStatEnabled: false,
+  DefaultCollapseSidebar: false,
+  DemoSiteEnabled: false,
+  SelfUseModeEnabled: false,
+  'token_setting.max_user_tokens': 1000,
+};
+type GeneralFormValues = SettingsFormValues<typeof DEFAULT_GENERAL_INPUTS>;
+
+export default function GeneralSettings(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [showQuotaWarning, setShowQuotaWarning] = useState(false);
-  const [inputs, setInputs] = useState({
-    TopUpLink: '',
-    'general_setting.docs_link': '',
-    'general_setting.quota_display_type': 'USD',
-    'general_setting.custom_currency_symbol': '¤',
-    'general_setting.custom_currency_exchange_rate': '',
-    QuotaPerUnit: '',
-    RetryTimes: '',
-    USDExchangeRate: '',
-    DisplayTokenStatEnabled: false,
-    DefaultCollapseSidebar: false,
-    DefaultUiVariant: 'classic',
-    DemoSiteEnabled: false,
-    SelfUseModeEnabled: false,
-    'token_setting.max_user_tokens': 1000,
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(inputs);
+  const [inputs, setInputs] = useState<GeneralFormValues>(
+    DEFAULT_GENERAL_INPUTS,
+  );
+  const refForm = useRef<FormApi<GeneralFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<GeneralFormValues>(inputs);
 
-  function handleFieldChange(fieldName) {
-    return (value) => {
+  function handleFieldChange(fieldName: keyof GeneralFormValues) {
+    return (value: SettingsOptionValue) => {
       setInputs((inputs) => ({ ...inputs, [fieldName]: value }));
     };
   }
@@ -73,13 +85,13 @@ export default function GeneralSettings(props) {
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
-      let value = '';
+      let value: SettingsOptionValue | undefined = '';
       if (typeof inputs[item.key] === 'boolean') {
         value = String(inputs[item.key]);
       } else {
         value = inputs[item.key];
       }
-      return API.put('/api/option/', {
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -88,13 +100,13 @@ export default function GeneralSettings(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -117,7 +129,7 @@ export default function GeneralSettings(props) {
     return '';
   }, [inputs]);
 
-  const onCombinedRateChange = (val) => {
+  const onCombinedRateChange = (val: string) => {
     const type = inputs['general_setting.quota_display_type'];
     if (type === 'CNY') {
       handleFieldChange('USDExchangeRate')(val);
@@ -130,7 +142,7 @@ export default function GeneralSettings(props) {
 
   const showTokensOption = useMemo(() => {
     const initialType = props.options?.['general_setting.quota_display_type'];
-    const initialQuotaPerUnit = parseFloat(props.options?.QuotaPerUnit);
+    const initialQuotaPerUnit = parseFloat(String(props.options?.QuotaPerUnit));
     const legacyTokensMode =
       initialType === undefined &&
       props.options?.DisplayInCurrencyEnabled !== undefined &&
@@ -145,13 +157,13 @@ export default function GeneralSettings(props) {
   const quotaDisplayType = inputs['general_setting.quota_display_type'];
 
   const quotaDisplayTypeDesc = useMemo(() => {
-    const descMap = {
+    const descMap: Record<string, string> = {
       USD: t('站点所有额度将以美元 ($) 显示'),
       CNY: t('站点所有额度将按汇率换算为人民币 (¥) 显示'),
       TOKENS: t('站点所有额度将以原始 Token 数显示，不做货币换算'),
       CUSTOM: t('站点所有额度将按汇率换算为自定义货币显示'),
     };
-    return descMap[quotaDisplayType] || '';
+    return descMap[String(quotaDisplayType)] || '';
   }, [quotaDisplayType, t]);
 
   const rateLabel = useMemo(() => {
@@ -200,9 +212,9 @@ export default function GeneralSettings(props) {
   }, [quotaDisplayType, combinedRate, inputs, t]);
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: GeneralFormValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key)) {
         currentInputs[key] = props.options[key];
       }
     }
@@ -230,14 +242,14 @@ export default function GeneralSettings(props) {
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
 
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<GeneralFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -279,16 +291,14 @@ export default function GeneralSettings(props) {
                   field='general_setting.quota_display_type'
                   label={t('额度展示类型')}
                   extraText={quotaDisplayTypeDesc}
-                  onChange={handleFieldChange(
-                    'general_setting.quota_display_type',
-                  )}
+                  onChange={(value: unknown) =>
+                    handleFieldChange('general_setting.quota_display_type')(
+                      String(value),
+                    )
+                  }
                 >
-                  <Form.Select.Option value='USD'>
-                    USD ($)
-                  </Form.Select.Option>
-                  <Form.Select.Option value='CNY'>
-                    CNY (¥)
-                  </Form.Select.Option>
+                  <Form.Select.Option value='USD'>USD ($)</Form.Select.Option>
+                  <Form.Select.Option value='CNY'>CNY (¥)</Form.Select.Option>
                   {showTokensOption && (
                     <Form.Select.Option value='TOKENS'>
                       Tokens
@@ -371,23 +381,6 @@ export default function GeneralSettings(props) {
                 />
               </Col>
               <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Select
-                  field={'DefaultUiVariant'}
-                  label={t('默认界面')}
-                  extraText={t(
-                    '未单独选择界面的用户使用该配置；二进制未打包新版时始终落到旧版',
-                  )}
-                  onChange={handleFieldChange('DefaultUiVariant')}
-                >
-                  <Form.Select.Option value='classic'>
-                    {t('旧版界面')}
-                  </Form.Select.Option>
-                  <Form.Select.Option value='next'>
-                    {t('新版界面')}
-                  </Form.Select.Option>
-                </Form.Select>
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
                 <Form.Switch
                   field={'DemoSiteEnabled'}
                   label={t('演示站点模式')}
@@ -416,7 +409,9 @@ export default function GeneralSettings(props) {
                   field={'token_setting.max_user_tokens'}
                   step={1}
                   min={1}
-                  extraText={t('每个用户最多可创建的令牌数量，默认 1000，设置过大可能会影响性能')}
+                  extraText={t(
+                    '每个用户最多可创建的令牌数量，默认 1000，设置过大可能会影响性能',
+                  )}
                   placeholder={'1000'}
                   onChange={handleFieldChange('token_setting.max_user_tokens')}
                 />

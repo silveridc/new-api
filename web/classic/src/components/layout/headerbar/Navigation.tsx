@@ -21,6 +21,8 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import SkeletonWrapper from '../components/SkeletonWrapper';
 
+import type { NavigationProps } from '../../../types/auth-layout';
+
 const Navigation = ({
   mainNavLinks,
   isMobile,
@@ -28,7 +30,7 @@ const Navigation = ({
   userState,
   pricingRequireAuth,
   rankingsRequireAuth,
-}) => {
+}: NavigationProps): React.JSX.Element => {
   const renderNavLinks = () => {
     const baseClasses =
       'flex-shrink-0 flex items-center gap-1 font-semibold rounded-md transition-all duration-200 ease-in-out';
@@ -61,12 +63,20 @@ const Navigation = ({
       if (link.itemKey === 'pricing' && pricingRequireAuth && !userState.user) {
         targetPath = '/login';
       }
-      if (link.itemKey === 'rankings' && rankingsRequireAuth && !userState.user) {
+      if (
+        link.itemKey === 'rankings' &&
+        rankingsRequireAuth &&
+        !userState.user
+      ) {
         targetPath = '/login';
       }
 
       return (
-        <Link key={link.itemKey} to={targetPath} className={commonLinkClasses}>
+        <Link
+          key={link.itemKey}
+          to={targetPath || ''}
+          className={commonLinkClasses}
+        >
           {linkContent}
         </Link>
       );

@@ -17,14 +17,30 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { API, showError, showSuccess } from '../../helpers';
+import type {
+  DeploymentLogsOptions,
+  UpdateDeploymentRequest,
+} from '../../types/model-deployments';
+import {
+  deploymentErrorMessage,
+  deploymentResponse,
+  isDeploymentDetails,
+  isDeploymentLogs,
+  isDeploymentMutation,
+} from '../../types/model-deployments';
 
-export const useEnhancedDeploymentActions = (t) => {
-  const [loading, setLoading] = useState({});
+export const useEnhancedDeploymentActions = (t: TFunction) => {
+  const [loading, setLoading] = useState<Record<string, boolean>>({});
 
   // Set loading state for specific operation
-  const setOperationLoading = (operation, deploymentId, isLoading) => {
+  const setOperationLoading = (
+    operation: string,
+    deploymentId: string,
+    isLoading: boolean,
+  ) => {
     setLoading((prev) => ({
       ...prev,
       [`${operation}_${deploymentId}`]: isLoading,
@@ -32,32 +48,31 @@ export const useEnhancedDeploymentActions = (t) => {
   };
 
   // Get loading state for specific operation
-  const isOperationLoading = (operation, deploymentId) => {
+  const isOperationLoading = (operation: string, deploymentId: string) => {
     return loading[`${operation}_${deploymentId}`] || false;
   };
 
   // Extend deployment duration
-  const extendDeployment = async (deploymentId, durationHours) => {
+  const extendDeployment = async (
+    deploymentId: string,
+    durationHours: number,
+  ) => {
     try {
       setOperationLoading('extend', deploymentId, true);
 
-      const response = await API.post(
-        `/api/deployments/${deploymentId}/extend`,
-        {
-          duration_hours: durationHours,
-        },
-      );
+      const raw = await API.post(`/api/deployments/${deploymentId}/extend`, {
+        duration_hours: durationHours,
+      });
 
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentMutation),
+      };
       if (response.data.success) {
         showSuccess(t('容器时长延长成功'));
         return response.data.data;
       }
     } catch (error) {
-      showError(
-        t('延长时长失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('延长时长失败') + ': ' + deploymentErrorMessage(error));
       throw error;
     } finally {
       setOperationLoading('extend', deploymentId, false);
@@ -65,21 +80,20 @@ export const useEnhancedDeploymentActions = (t) => {
   };
 
   // Get deployment details
-  const getDeploymentDetails = async (deploymentId) => {
+  const getDeploymentDetails = async (deploymentId: string) => {
     try {
       setOperationLoading('details', deploymentId, true);
 
-      const response = await API.get(`/api/deployments/${deploymentId}`);
+      const raw = await API.get(`/api/deployments/${deploymentId}`);
 
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentDetails),
+      };
       if (response.data.success) {
         return response.data.data;
       }
     } catch (error) {
-      showError(
-        t('获取详情失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('获取详情失败') + ': ' + deploymentErrorMessage(error));
       throw error;
     } finally {
       setOperationLoading('details', deploymentId, false);
@@ -87,7 +101,10 @@ export const useEnhancedDeploymentActions = (t) => {
   };
 
   // Get deployment logs
-  const getDeploymentLogs = async (deploymentId, options = {}) => {
+  const getDeploymentLogs = async (
+    deploymentId: string,
+    options: DeploymentLogsOptions = {},
+  ) => {
     try {
       setOperationLoading('logs', deploymentId, true);
 
@@ -102,19 +119,16 @@ export const useEnhancedDeploymentActions = (t) => {
       if (options.startTime) params.append('start_time', options.startTime);
       if (options.endTime) params.append('end_time', options.endTime);
 
-      const response = await API.get(
+      const raw = await API.get(
         `/api/deployments/${deploymentId}/logs?${params}`,
       );
 
+      const response = { data: deploymentResponse(raw.data, isDeploymentLogs) };
       if (response.data.success) {
         return response.data.data;
       }
     } catch (error) {
-      showError(
-        t('获取日志失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('获取日志失败') + ': ' + deploymentErrorMessage(error));
       throw error;
     } finally {
       setOperationLoading('logs', deploymentId, false);
@@ -122,25 +136,24 @@ export const useEnhancedDeploymentActions = (t) => {
   };
 
   // Update deployment configuration
-  const updateDeploymentConfig = async (deploymentId, config) => {
+  const updateDeploymentConfig = async (
+    deploymentId: string,
+    config: UpdateDeploymentRequest,
+  ) => {
     try {
       setOperationLoading('config', deploymentId, true);
 
-      const response = await API.put(
-        `/api/deployments/${deploymentId}`,
-        config,
-      );
+      const raw = await API.put(`/api/deployments/${deploymentId}`, config);
 
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentMutation),
+      };
       if (response.data.success) {
         showSuccess(t('容器配置更新成功'));
         return response.data.data;
       }
     } catch (error) {
-      showError(
-        t('更新配置失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('更新配置失败') + ': ' + deploymentErrorMessage(error));
       throw error;
     } finally {
       setOperationLoading('config', deploymentId, false);
@@ -148,22 +161,21 @@ export const useEnhancedDeploymentActions = (t) => {
   };
 
   // Delete (destroy) deployment
-  const deleteDeployment = async (deploymentId) => {
+  const deleteDeployment = async (deploymentId: string) => {
     try {
       setOperationLoading('delete', deploymentId, true);
 
-      const response = await API.delete(`/api/deployments/${deploymentId}`);
+      const raw = await API.delete(`/api/deployments/${deploymentId}`);
 
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentMutation),
+      };
       if (response.data.success) {
         showSuccess(t('容器销毁请求已提交'));
         return response.data.data;
       }
     } catch (error) {
-      showError(
-        t('销毁容器失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('销毁容器失败') + ': ' + deploymentErrorMessage(error));
       throw error;
     } finally {
       setOperationLoading('delete', deploymentId, false);
@@ -171,24 +183,26 @@ export const useEnhancedDeploymentActions = (t) => {
   };
 
   // Update deployment name
-  const updateDeploymentName = async (deploymentId, newName) => {
+  const updateDeploymentName = async (
+    deploymentId: string,
+    newName: string,
+  ) => {
     try {
       setOperationLoading('rename', deploymentId, true);
 
-      const response = await API.put(`/api/deployments/${deploymentId}/name`, {
+      const raw = await API.put(`/api/deployments/${deploymentId}/name`, {
         name: newName,
       });
 
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentMutation),
+      };
       if (response.data.success) {
         showSuccess(t('容器名称更新成功'));
         return response.data.data;
       }
     } catch (error) {
-      showError(
-        t('更新名称失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('更新名称失败') + ': ' + deploymentErrorMessage(error));
       throw error;
     } finally {
       setOperationLoading('rename', deploymentId, false);
@@ -196,7 +210,7 @@ export const useEnhancedDeploymentActions = (t) => {
   };
 
   // Batch operations
-  const batchDelete = async (deploymentIds) => {
+  const batchDelete = async (deploymentIds: string[]) => {
     try {
       setOperationLoading('batch_delete', 'all', true);
 
@@ -218,7 +232,7 @@ export const useEnhancedDeploymentActions = (t) => {
 
       return { successful, failed };
     } catch (error) {
-      showError(t('批量操作失败') + ': ' + error.message);
+      showError(t('批量操作失败') + ': ' + deploymentErrorMessage(error));
       throw error;
     } finally {
       setOperationLoading('batch_delete', 'all', false);
@@ -226,7 +240,10 @@ export const useEnhancedDeploymentActions = (t) => {
   };
 
   // Export logs
-  const exportLogs = async (deploymentId, options = {}) => {
+  const exportLogs = async (
+    deploymentId: string,
+    options: DeploymentLogsOptions = {},
+  ) => {
     try {
       setOperationLoading('export_logs', deploymentId, true);
 
@@ -235,7 +252,7 @@ export const useEnhancedDeploymentActions = (t) => {
         limit: 10000, // Get more logs for export
       });
 
-      if (logs && logs.logs) {
+      if (logs && typeof logs !== 'string' && logs.logs) {
         const logText = logs.logs
           .map(
             (log) =>
@@ -256,7 +273,7 @@ export const useEnhancedDeploymentActions = (t) => {
         showSuccess(t('日志导出成功'));
       }
     } catch (error) {
-      showError(t('导出日志失败') + ': ' + error.message);
+      showError(t('导出日志失败') + ': ' + deploymentErrorMessage(error));
       throw error;
     } finally {
       setOperationLoading('export_logs', deploymentId, false);

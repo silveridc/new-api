@@ -20,7 +20,13 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Button } from '@douyinfe/semi-ui';
 
-const SubscriptionsActions = ({ openCreate, t, disabled = false }) => {
+import type { SubscriptionsData } from '../../../hooks/subscriptions/useSubscriptionsData';
+
+const SubscriptionsActions = ({
+  openCreate,
+  t,
+  disabled = false,
+}: Pick<SubscriptionsData, 'openCreate' | 't'> & { disabled?: boolean }) => {
   return (
     <div className='flex gap-2 w-full md:w-auto'>
       <Button

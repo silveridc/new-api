@@ -20,6 +20,28 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Skeleton } from '@douyinfe/semi-ui';
 
+interface SkeletonWrapperProps {
+  loading?: boolean;
+  type?:
+    | 'text'
+    | 'navigation'
+    | 'userArea'
+    | 'image'
+    | 'title'
+    | 'sidebarNavItem'
+    | 'sidebarGroupTitle'
+    | 'sidebar'
+    | 'button';
+  count?: number;
+  width?: React.CSSProperties['width'];
+  height?: React.CSSProperties['height'];
+  isMobile?: boolean;
+  className?: string;
+  collapsed?: boolean;
+  showAdmin?: boolean;
+  children?: React.ReactNode;
+}
+
 const SkeletonWrapper = ({
   loading = false,
   type = 'text',
@@ -31,8 +53,7 @@ const SkeletonWrapper = ({
   collapsed = false,
   showAdmin = true,
   children,
-  ...props
-}) => {
+}: SkeletonWrapperProps): React.ReactNode => {
   if (!loading) {
     return children;
   }
@@ -216,7 +237,7 @@ const SkeletonWrapper = ({
       />
     );
 
-    const renderLabel = (labelWidth) => (
+    const renderLabel = (labelWidth: number) => (
       <Skeleton
         loading={true}
         active
@@ -226,7 +247,7 @@ const SkeletonWrapper = ({
       />
     );
 
-    const NavRow = ({ labelWidth }) => (
+    const NavRow = ({ labelWidth }: { labelWidth: number }) => (
       <div
         className='flex items-center p-2 mb-1 rounded-md'
         style={{
@@ -242,7 +263,13 @@ const SkeletonWrapper = ({
       </div>
     );
 
-    const CollapsedRow = ({ keyPrefix, index }) => (
+    const CollapsedRow = ({
+      keyPrefix,
+      index,
+    }: {
+      keyPrefix: string;
+      index: number;
+    }) => (
       <div
         key={`${keyPrefix}-${index}`}
         className='flex items-center justify-center'
@@ -303,7 +330,7 @@ const SkeletonWrapper = ({
 
     return (
       <div className={`w-full ${className}`} style={{ paddingTop: '12px' }}>
-        {sections.map((sec, idx) => (
+        {sections.map((sec) => (
           <React.Fragment key={sec.key}>
             {sec.wrapper === 'section' ? (
               <div className='sidebar-section'>

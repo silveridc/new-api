@@ -17,62 +17,79 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useRef } from 'react';
+import { IconDownload, IconRefresh } from '@douyinfe/semi-icons';
 import {
-  Modal,
   Button,
-  Typography,
-  Select,
+  Card,
+  Divider,
+  Empty,
   Input,
+  Modal,
+  Radio,
+  Select,
   Space,
   Spin,
-  Card,
-  Tag,
-  Empty,
   Switch,
-  Divider,
+  Tag,
   Tooltip,
-  Radio,
+  Typography,
 } from '@douyinfe/semi-ui';
+import { useEffect, useRef, useState } from 'react';
 import {
-  FaCopy,
-  FaSearch,
   FaClock,
-  FaTerminal,
-  FaServer,
+  FaCopy,
   FaInfoCircle,
   FaLink,
+  FaSearch,
+  FaServer,
+  FaTerminal,
 } from 'react-icons/fa';
-import { IconRefresh, IconDownload } from '@douyinfe/semi-icons';
 import {
   API,
+  copy,
   showError,
   showSuccess,
-  copy,
   timestamp2string,
 } from '../../../../helpers';
+import { isObject, isString } from '../../../../services/dto';
+import type {
+  DeploymentContainerDto,
+  DeploymentModalProps,
+} from '../../../../types/model-deployments';
+import {
+  deploymentErrorMessage,
+  deploymentResponse,
+  isDeploymentContainer,
+  isDeploymentContainers,
+} from '../../../../types/model-deployments';
 
 const { Text } = Typography;
 
 const ALL_CONTAINERS = '__all__';
 
-const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
-  const [logLines, setLogLines] = useState([]);
+const ViewLogsModal = ({
+  visible,
+  onCancel,
+  deployment,
+  t,
+}: DeploymentModalProps) => {
+  const [logLines, setLogLines] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [following, setFollowing] = useState(false);
-  const [containers, setContainers] = useState([]);
+  const [containers, setContainers] = useState<DeploymentContainerDto[]>([]);
   const [containersLoading, setContainersLoading] = useState(false);
   const [selectedContainerId, setSelectedContainerId] =
     useState(ALL_CONTAINERS);
-  const [containerDetails, setContainerDetails] = useState(null);
+  const [containerDetails, setContainerDetails] =
+    useState<DeploymentContainerDto | null>(null);
   const [containerDetailsLoading, setContainerDetailsLoading] = useState(false);
   const [streamFilter, setStreamFilter] = useState('stdout');
-  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
 
-  const logContainerRef = useRef(null);
-  const autoRefreshRef = useRef(null);
+  const logContainerRef = useRef<HTMLDivElement | null>(null);
+  const autoRefreshRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Auto scroll to bottom when new logs arrive
   const scrollToBottom = () => {
@@ -81,25 +98,31 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
     }
   };
 
-  const resolveStreamValue = (value) => {
+  const resolveStreamValue = (value: unknown) => {
     if (typeof value === 'string') {
       return value;
     }
-    if (value && typeof value.value === 'string') {
+    if (isObject(value) && typeof value.value === 'string') {
       return value.value;
     }
-    if (value && value.target && typeof value.target.value === 'string') {
+    if (
+      isObject(value) &&
+      isObject(value.target) &&
+      typeof value.target.value === 'string'
+    ) {
       return value.target.value;
     }
     return '';
   };
 
-  const handleStreamChange = (value) => {
+  const handleStreamChange = (value: unknown) => {
     const next = resolveStreamValue(value) || 'stdout';
     setStreamFilter(next);
   };
 
-  const fetchLogs = async (containerIdOverride = undefined) => {
+  const fetchLogs = async (
+    containerIdOverride: string | undefined = undefined,
+  ) => {
     if (!deployment?.id) return;
 
     const containerId =
@@ -125,9 +148,10 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
       }
       if (following) params.append('follow', 'true');
 
-      const response = await API.get(
+      const raw = await API.get(
         `/api/deployments/${deployment.id}/logs?${params}`,
       );
+      const response = { data: deploymentResponse(raw.data, isString) };
 
       if (response.data.success) {
         const rawContent =
@@ -141,11 +165,7 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
         setTimeout(scrollToBottom, 100);
       }
     } catch (error) {
-      showError(
-        t('获取日志失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('获取日志失败') + ': ' + deploymentErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -156,9 +176,10 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
 
     setContainersLoading(true);
     try {
-      const response = await API.get(
-        `/api/deployments/${deployment.id}/containers`,
-      );
+      const raw = await API.get(`/api/deployments/${deployment.id}/containers`);
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentContainers),
+      };
 
       if (response.data.success) {
         const list = response.data.data?.containers || [];
@@ -180,17 +201,13 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
         }
       }
     } catch (error) {
-      showError(
-        t('获取容器列表失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('获取容器列表失败') + ': ' + deploymentErrorMessage(error));
     } finally {
       setContainersLoading(false);
     }
   };
 
-  const fetchContainerDetails = async (containerId) => {
+  const fetchContainerDetails = async (containerId: string) => {
     if (!deployment?.id || !containerId || containerId === ALL_CONTAINERS) {
       setContainerDetails(null);
       return;
@@ -198,26 +215,25 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
 
     setContainerDetailsLoading(true);
     try {
-      const response = await API.get(
+      const raw = await API.get(
         `/api/deployments/${deployment.id}/containers/${containerId}`,
       );
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentContainer),
+      };
 
       if (response.data.success) {
         setContainerDetails(response.data.data || null);
       }
     } catch (error) {
-      showError(
-        t('获取容器详情失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('获取容器详情失败') + ': ' + deploymentErrorMessage(error));
     } finally {
       setContainerDetailsLoading(false);
     }
   };
 
-  const handleContainerChange = (value) => {
-    const newValue = value || ALL_CONTAINERS;
+  const handleContainerChange = (value: unknown) => {
+    const newValue = (typeof value === 'string' && value) || ALL_CONTAINERS;
     setSelectedContainerId(newValue);
     setLogLines([]);
     setLastUpdatedAt(null);
@@ -225,11 +241,11 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
 
   const refreshContainerDetails = () => {
     if (selectedContainerId && selectedContainerId !== ALL_CONTAINERS) {
-      fetchContainerDetails(selectedContainerId);
+      void fetchContainerDetails(selectedContainerId);
     }
   };
 
-  const renderContainerStatusTag = (status) => {
+  const renderContainerStatusTag = (status: string | undefined) => {
     if (!status) {
       return (
         <Tag color='grey' size='small'>
@@ -240,7 +256,13 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
 
     const normalized =
       typeof status === 'string' ? status.trim().toLowerCase() : '';
-    const statusMap = {
+    const statusMap: Record<
+      string,
+      {
+        color: import('@douyinfe/semi-ui/lib/es/tag').TagProps['color'];
+        label: string;
+      }
+    > = {
       running: { color: 'green', label: '运行中' },
       pending: { color: 'orange', label: '准备中' },
       deployed: { color: 'blue', label: '已部署' },
@@ -266,9 +288,9 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
 
   const refreshLogs = () => {
     if (selectedContainerId && selectedContainerId !== ALL_CONTAINERS) {
-      fetchContainerDetails(selectedContainerId);
+      void fetchContainerDetails(selectedContainerId);
     }
-    fetchLogs();
+    void fetchLogs();
   };
 
   const downloadLogs = () => {
@@ -288,8 +310,8 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
         ? selectedContainerId.replace(/[^a-zA-Z0-9_-]/g, '-')
         : '';
     const fileName = safeContainerId
-      ? `deployment-${deployment.id}-container-${safeContainerId}-logs.txt`
-      : `deployment-${deployment.id}-logs.txt`;
+      ? `deployment-${deployment?.id}-container-${safeContainerId}-logs.txt`
+      : `deployment-${deployment?.id}-logs.txt`;
     a.download = fileName;
     document.body.appendChild(a);
     a.click();
@@ -319,7 +341,7 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
   useEffect(() => {
     if (autoRefresh && visible) {
       autoRefreshRef.current = setInterval(() => {
-        fetchLogs();
+        void fetchLogs();
       }, 5000);
     } else {
       if (autoRefreshRef.current) {
@@ -337,7 +359,7 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
 
   useEffect(() => {
     if (visible && deployment?.id) {
-      fetchContainers();
+      void fetchContainers();
     } else if (!visible) {
       setContainers([]);
       setSelectedContainerId(ALL_CONTAINERS);
@@ -356,14 +378,14 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
 
   useEffect(() => {
     if (visible && deployment?.id) {
-      fetchContainerDetails(selectedContainerId);
+      void fetchContainerDetails(selectedContainerId);
     }
   }, [visible, deployment?.id, selectedContainerId]);
 
   // Initial load and cleanup
   useEffect(() => {
     if (visible && deployment?.id) {
-      fetchLogs();
+      void fetchLogs();
     }
 
     return () => {
@@ -381,7 +403,7 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
         !searchTerm || line.toLowerCase().includes(searchTerm.toLowerCase()),
     );
 
-  const renderLogEntry = (line, index) => (
+  const renderLogEntry = (line: string, index: number) => (
     <div
       key={`${index}-${line.slice(0, 20)}`}
       className='py-1 px-3 hover:bg-gray-50 font-mono text-sm border-b border-gray-100 whitespace-pre-wrap break-words'
@@ -405,7 +427,6 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
       onCancel={onCancel}
       footer={null}
       width={1000}
-      height={700}
       className='logs-modal'
       style={{ top: 20 }}
     >
@@ -460,7 +481,7 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
                 </Text>
                 <Radio.Group
                   type='button'
-                  size='small'
+
                   value={streamFilter}
                   onChange={handleStreamChange}
                 >
@@ -502,7 +523,9 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
               <Tooltip content={t('复制日志')}>
                 <Button
                   icon={<FaCopy />}
-                  onClick={copyAllLogs}
+                  onClick={() => {
+                    void copyAllLogs();
+                  }}
                   size='small'
                   theme='borderless'
                   disabled={logLines.length === 0}
@@ -524,7 +547,7 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
           {/* Status Info */}
           <Divider margin='12px' />
           <div className='flex items-center justify-between'>
-            <Space size='large'>
+            <Space>
               <Text size='small' type='secondary'>
                 {t('共 {{count}} 条日志', { count: logLines.length })}
               </Text>
@@ -691,7 +714,6 @@ const ViewLogsModal = ({ visible, onCancel, deployment, t }) => {
               </div>
             ) : filteredLogs.length === 0 ? (
               <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description={
                   searchTerm ? t('没有匹配的日志条目') : t('暂无日志')
                 }

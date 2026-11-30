@@ -32,7 +32,7 @@ const FooterBar = () => {
   const isDemoSiteMode = statusState?.status?.demo_site_enabled || false;
 
   const loadFooter = () => {
-    let footer_html = localStorage.getItem('footer_html');
+    const footer_html = localStorage.getItem('footer_html');
     if (footer_html) {
       setFooter(footer_html);
     }

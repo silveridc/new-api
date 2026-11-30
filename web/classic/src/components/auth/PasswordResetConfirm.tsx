@@ -31,6 +31,14 @@ import { Button, Card, Form, Typography, Banner } from '@douyinfe/semi-ui';
 import { IconMail, IconLock, IconCopy } from '@douyinfe/semi-icons';
 import { useTranslation } from 'react-i18next';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { readApiBody } from '../../types/auth-layout';
+
+interface ResetConfirmValues {
+  email: string;
+  newPassword: string;
+}
+
 const { Text, Title } = Typography;
 
 const PasswordResetConfirm = () => {
@@ -40,21 +48,23 @@ const PasswordResetConfirm = () => {
     token: '',
   });
   const { email, token } = inputs;
-  const isValidResetLink = email && token;
+  const isValidResetLink = Boolean(email && token);
 
   const [loading, setLoading] = useState(false);
   const [disableButton, setDisableButton] = useState(false);
   const [countdown, setCountdown] = useState(30);
   const [newPassword, setNewPassword] = useState('');
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [formApi, setFormApi] = useState(null);
+  const [searchParams] = useSearchParams();
+  const [formApi, setFormApi] = useState<FormApi<ResetConfirmValues> | null>(
+    null,
+  );
 
   const logo = getLogo();
   const systemName = getSystemName();
 
   useEffect(() => {
-    let token = searchParams.get('token');
-    let email = searchParams.get('email');
+    const token = searchParams.get('token');
+    const email = searchParams.get('email');
     setInputs({
       token: token || '',
       email: email || '',
@@ -68,7 +78,7 @@ const PasswordResetConfirm = () => {
   }, [searchParams, newPassword, formApi]);
 
   useEffect(() => {
-    let countdownInterval = null;
+    let countdownInterval: ReturnType<typeof setInterval> | undefined;
     if (disableButton && countdown > 0) {
       countdownInterval = setInterval(() => {
         setCountdown(countdown - 1);
@@ -80,7 +90,7 @@ const PasswordResetConfirm = () => {
     return () => clearInterval(countdownInterval);
   }, [disableButton, countdown]);
 
-  async function handleSubmit(e) {
+  async function handleSubmit(): Promise<void> {
     if (!email || !token) {
       showError(t('无效的重置链接，请重新发起密码重置请求'));
       return;
@@ -91,9 +101,9 @@ const PasswordResetConfirm = () => {
       email,
       token,
     });
-    const { success, message } = res.data;
-    if (success) {
-      let password = res.data.data;
+    const { success, message, data } = readApiBody(res.data);
+    if (success && typeof data === 'string') {
+      const password = data;
       setNewPassword(password);
       await copy(password);
       showNotice(`${t('密码已重置并已复制到剪贴板：')} ${password}`);
@@ -139,7 +149,7 @@ const PasswordResetConfirm = () => {
                     closeIcon={null}
                   />
                 )}
-                <Form
+                <Form<ResetConfirmValues>
                   getFormApi={(api) => setFormApi(api)}
                   initValues={{
                     email: email || '',
@@ -168,11 +178,12 @@ const PasswordResetConfirm = () => {
                           icon={<IconCopy />}
                           type='tertiary'
                           theme='borderless'
-                          onClick={async () => {
-                            await copy(newPassword);
-                            showNotice(
-                              `${t('密码已复制到剪贴板：')} ${newPassword}`,
-                            );
+                          onClick={() => {
+                            void copy(newPassword).then(() => {
+                              showNotice(
+                                `${t('密码已复制到剪贴板：')} ${newPassword}`,
+                              );
+                            });
                           }}
                         >
                           {t('复制')}
@@ -187,10 +198,14 @@ const PasswordResetConfirm = () => {
                       className='w-full !rounded-full'
                       type='primary'
                       htmlType='submit'
-                      onClick={handleSubmit}
+                      onClick={() => {
+                        void handleSubmit();
+                      }}
                       loading={loading}
                       disabled={
-                        disableButton || newPassword || !isValidResetLink
+                        disableButton ||
+                        Boolean(newPassword) ||
+                        !isValidResetLink
                       }
                     >
                       {newPassword ? t('密码重置完成') : t('确认重置密码')}

@@ -17,7 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ComponentType, ReactElement } from 'react';
+import type { ButtonProps } from '@douyinfe/semi-ui/lib/es/button';
+import type { PricingDetailSideSheetProps } from '../../../../types/model-pricing';
 import { SideSheet, Typography, Button, Divider } from '@douyinfe/semi-ui';
 import { IconClose } from '@douyinfe/semi-icons';
 
@@ -31,6 +33,11 @@ import DynamicPricingBreakdown from './components/DynamicPricingBreakdown';
 import ModelUsageSchema from './components/ModelUsageSchema';
 
 const { Text } = Typography;
+// The legacy close control uses the "button" theme suffix (not "primary").
+// Semi forwards it directly to its class name; preserve that exact appearance.
+const CloseButton = Button as ComponentType<
+  Omit<ButtonProps, 'type'> & { type?: ButtonProps['type'] | 'button' }
+>;
 
 const ModelDetailSideSheet = ({
   visible,
@@ -47,7 +54,7 @@ const ModelDetailSideSheet = ({
   endpointMap,
   autoGroups,
   t,
-}) => {
+}: PricingDetailSideSheetProps): ReactElement => {
   const isMobile = useIsMobile();
 
   return (
@@ -65,7 +72,7 @@ const ModelDetailSideSheet = ({
       visible={visible}
       width={isMobile ? '100%' : 600}
       closeIcon={
-        <Button
+        <CloseButton
           className='semi-button-tertiary semi-button-size-small semi-button-borderless'
           type='button'
           icon={<IconClose />}
@@ -97,17 +104,18 @@ const ModelDetailSideSheet = ({
                 t={t}
               />
             </div>
-            {modelData.billing_mode === 'tiered_expr' && modelData.billing_expr && (
-              <>
-                <Divider margin={16} />
-                <div style={{ padding: '0 24px' }}>
-                  <DynamicPricingBreakdown
-                    billingExpr={modelData.billing_expr}
-                    t={t}
-                  />
-                </div>
-              </>
-            )}
+            {modelData.billing_mode === 'tiered_expr' &&
+              modelData.billing_expr && (
+                <>
+                  <Divider margin={16} />
+                  <div style={{ padding: '0 24px' }}>
+                    <DynamicPricingBreakdown
+                      billingExpr={modelData.billing_expr}
+                      t={t}
+                    />
+                  </div>
+                </>
+              )}
             {(modelData.billing_usage_schema ||
               (Array.isArray(modelData.billing_plugin_variants) &&
                 modelData.billing_plugin_variants.length > 0)) && (

@@ -20,13 +20,16 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useEffect, useState } from 'react';
 import { Card, Spin } from '@douyinfe/semi-ui';
 
-import { API, showError, toBoolean } from '../../helpers';
+import { showError, toBoolean } from '../../helpers';
 import { useTranslation } from 'react-i18next';
 import RequestRateLimit from '../../pages/Setting/RateLimit/SettingsRequestRateLimit';
 
+import { getSettingsOptions } from './settingsData';
+import type { SettingsOptionMap } from '../../types/settings-pages';
+
 const RateLimitSetting = () => {
-  const { t } = useTranslation();
-  let [inputs, setInputs] = useState({
+  const { t: _t } = useTranslation();
+  const [inputs, setInputs] = useState<SettingsOptionMap>({
     ModelRequestRateLimitEnabled: false,
     ModelRequestRateLimitCount: 0,
     ModelRequestRateLimitSuccessCount: 1000,
@@ -34,13 +37,12 @@ const RateLimitSetting = () => {
     ModelRequestRateLimitGroup: '',
   });
 
-  let [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const getOptions = async () => {
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {};
+      const newInputs: SettingsOptionMap = {};
       data.forEach((item) => {
         if (item.key === 'ModelRequestRateLimitGroup') {
           item.value = JSON.stringify(JSON.parse(item.value), null, 2);
@@ -63,7 +65,7 @@ const RateLimitSetting = () => {
       setLoading(true);
       await getOptions();
       // showSuccess('刷新成功');
-    } catch (error) {
+    } catch {
       showError('刷新失败');
     } finally {
       setLoading(false);
@@ -71,7 +73,7 @@ const RateLimitSetting = () => {
   }
 
   useEffect(() => {
-    onRefresh();
+    void onRefresh();
   }, []);
 
   return (

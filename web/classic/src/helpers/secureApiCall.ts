@@ -17,77 +17,92 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-/**
- * 安全 API 调用包装器
- * 自动处理需要验证的 403 错误，透明地触发验证流程
- */
+import type {
+  VerificationMethod,
+  VerificationOperation,
+  VerifiedProof,
+} from '../services/secureVerification';
 
-/**
- * 检查错误是否是需要安全验证的错误
- * @param {Error} error - 错误对象
- * @returns {boolean}
- */
-export function isVerificationRequiredError(error) {
-  if (!error.response) return false;
+export type SecurityProof = VerifiedProof;
+export type { VerifiedProof, VerificationMethod, VerificationOperation };
 
-  const { status, data } = error.response;
+export interface RequestVerificationOptions extends Partial<VerificationOperation> {
+  title?: string;
+  description?: string;
+  preferredMethod?: VerificationMethod | null;
+}
+export type RequestVerificationHandler = (
+  options: RequestVerificationOptions,
+) => Promise<VerifiedProof | null>;
 
-  // 检查是否是 403 错误且包含验证相关的错误码
-  if (status === 403 && data) {
-    const verificationCodes = [
-      'VERIFICATION_REQUIRED',
-      'VERIFICATION_EXPIRED',
-      'VERIFICATION_INVALID',
-    ];
-
-    return verificationCodes.includes(data.code);
-  }
-
-  return false;
+/** Only the legacy verification codes on HTTP 403 trigger this flow. */
+export function isVerificationRequiredError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('response' in error))
+    return false;
+  const response = error.response;
+  if (!response || typeof response !== 'object') return false;
+  if (!('status' in response) || !('data' in response)) return false;
+  const data = response.data;
+  if (
+    response.status !== 403 ||
+    !data ||
+    typeof data !== 'object' ||
+    !('code' in data)
+  )
+    return false;
+  const verificationCodes = [
+    'VERIFICATION_REQUIRED',
+    'VERIFICATION_EXPIRED',
+    'VERIFICATION_INVALID',
+  ];
+  return typeof data.code === 'string' && verificationCodes.includes(data.code);
 }
 
-/**
- * 从错误中提取验证需求信息
- * @param {Error} error - 错误对象
- * @returns {Object} 验证需求信息
- */
-export function extractVerificationInfo(error) {
-  const data = error.response?.data || {};
-
+export function extractVerificationInfo(error: unknown): {
+  code: unknown;
+  message: unknown;
+  required: true;
+} {
+  const response =
+    error && typeof error === 'object' && 'response' in error
+      ? error.response
+      : undefined;
+  const data =
+    response && typeof response === 'object' && 'data' in response
+      ? response.data
+      : undefined;
   return {
-    code: data.code,
-    message: data.message || '需要安全验证',
+    code:
+      data && typeof data === 'object' && 'code' in data
+        ? data.code
+        : undefined,
+    message:
+      (data && typeof data === 'object' && 'message' in data
+        ? data.message
+        : undefined) || '需要安全验证',
     required: true,
   };
 }
 
-let requestVerificationHandler = null;
+let requestVerificationHandler: RequestVerificationHandler | null = null;
 
-/**
- * 全局二次验证入口：由根部的 SecureVerificationProvider 注册实际实现，
- * 打开 Semi 验证弹窗收集 2FA/Passkey，成功返回 proof 对象（含 proof_token），
- * 用户取消或验证不可用时返回 null。同一时刻只允许一个待验证请求。
- * @param {Object} options
- * @param {string} options.scope - 验证范围，如 admin.user.delete
- * @param {Object} [options.context] - 验证上下文，如 { user_id }
- * @param {string} [options.title] - 弹窗标题
- * @param {string} [options.description] - 弹窗描述
- * @param {string} [options.preferredMethod] - '2fa' | 'passkey'
- * @returns {Promise<Object|null>} proof 或 null
- */
-export function requestVerification(options = {}) {
-  if (typeof requestVerificationHandler !== 'function') {
+/** The root provider collects credentials; no proof-bearing request is replayed here. */
+export function requestVerification(
+  options: RequestVerificationOptions = {},
+): Promise<VerifiedProof | null> {
+  if (typeof requestVerificationHandler !== 'function')
     return Promise.resolve(null);
-  }
   return requestVerificationHandler(options);
 }
 
-export function registerRequestVerificationHandler(handler) {
+export function registerRequestVerificationHandler(
+  handler: RequestVerificationHandler,
+): void {
   requestVerificationHandler = handler;
 }
 
-export function unregisterRequestVerificationHandler(handler) {
-  if (requestVerificationHandler === handler) {
-    requestVerificationHandler = null;
-  }
+export function unregisterRequestVerificationHandler(
+  handler?: RequestVerificationHandler,
+): void {
+  if (requestVerificationHandler === handler) requestVerificationHandler = null;
 }

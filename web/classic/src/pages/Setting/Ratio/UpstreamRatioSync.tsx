@@ -17,22 +17,33 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import { IconSearch } from '@douyinfe/semi-icons';
+import {
+  IllustrationNoResult,
+  IllustrationNoResultDark,
+} from '@douyinfe/semi-illustrations';
 import {
   Button,
-  Table,
-  Tag,
-  Empty,
   Checkbox,
+  Empty,
   Form,
   Input,
-  Tooltip,
-  Select,
   Modal,
+  Select,
   Spin,
+  Table,
+  Tag,
+  Tooltip,
 } from '@douyinfe/semi-ui';
-import { IconSearch } from '@douyinfe/semi-icons';
-import { RefreshCcw, CheckSquare, AlertTriangle } from 'lucide-react';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { isObject } from '../../../services/dto';
+import type { TFunction } from 'i18next';
+import { AlertTriangle, CheckSquare, RefreshCcw } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import ChannelSelectorModal from '../../../components/settings/ChannelSelectorModal';
+import type { ChannelSelectorModalRef } from '../../../components/settings/ChannelSelectorModal';
+import { DEFAULT_ENDPOINT } from '../../../constants';
 import {
   API,
   showError,
@@ -42,13 +53,22 @@ import {
   stringToColor,
 } from '../../../helpers';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
-import { DEFAULT_ENDPOINT } from '../../../constants';
-import { useTranslation } from 'react-i18next';
-import {
-  IllustrationNoResult,
-  IllustrationNoResultDark,
-} from '@douyinfe/semi-illustrations';
-import ChannelSelectorModal from '../../../components/settings/ChannelSelectorModal';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import type {
+  RatioDifference,
+  RatioDifferences,
+  RatioResolutions,
+  RatioSyncChannel,
+  RatioSyncChannelOption,
+  RatioSyncConflict,
+  RatioSyncMaps,
+  RatioSyncResult,
+  RatioSyncRow,
+  RatioSyncValue,
+} from '../../../types/settings-pricing';
 
 const OFFICIAL_RATIO_PRESET_ID = -100;
 const OFFICIAL_RATIO_PRESET_NAME = '官方倍率预设';
@@ -60,15 +80,48 @@ const MODELS_DEV_PRESET_NAME = 'models.dev 价格预设';
 const MODELS_DEV_PRESET_BASE_URL = 'https://models.dev';
 const MODELS_DEV_PRESET_ENDPOINT = 'https://models.dev/api.json';
 
-function ConflictConfirmModal({ t, visible, items, loading, onOk, onCancel }) {
+function parseSyncPrices(
+  raw: string | number | boolean | undefined,
+): Record<string, RatioSyncValue> {
+  const parsed: unknown = JSON.parse(String(raw || '{}'));
+  if (!isObject(parsed)) return {};
+  const prices: Record<string, RatioSyncValue> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (
+      value === null ||
+      typeof value === 'number' ||
+      typeof value === 'string'
+    )
+      prices[key] = value;
+  }
+  return prices;
+}
+
+function ConflictConfirmModal({
+  t,
+  visible,
+  items,
+  loading,
+  onOk,
+  onCancel,
+}: {
+  t: TFunction;
+  visible: boolean;
+  items: RatioSyncConflict[];
+  loading: boolean;
+  onOk: () => void | Promise<void>;
+  onCancel: () => void;
+}) {
   const isMobile = useIsMobile();
-  const columns = [
+  const columns: ColumnProps<RatioSyncConflict>[] = [
     { title: t('渠道'), dataIndex: 'channel' },
     { title: t('模型'), dataIndex: 'model' },
     {
       title: t('当前计费'),
       dataIndex: 'current',
-      render: (text) => <div style={{ whiteSpace: 'pre-wrap' }}>{text}</div>,
+      render: (text: string) => (
+        <div style={{ whiteSpace: 'pre-wrap' }}>{text}</div>
+      ),
     },
     {
       title: t('修改为'),
@@ -98,24 +151,25 @@ function ConflictConfirmModal({ t, visible, items, loading, onOk, onCancel }) {
   );
 }
 
-export default function UpstreamRatioSync(props) {
+export default function UpstreamRatioSync(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [modalVisible, setModalVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [syncLoading, setSyncLoading] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
-  const isMobile = useIsMobile();
 
   // 渠道选择相关
-  const [allChannels, setAllChannels] = useState([]);
-  const [selectedChannelIds, setSelectedChannelIds] = useState([]);
+  const [allChannels, setAllChannels] = useState<RatioSyncChannelOption[]>([]);
+  const [selectedChannelIds, setSelectedChannelIds] = useState<number[]>([]);
 
   // 渠道端点配置
-  const [channelEndpoints, setChannelEndpoints] = useState({}); // { channelId: endpoint }
+  const [channelEndpoints, setChannelEndpoints] = useState<
+    Record<number, string>
+  >({}); // { channelId: endpoint }
 
   // 差异数据和测试结果
-  const [differences, setDifferences] = useState({});
-  const [resolutions, setResolutions] = useState({});
+  const [differences, setDifferences] = useState<RatioDifferences>({});
+  const [resolutions, setResolutions] = useState<RatioResolutions>({});
 
   // 是否已经执行过同步
   const [hasSynced, setHasSynced] = useState(false);
@@ -132,9 +186,9 @@ export default function UpstreamRatioSync(props) {
 
   // 冲突确认弹窗相关
   const [confirmVisible, setConfirmVisible] = useState(false);
-  const [conflictItems, setConflictItems] = useState([]); // {channel, model, current, newVal, ratioType}
+  const [conflictItems, setConflictItems] = useState<RatioSyncConflict[]>([]); // {channel, model, current, newVal, ratioType}
 
-  const channelSelectorRef = React.useRef(null);
+  const channelSelectorRef = React.useRef<ChannelSelectorModalRef | null>(null);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -143,7 +197,11 @@ export default function UpstreamRatioSync(props) {
   const fetchAllChannels = async () => {
     setLoading(true);
     try {
-      const res = await API.get('/api/ratio_sync/channels');
+      const res = await API.get<{
+        success: boolean;
+        data: RatioSyncChannel[];
+        message?: string;
+      }>('/api/ratio_sync/channels');
 
       if (res.data.success) {
         const channels = res.data.data || [];
@@ -193,7 +251,10 @@ export default function UpstreamRatioSync(props) {
         showError(res.data.message);
       }
     } catch (error) {
-      showError(t('获取渠道失败：') + error.message);
+      showError(
+        t('获取渠道失败：') +
+          (error instanceof Error ? error.message : String(error)),
+      );
     } finally {
       setLoading(false);
     }
@@ -210,10 +271,10 @@ export default function UpstreamRatioSync(props) {
     }
 
     setModalVisible(false);
-    fetchRatiosFromChannels(selected);
+    void fetchRatiosFromChannels(selected);
   };
 
-  const fetchRatiosFromChannels = async (channelList) => {
+  const fetchRatiosFromChannels = async (channelList: RatioSyncChannel[]) => {
     setSyncLoading(true);
 
     const upstreams = channelList.map((ch) => ({
@@ -229,7 +290,11 @@ export default function UpstreamRatioSync(props) {
     };
 
     try {
-      const res = await API.post('/api/ratio_sync/fetch', payload);
+      const res = await API.post<{
+        success: boolean;
+        message?: string;
+        data: RatioSyncResult;
+      }>('/api/ratio_sync/fetch', payload);
 
       if (!res.data.success) {
         showError(res.data.message || t('后端请求失败'));
@@ -255,7 +320,9 @@ export default function UpstreamRatioSync(props) {
         showSuccess(t('未找到差异化价格，无需同步'));
       }
     } catch (e) {
-      showError(t('请求后端接口失败：') + e.message);
+      showError(
+        t('请求后端接口失败：') + (e instanceof Error ? e.message : String(e)),
+      );
     } finally {
       setSyncLoading(false);
     }
@@ -279,8 +346,8 @@ export default function UpstreamRatioSync(props) {
     'billing_expr',
   ];
 
-  function getSyncFieldLabel(ratioType) {
-    const typeMap = {
+  function getSyncFieldLabel(ratioType: string) {
+    const typeMap: Record<string, string> = {
       model_ratio: t('模型倍率'),
       completion_ratio: t('补全倍率'),
       cache_ratio: t('缓存倍率'),
@@ -295,7 +362,7 @@ export default function UpstreamRatioSync(props) {
     return typeMap[ratioType] || ratioType;
   }
 
-  function getOrderedRatioTypes(ratioTypes) {
+  function getOrderedRatioTypes(ratioTypes: Record<string, RatioDifference>) {
     const keys = Object.keys(ratioTypes || {});
     const ordered = [
       ...syncFieldOrder.filter((field) => keys.includes(field)),
@@ -306,7 +373,11 @@ export default function UpstreamRatioSync(props) {
       : ordered;
   }
 
-  function deleteResolutionField(newRes, model, ratioType) {
+  function deleteResolutionField(
+    newRes: RatioResolutions,
+    model: string,
+    ratioType: string,
+  ) {
     if (!newRes[model]) return;
     delete newRes[model][ratioType];
     if (ratioType === 'billing_expr') {
@@ -320,7 +391,7 @@ export default function UpstreamRatioSync(props) {
     }
   }
 
-  function getBillingCategory(ratioType) {
+  function getBillingCategory(ratioType: string) {
     if (ratioType === 'model_price') return 'price';
     if (ratioType === 'billing_mode' || ratioType === 'billing_expr') {
       return 'tiered';
@@ -328,8 +399,8 @@ export default function UpstreamRatioSync(props) {
     return 'ratio';
   }
 
-  function optionKeyBySyncField(ratioType) {
-    const explicit = {
+  function optionKeyBySyncField(ratioType: string) {
+    const explicit: Record<string, string> = {
       billing_mode: 'billing_setting.billing_mode',
       billing_expr: 'billing_setting.billing_expr',
     };
@@ -340,15 +411,23 @@ export default function UpstreamRatioSync(props) {
       .join('');
   }
 
-  function getUpstreamValue(model, ratioType, sourceName) {
-    return differences[model]?.[ratioType]?.upstreams?.[sourceName];
+  function getUpstreamValue(
+    model: string,
+    ratioType: string,
+    sourceName: string | undefined,
+  ) {
+    return differences[model]?.[ratioType]?.upstreams?.[sourceName || ''];
   }
 
-  function isSelectableUpstreamValue(value) {
+  function isSelectableUpstreamValue(value: RatioSyncValue) {
     return value !== null && value !== undefined && value !== 'same';
   }
 
-  function getPreferredSyncField(model, ratioType, sourceName) {
+  function getPreferredSyncField(
+    model: string,
+    ratioType: string,
+    sourceName: string | undefined,
+  ) {
     const exprValue = getUpstreamValue(model, 'billing_expr', sourceName);
     if (ratioType !== 'billing_expr' && isSelectableUpstreamValue(exprValue)) {
       return 'billing_expr';
@@ -356,13 +435,22 @@ export default function UpstreamRatioSync(props) {
     return ratioType;
   }
 
-  function shouldShowSyncField(model, ratioType, sourceName) {
+  function shouldShowSyncField(
+    model: string,
+    ratioType: string,
+    sourceName: string | undefined,
+  ) {
     if (!sourceName) return true;
     return getPreferredSyncField(model, ratioType, sourceName) === ratioType;
   }
 
   const selectValue = useCallback(
-    (model, ratioType, value, sourceName) => {
+    (
+      model: string,
+      ratioType: string,
+      value: RatioSyncValue,
+      sourceName?: string,
+    ) => {
       const preferredRatioType = sourceName
         ? getPreferredSyncField(model, ratioType, sourceName)
         : ratioType;
@@ -423,28 +511,28 @@ export default function UpstreamRatioSync(props) {
   );
 
   const applySync = async () => {
-    const currentRatios = {
-      ModelRatio: JSON.parse(props.options.ModelRatio || '{}'),
-      CompletionRatio: JSON.parse(props.options.CompletionRatio || '{}'),
-      CacheRatio: JSON.parse(props.options.CacheRatio || '{}'),
-      CreateCacheRatio: JSON.parse(props.options.CreateCacheRatio || '{}'),
-      ImageRatio: JSON.parse(props.options.ImageRatio || '{}'),
-      AudioRatio: JSON.parse(props.options.AudioRatio || '{}'),
-      AudioCompletionRatio: JSON.parse(
+    const currentRatios: RatioSyncMaps = {
+      ModelRatio: parseSyncPrices(props.options.ModelRatio || '{}'),
+      CompletionRatio: parseSyncPrices(props.options.CompletionRatio || '{}'),
+      CacheRatio: parseSyncPrices(props.options.CacheRatio || '{}'),
+      CreateCacheRatio: parseSyncPrices(props.options.CreateCacheRatio || '{}'),
+      ImageRatio: parseSyncPrices(props.options.ImageRatio || '{}'),
+      AudioRatio: parseSyncPrices(props.options.AudioRatio || '{}'),
+      AudioCompletionRatio: parseSyncPrices(
         props.options.AudioCompletionRatio || '{}',
       ),
-      ModelPrice: JSON.parse(props.options.ModelPrice || '{}'),
-      'billing_setting.billing_mode': JSON.parse(
+      ModelPrice: parseSyncPrices(props.options.ModelPrice || '{}'),
+      'billing_setting.billing_mode': parseSyncPrices(
         props.options['billing_setting.billing_mode'] || '{}',
       ),
-      'billing_setting.billing_expr': JSON.parse(
+      'billing_setting.billing_expr': parseSyncPrices(
         props.options['billing_setting.billing_expr'] || '{}',
       ),
     };
 
-    const conflicts = [];
+    const conflicts: RatioSyncConflict[] = [];
 
-    const getLocalBillingCategory = (model) => {
+    const getLocalBillingCategory = (model: string) => {
       if (currentRatios.ModelPrice[model] !== undefined) return 'price';
       if (
         currentRatios.ModelRatio[model] !== undefined ||
@@ -459,7 +547,11 @@ export default function UpstreamRatioSync(props) {
       return null;
     };
 
-    const findSourceChannel = (model, ratioType, value) => {
+    const findSourceChannel = (
+      model: string,
+      ratioType: string,
+      value: RatioSyncValue,
+    ) => {
       if (differences[model] && differences[model][ratioType]) {
         const upMap = differences[model][ratioType].upstreams || {};
         const entry = Object.entries(upMap).find(([_, v]) => v === value);
@@ -516,8 +608,8 @@ export default function UpstreamRatioSync(props) {
   };
 
   const performSync = useCallback(
-    async (currentRatios) => {
-      const finalRatios = {
+    async (currentRatios: RatioSyncMaps) => {
+      const finalRatios: RatioSyncMaps = {
         ModelRatio: { ...currentRatios.ModelRatio },
         CompletionRatio: { ...currentRatios.CompletionRatio },
         CacheRatio: { ...currentRatios.CacheRatio },
@@ -557,7 +649,7 @@ export default function UpstreamRatioSync(props) {
         Object.entries(ratios).forEach(([ratioType, value]) => {
           const optionKey = optionKeyBySyncField(ratioType);
           finalRatios[optionKey][model] = numericSyncFields.has(ratioType)
-            ? parseFloat(value)
+            ? parseFloat(String(value))
             : value;
         });
       });
@@ -567,7 +659,7 @@ export default function UpstreamRatioSync(props) {
       let success = false;
       try {
         const updates = Object.entries(finalRatios).map(([key, value]) =>
-          API.put('/api/option/', {
+          API.put<SettingsMutationResponse>('/api/option/', {
             key,
             value: JSON.stringify(value, null, 2),
           }),
@@ -577,7 +669,7 @@ export default function UpstreamRatioSync(props) {
 
         if (results.every((res) => res.data.success)) {
           showSuccess(t('同步成功'));
-          props.refresh();
+          void props.refresh?.();
 
           setDifferences((prevDifferences) => {
             const newDifferences = { ...prevDifferences };
@@ -602,7 +694,7 @@ export default function UpstreamRatioSync(props) {
         } else {
           showError(t('部分保存失败'));
         }
-      } catch (error) {
+      } catch (_error) {
         showError(t('保存失败'));
       } finally {
         setLoading(false);
@@ -612,7 +704,7 @@ export default function UpstreamRatioSync(props) {
     [resolutions, props.options, props.refresh],
   );
 
-  const getCurrentPageData = (dataSource) => {
+  const getCurrentPageData = (dataSource: RatioSyncRow[]) => {
     const startIndex = (currentPage - 1) * pageSize;
     const endIndex = startIndex + pageSize;
     return dataSource.slice(startIndex, endIndex);
@@ -629,7 +721,7 @@ export default function UpstreamRatioSync(props) {
             onClick={() => {
               setModalVisible(true);
               if (allChannels.length === 0) {
-                fetchAllChannels();
+                void fetchAllChannels();
               }
             }}
           >
@@ -643,7 +735,9 @@ export default function UpstreamRatioSync(props) {
               <Button
                 icon={<CheckSquare size={14} />}
                 type='secondary'
-                onClick={applySync}
+                onClick={() => {
+                  void applySync();
+                }}
                 loading={loading || confirmLoading}
                 disabled={
                   !hasSelections || loading || syncLoading || confirmLoading
@@ -657,7 +751,7 @@ export default function UpstreamRatioSync(props) {
 
           <div className='flex flex-col sm:flex-row gap-2 w-full md:w-auto mt-2'>
             <Input
-              prefix={<IconSearch size={14} />}
+              prefix={<IconSearch size='small' />}
               placeholder={t('搜索模型名称')}
               value={searchKeyword}
               onChange={setSearchKeyword}
@@ -669,7 +763,13 @@ export default function UpstreamRatioSync(props) {
             <Select
               placeholder={t('按价格字段筛选')}
               value={ratioTypeFilter}
-              onChange={setRatioTypeFilter}
+              onChange={(value: unknown) =>
+                setRatioTypeFilter(
+                  typeof value === 'string' || typeof value === 'number'
+                    ? String(value)
+                    : '',
+                )
+              }
               className='w-full sm:w-48'
               disabled={loading || syncLoading || confirmLoading}
               showClear
@@ -700,7 +800,7 @@ export default function UpstreamRatioSync(props) {
   );
 
   const renderDifferenceTable = () => {
-    const dataSource = useMemo(() => {
+    const dataSource = (() => {
       return Object.entries(differences).map(([model, ratioTypes]) => {
         const hasPrice = 'model_price' in ratioTypes;
         const hasOtherRatio = ratioSyncFields.some((rt) => rt in ratioTypes);
@@ -712,9 +812,9 @@ export default function UpstreamRatioSync(props) {
           billingConflict: hasPrice && hasOtherRatio,
         };
       });
-    }, [differences]);
+    })();
 
-    const filteredDataSource = useMemo(() => {
+    const filteredDataSource = (() => {
       if (!searchKeyword.trim() && !ratioTypeFilter) {
         return dataSource;
       }
@@ -729,10 +829,10 @@ export default function UpstreamRatioSync(props) {
 
         return matchesKeyword && matchesRatioType;
       });
-    }, [dataSource, searchKeyword, ratioTypeFilter]);
+    })();
 
-    const upstreamNames = useMemo(() => {
-      const set = new Set();
+    const upstreamNames = (() => {
+      const set = new Set<string>();
       filteredDataSource.forEach((row) => {
         getOrderedRatioTypes(row.ratioTypes).forEach((ratioType) => {
           Object.keys(row.ratioTypes[ratioType]?.upstreams || {}).forEach(
@@ -741,12 +841,15 @@ export default function UpstreamRatioSync(props) {
         });
       });
       return Array.from(set);
-    }, [filteredDataSource, ratioTypeFilter]);
+    })();
 
-    const renderValueTag = (value, color = 'default') => {
+    const renderValueTag = (
+      value: RatioSyncValue,
+      color: React.ComponentProps<typeof Tag>['color'] = 'grey',
+    ) => {
       if (value === null || value === undefined) {
         return (
-          <Tag color='default' shape='circle'>
+          <Tag color='grey' shape='circle'>
             {t('未设置')}
           </Tag>
         );
@@ -764,7 +867,7 @@ export default function UpstreamRatioSync(props) {
       );
     };
 
-    const renderCurrentFields = (record) => {
+    const renderCurrentFields = (record: RatioSyncRow) => {
       const fields = getOrderedRatioTypes(record.ratioTypes);
       return (
         <div className='flex min-w-[260px] flex-col gap-2'>
@@ -783,7 +886,11 @@ export default function UpstreamRatioSync(props) {
       );
     };
 
-    const renderUpstreamField = (record, ratioType, upName) => {
+    const renderUpstreamField = (
+      record: RatioSyncRow,
+      ratioType: string,
+      upName: string,
+    ) => {
       const diff = record.ratioTypes[ratioType] || {};
       const upstreamVal = diff.upstreams?.[upName];
       const isConfident = diff.confidence?.[upName] !== false;
@@ -831,7 +938,7 @@ export default function UpstreamRatioSync(props) {
         </Checkbox>
       ) : (
         <Tooltip content={text}>
-          <Tag color='default' shape='circle' type='light'>
+          <Tag color='grey' shape='circle' type='light'>
             <span className='inline-block max-w-[360px] truncate align-bottom'>
               {text}
             </span>
@@ -854,7 +961,7 @@ export default function UpstreamRatioSync(props) {
       );
     };
 
-    const renderUpstreamFields = (record, upName) => {
+    const renderUpstreamFields = (record: RatioSyncRow, upName: string) => {
       const fields = getOrderedRatioTypes(record.ratioTypes).filter(
         (ratioType) => shouldShowSyncField(record.model, ratioType, upName),
       );
@@ -910,12 +1017,12 @@ export default function UpstreamRatioSync(props) {
       );
     }
 
-    const columns = [
+    const columns: ColumnProps<RatioSyncRow>[] = [
       {
         title: t('模型'),
         dataIndex: 'model',
         fixed: 'left',
-        render: (text, record) => (
+        render: (text: string, record) => (
           <div className='flex min-w-[180px] items-center gap-2'>
             <span className='font-medium'>{text}</span>
             {record.billingConflict && (
@@ -932,7 +1039,8 @@ export default function UpstreamRatioSync(props) {
       {
         title: t('当前价格'),
         dataIndex: 'current',
-        render: (_, record) => renderCurrentFields(record),
+        render: (_: unknown, record: RatioSyncRow) =>
+          renderCurrentFields(record),
       },
       ...upstreamNames.map((upName) => {
         const channelStats = (() => {
@@ -967,7 +1075,7 @@ export default function UpstreamRatioSync(props) {
           };
         })();
 
-        const handleBulkSelect = (checked) => {
+        const handleBulkSelect = (checked: boolean | undefined) => {
           if (checked) {
             filteredDataSource.forEach((row) => {
               getOrderedRatioTypes(row.ratioTypes).forEach((ratioType) => {
@@ -1013,7 +1121,8 @@ export default function UpstreamRatioSync(props) {
             <span>{upName}</span>
           ),
           dataIndex: upName,
-          render: (_, record) => renderUpstreamFields(record, upName),
+          render: (_: unknown, record: RatioSyncRow) =>
+            renderUpstreamFields(record, upName),
         };
       }),
     ];
@@ -1028,12 +1137,12 @@ export default function UpstreamRatioSync(props) {
           total: filteredDataSource.length,
           showSizeChanger: true,
           showQuickJumper: true,
-          pageSizeOptions: ['5', '10', '20', '50'],
+          // Legacy pageSizeOptions was ignored; preserve Semi's runtime defaults.
           onChange: (page, size) => {
             setCurrentPage(page);
             setPageSize(size);
           },
-          onShowSizeChange: (current, size) => {
+          onPageSizeChange: (size: number) => {
             setCurrentPage(1);
             setPageSize(size);
           },
@@ -1045,9 +1154,12 @@ export default function UpstreamRatioSync(props) {
     );
   };
 
-  const updateChannelEndpoint = useCallback((channelId, endpoint) => {
-    setChannelEndpoints((prev) => ({ ...prev, [channelId]: endpoint }));
-  }, []);
+  const updateChannelEndpoint = useCallback(
+    (channelId: number, endpoint: string) => {
+      setChannelEndpoints((prev) => ({ ...prev, [channelId]: endpoint }));
+    },
+    [],
+  );
 
   const handleModalClose = () => {
     setModalVisible(false);
@@ -1082,23 +1194,25 @@ export default function UpstreamRatioSync(props) {
         loading={confirmLoading}
         onOk={async () => {
           setConfirmLoading(true);
-          const curRatios = {
-            ModelRatio: JSON.parse(props.options.ModelRatio || '{}'),
-            CompletionRatio: JSON.parse(props.options.CompletionRatio || '{}'),
-            CacheRatio: JSON.parse(props.options.CacheRatio || '{}'),
-            CreateCacheRatio: JSON.parse(
+          const curRatios: RatioSyncMaps = {
+            ModelRatio: parseSyncPrices(props.options.ModelRatio || '{}'),
+            CompletionRatio: parseSyncPrices(
+              props.options.CompletionRatio || '{}',
+            ),
+            CacheRatio: parseSyncPrices(props.options.CacheRatio || '{}'),
+            CreateCacheRatio: parseSyncPrices(
               props.options.CreateCacheRatio || '{}',
             ),
-            ImageRatio: JSON.parse(props.options.ImageRatio || '{}'),
-            AudioRatio: JSON.parse(props.options.AudioRatio || '{}'),
-            AudioCompletionRatio: JSON.parse(
+            ImageRatio: parseSyncPrices(props.options.ImageRatio || '{}'),
+            AudioRatio: parseSyncPrices(props.options.AudioRatio || '{}'),
+            AudioCompletionRatio: parseSyncPrices(
               props.options.AudioCompletionRatio || '{}',
             ),
-            ModelPrice: JSON.parse(props.options.ModelPrice || '{}'),
-            'billing_setting.billing_mode': JSON.parse(
+            ModelPrice: parseSyncPrices(props.options.ModelPrice || '{}'),
+            'billing_setting.billing_mode': parseSyncPrices(
               props.options['billing_setting.billing_mode'] || '{}',
             ),
-            'billing_setting.billing_expr': JSON.parse(
+            'billing_setting.billing_expr': parseSyncPrices(
               props.options['billing_setting.billing_expr'] || '{}',
             ),
           };

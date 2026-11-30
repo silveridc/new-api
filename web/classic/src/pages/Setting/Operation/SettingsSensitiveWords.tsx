@@ -17,39 +17,54 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
-import { Button, Col, Form, Row, Spin, Tag } from '@douyinfe/semi-ui';
+import { Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
-export default function SettingsSensitiveWords(props) {
+const DEFAULT_SENSITIVEWORDS_INPUTS = {
+  CheckSensitiveEnabled: false,
+  CheckSensitiveOnPromptEnabled: false,
+  SensitiveWords: '',
+};
+type SensitiveWordsFormValues = SettingsFormValues<
+  typeof DEFAULT_SENSITIVEWORDS_INPUTS
+>;
+
+export default function SettingsSensitiveWords(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    CheckSensitiveEnabled: false,
-    CheckSensitiveOnPromptEnabled: false,
-    SensitiveWords: '',
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(inputs);
+  const [inputs, setInputs] = useState<SensitiveWordsFormValues>(
+    DEFAULT_SENSITIVEWORDS_INPUTS,
+  );
+  const refForm = useRef<FormApi<SensitiveWordsFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<SensitiveWordsFormValues>(inputs);
 
   function onSubmit() {
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
-      let value = '';
+      let value: SettingsOptionValue | undefined = '';
       if (typeof inputs[item.key] === 'boolean') {
         value = String(inputs[item.key]);
       } else {
         value = inputs[item.key];
       }
-      return API.put('/api/option/', {
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -58,13 +73,13 @@ export default function SettingsSensitiveWords(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -75,21 +90,21 @@ export default function SettingsSensitiveWords(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: SensitiveWordsFormValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key)) {
         currentInputs[key] = props.options[key];
       }
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<SensitiveWordsFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >

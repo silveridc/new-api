@@ -19,24 +19,26 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useEffect, useState } from 'react';
 import { Card, Spin } from '@douyinfe/semi-ui';
-import { API, showError, toBoolean } from '../../helpers';
+import { showError, toBoolean } from '../../helpers';
 import { useTranslation } from 'react-i18next';
 import SettingModelDeployment from '../../pages/Setting/Model/SettingModelDeployment';
 
+import { getSettingsOptions } from './settingsData';
+import type { SettingsOptionMap } from '../../types/settings-pages';
+
 const ModelDeploymentSetting = () => {
-  const { t } = useTranslation();
-  let [inputs, setInputs] = useState({
+  const { t: _t } = useTranslation();
+  const [inputs, setInputs] = useState<SettingsOptionMap>({
     'model_deployment.ionet.api_key': '',
     'model_deployment.ionet.enabled': false,
   });
 
-  let [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const getOptions = async () => {
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {
+      const newInputs: SettingsOptionMap = {
         'model_deployment.ionet.api_key': '',
         'model_deployment.ionet.enabled': false,
       };
@@ -68,7 +70,7 @@ const ModelDeploymentSetting = () => {
   }
 
   useEffect(() => {
-    onRefresh();
+    void onRefresh();
   }, []);
 
   return (

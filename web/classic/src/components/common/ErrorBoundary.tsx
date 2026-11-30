@@ -5,9 +5,18 @@ import {
   IllustrationFailureDark,
 } from '@douyinfe/semi-illustrations';
 import { withTranslation } from 'react-i18next';
+import type { WithTranslation } from 'react-i18next';
 
-class ErrorBoundary extends React.Component {
-  constructor(props) {
+type ErrorBoundaryProps = React.PropsWithChildren<WithTranslation>;
+interface ErrorBoundaryState {
+  hasError: boolean;
+}
+
+class ErrorBoundary extends React.Component<
+  ErrorBoundaryProps,
+  ErrorBoundaryState
+> {
+  constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = { hasError: false };
   }
@@ -16,7 +25,7 @@ class ErrorBoundary extends React.Component {
     return { hasError: true };
   }
 
-  componentDidCatch(error, errorInfo) {
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
     console.error('[ErrorBoundary]', error, errorInfo);
     // 懒加载 chunk 失效（发版后旧资源 404）：自动整页重载一次即可恢复。
     // sessionStorage 按错误消息打标记防死循环，持续失败仍显示错误页
@@ -33,7 +42,7 @@ class ErrorBoundary extends React.Component {
             window.location.reload();
             return;
           }
-        } catch (storageError) {
+        } catch {
           // sessionStorage 不可用时不自动重载，交给手动刷新
         }
       }
@@ -46,9 +55,7 @@ class ErrorBoundary extends React.Component {
       return (
         <div className='flex flex-col justify-center items-center h-screen p-8'>
           <Empty
-            image={
-              <IllustrationFailure style={{ width: 250, height: 250 }} />
-            }
+            image={<IllustrationFailure style={{ width: 250, height: 250 }} />}
             darkModeImage={
               <IllustrationFailureDark style={{ width: 250, height: 250 }} />
             }

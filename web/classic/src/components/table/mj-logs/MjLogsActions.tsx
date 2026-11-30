@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { MjLogsData } from '../../../hooks/mj-logs/useMjLogsData';
 import { Skeleton, Typography } from '@douyinfe/semi-ui';
 import { useMinimumLoadingTime } from '../../../hooks/common/useMinimumLoadingTime';
 import { IconEyeOpened } from '@douyinfe/semi-icons';
@@ -32,7 +33,15 @@ const MjLogsActions = ({
   compactMode,
   setCompactMode,
   t,
-}) => {
+}: Pick<
+  MjLogsData,
+  | 'loading'
+  | 'showBanner'
+  | 'isAdminUser'
+  | 'compactMode'
+  | 'setCompactMode'
+  | 't'
+>) => {
   const showSkeleton = useMinimumLoadingTime(loading);
 
   const placeholder = (

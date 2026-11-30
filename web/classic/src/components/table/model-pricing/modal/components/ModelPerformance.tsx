@@ -17,7 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import type {
+  PerfMetrics,
+  PerfGroup,
+} from '../../../../../services/performance';
+import type { PricingColumn } from '../../../../../types/model-pricing';
 import { Table, Tag, Typography } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
 
@@ -41,7 +47,17 @@ const statBlockStyle = {
   padding: '10px 12px',
 };
 
-function Stat({ label, value, hint, color }) {
+function Stat({
+  label,
+  value,
+  hint,
+  color,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  hint?: ReactNode;
+  color?: string;
+}): ReactElement {
   return (
     <div style={statBlockStyle}>
       <Text type='tertiary' size='small'>
@@ -69,11 +85,15 @@ function Stat({ label, value, hint, color }) {
  * 展示规则对齐新版
  * web/src/features/pricing/components/model-details-performance.tsx。
  */
-export default function ModelPerformance({ modelName }) {
+export default function ModelPerformance({
+  modelName,
+}: {
+  modelName: string;
+}): ReactElement {
   const { t } = useTranslation();
   // 关闭抽屉或切换模型时丢弃在途响应，避免旧数据写入新模型。
   const requestSeqRef = useRef(0);
-  const [data, setData] = useState(null);
+  const [data, setData] = useState<PerfMetrics | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -83,7 +103,7 @@ export default function ModelPerformance({ modelName }) {
     const reqSeq = (requestSeqRef.current += 1);
     setLoading(true);
     setData(null);
-    getPerfMetrics(modelName, DEFAULT_PERF_HOURS)
+    void getPerfMetrics(modelName, DEFAULT_PERF_HOURS)
       .then((result) => {
         if (reqSeq !== requestSeqRef.current) return;
         setData(result);
@@ -114,15 +134,15 @@ export default function ModelPerformance({ modelName }) {
     hours: DEFAULT_PERF_HOURS,
   });
 
-  const columns = useMemo(
+  const columns = useMemo<PricingColumn<PerfGroup>[]>(
     () => [
       {
         title: t('分组'),
         dataIndex: 'group',
         width: 110,
-        render: (text) => (
+        render: (_text, record) => (
           <Tag color='white' size='small' shape='circle'>
-            {text}
+            {record.group}
           </Tag>
         ),
       },
@@ -130,21 +150,21 @@ export default function ModelPerformance({ modelName }) {
         title: t('平均 TPS'),
         dataIndex: 'avg_tps',
         width: 80,
-        render: (text) => formatTps(text),
+        render: (_text, record) => formatTps(record.avg_tps),
       },
       {
         title: t('平均延迟'),
         dataIndex: 'avg_latency_ms',
         width: 90,
-        render: (text) => formatLatency(text),
+        render: (_text, record) => formatLatency(record.avg_latency_ms),
       },
       {
         title: t('可用性'),
         dataIndex: 'series',
-        render: (series, record) => (
+        render: (_series, record) => (
           <AvailabilitySparkline
             size='sm'
-            points={buildAvailabilityPoints(series)}
+            points={buildAvailabilityPoints(record.series)}
             overall={record?.success_rate}
             emptyLabel={t('暂无数据')}
             label={availabilityLabel}

@@ -16,7 +16,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+
+import type { RadioChangeEvent } from '@douyinfe/semi-ui/lib/es/radio';
+import type { TFunction } from 'i18next';
+import type { BillingPricingVariableDefinition } from '../../../../constants/billing.constants';
+import type {
+  PricingEditorModel,
+  PricingPreset,
+  TieredEditorProps,
+  VisualCondition,
+  VisualPriceField,
+  VisualPricingConfig,
+  VisualTier,
+  VisualTierUpdater,
+} from '../../../../types/settings-pricing';
+import type { RuleCondition, RuleGroup } from './requestRuleExpr';
+
+import { IconCopy, IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import {
   Banner,
   Button,
@@ -31,31 +47,33 @@ import {
   TextArea,
   Typography,
 } from '@douyinfe/semi-ui';
-import { IconCopy, IconDelete, IconPlus } from '@douyinfe/semi-icons';
-import { renderQuota } from '../../../../helpers/render';
-import { copy, showSuccess } from '../../../../helpers';
-import { BILLING_EXTRA_VARS, BILLING_CACHE_VAR_MAP, BILLING_CONDITION_VARS } from '../../../../constants';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  createEmptyCondition,
-  createEmptyTimeCondition,
-  createEmptyRuleGroup,
-  createEmptyTimeRuleGroup,
-  getRequestRuleMatchOptions,
-  normalizeCondition,
-  tryParseRequestRuleExpr,
+  BILLING_CACHE_VAR_MAP,
+  BILLING_EXTRA_VARS,
+} from '../../../../constants';
+import { copy, showSuccess } from '../../../../helpers';
+import { renderQuota } from '../../../../helpers/render';
+import {
   buildRequestRuleExpr,
   combineBillingExpr,
-  splitBillingExprAndRequestRules,
+  COMMON_TIMEZONES,
+  createEmptyCondition,
+  createEmptyRuleGroup,
+  createEmptyTimeCondition,
+  getRequestRuleMatchOptions,
+  MATCH_CONTAINS,
   MATCH_EQ,
   MATCH_EXISTS,
-  MATCH_CONTAINS,
-  MATCH_RANGE,
   MATCH_GTE,
+  MATCH_RANGE,
+  normalizeCondition,
   SOURCE_HEADER,
   SOURCE_PARAM,
   SOURCE_TIME,
+  splitBillingExprAndRequestRules,
   TIME_FUNCS,
-  COMMON_TIMEZONES,
+  tryParseRequestRuleExpr,
 } from './requestRuleExpr';
 import { evalExprLocally } from './tieredPricingEval';
 
@@ -63,10 +81,10 @@ const { Text } = Typography;
 
 const PRICE_SUFFIX = '$/1M tokens';
 
-function unitCostToPrice(uc) {
+function unitCostToPrice(uc: unknown): number {
   return Number(uc) || 0;
 }
-function priceToUnitCost(price) {
+function priceToUnitCost(price: unknown): number {
   return Number(price) || 0;
 }
 
@@ -80,7 +98,7 @@ const VAR_OPTIONS = [
 const CACHE_MODE_TIMED = 'timed';
 const CACHE_MODE_GENERIC = 'generic';
 
-function formatTokenHint(n) {
+function formatTokenHint(n: unknown): string {
   if (n == null || n === '' || Number.isNaN(Number(n))) return '';
   const v = Number(n);
   if (v === 0) return '= 0';
@@ -93,7 +111,7 @@ function formatTokenHint(n) {
 // Expr generation from visual config (multi-condition)
 // ---------------------------------------------------------------------------
 
-function buildConditionStr(conditions) {
+function buildConditionStr(conditions: VisualCondition[] | undefined): string {
   if (!conditions || conditions.length === 0) return '';
   return conditions
     .filter((c) => c.var && c.op && c.value != null && c.value !== '')
@@ -101,9 +119,14 @@ function buildConditionStr(conditions) {
     .join(' && ');
 }
 
-const CACHE_VAR_MAP = BILLING_CACHE_VAR_MAP;
+const CACHE_VAR_MAP = BILLING_CACHE_VAR_MAP.filter(
+  (variable): variable is typeof variable & { field: VisualPriceField } =>
+    variable.field !== null,
+);
 
-function getTierCacheMode(tier) {
+function getTierCacheMode(
+  tier: Partial<VisualTier> | null | undefined,
+): string {
   if (tier?.cache_mode === CACHE_MODE_TIMED) {
     return CACHE_MODE_TIMED;
   }
@@ -115,7 +138,7 @@ function getTierCacheMode(tier) {
     : CACHE_MODE_GENERIC;
 }
 
-function normalizeVisualTier(tier = {}) {
+function normalizeVisualTier(tier: Partial<VisualTier> = {}): VisualTier {
   return {
     ...tier,
     conditions: Array.isArray(tier.conditions) ? tier.conditions : [],
@@ -123,7 +146,7 @@ function normalizeVisualTier(tier = {}) {
   };
 }
 
-function createDefaultVisualConfig() {
+function createDefaultVisualConfig(): VisualPricingConfig {
   return {
     tiers: [
       normalizeVisualTier({
@@ -137,7 +160,9 @@ function createDefaultVisualConfig() {
   };
 }
 
-function normalizeVisualConfig(config) {
+function normalizeVisualConfig(
+  config: VisualPricingConfig | null | undefined,
+): VisualPricingConfig {
   if (!config || !Array.isArray(config.tiers) || config.tiers.length === 0) {
     return createDefaultVisualConfig();
   }
@@ -147,7 +172,7 @@ function normalizeVisualConfig(config) {
   };
 }
 
-function buildTierBodyExpr(tier) {
+function buildTierBodyExpr(tier: VisualTier): string {
   const parts = [];
   const ic = Number(tier.input_unit_cost) || 0;
   const oc = Number(tier.output_unit_cost) || 0;
@@ -160,7 +185,9 @@ function buildTierBodyExpr(tier) {
   return parts.join(' + ');
 }
 
-function generateExprFromVisualConfig(config) {
+function generateExprFromVisualConfig(
+  config: VisualPricingConfig | null | undefined,
+): string {
   if (!config || !config.tiers || config.tiers.length === 0)
     return 'p * 0 + c * 0';
   const tiers = config.tiers;
@@ -196,7 +223,7 @@ function generateExprFromVisualConfig(config) {
 // Reverse-parse an Expr string back into visual config
 // ---------------------------------------------------------------------------
 
-function tryParseVisualConfig(exprStr) {
+function tryParseVisualConfig(exprStr: string): VisualPricingConfig | null {
   if (!exprStr) return null;
   try {
     const versionMatch = exprStr.match(/^v\d+:([\s\S]*)$/);
@@ -213,7 +240,7 @@ function tryParseVisualConfig(exprStr) {
     const singleRe = new RegExp(`^tier\\("([^"]*)",\\s*${bodyPat}\\)$`);
     const simple = exprStr.match(singleRe);
     if (simple) {
-      const tier = {
+      const tier: VisualTier = {
         conditions: [],
         input_unit_cost: Number(simple[2]),
         output_unit_cost: Number(simple[3]),
@@ -232,11 +259,11 @@ function tryParseVisualConfig(exprStr) {
       `(?:${condGroup}\\s*\\?\\s*)?tier\\("([^"]*)",\\s*${bodyPat}\\)`,
       'g',
     );
-    const tiers = [];
-    let match;
+    const tiers: VisualTier[] = [];
+    let match: RegExpExecArray | null;
     while ((match = tierRe.exec(exprStr)) !== null) {
       const condStr = match[1] || '';
-      const conditions = [];
+      const conditions: VisualCondition[] = [];
       if (condStr) {
         const condParts = condStr.split(/\s*&&\s*/);
         for (const cp of condParts) {
@@ -246,14 +273,14 @@ function tryParseVisualConfig(exprStr) {
           }
         }
       }
-      const tier = {
+      const tier: VisualTier = {
         conditions,
         input_unit_cost: Number(match[3]),
         output_unit_cost: Number(match[4]),
         label: match[2],
       };
       CACHE_VAR_MAP.forEach((cv, i) => {
-        const val = match[5 + i];
+        const val = match?.[5 + i];
         if (val != null) tier[cv.field] = Number(val);
       });
       tiers.push(normalizeVisualTier(tier));
@@ -274,20 +301,31 @@ function tryParseVisualConfig(exprStr) {
 // Condition editor row
 // ---------------------------------------------------------------------------
 
-function ConditionRow({ cond, onChange, onRemove, t }) {
+function ConditionRow({
+  cond,
+  onChange,
+  onRemove,
+}: {
+  cond: VisualCondition;
+  onChange: (condition: VisualCondition) => void;
+  onRemove: () => void;
+  t: TFunction;
+}) {
   const hint = formatTokenHint(cond.value);
   return (
-    <div style={{
-      marginBottom: 6,
-      display: 'grid',
-      gridTemplateColumns: '1fr auto 1fr auto',
-      gap: '4px 6px',
-      alignItems: 'center',
-    }}>
+    <div
+      style={{
+        marginBottom: 6,
+        display: 'grid',
+        gridTemplateColumns: '1fr auto 1fr auto',
+        gap: '4px 6px',
+        alignItems: 'center',
+      }}
+    >
       <Select
         size='small'
         value={cond.var || 'len'}
-        onChange={(val) => onChange({ ...cond, var: val })}
+        onChange={(val) => onChange({ ...cond, var: String(val) })}
       >
         {VAR_OPTIONS.map((v) => (
           <Select.Option key={v.value} value={v.value}>
@@ -298,7 +336,7 @@ function ConditionRow({ cond, onChange, onRemove, t }) {
       <Select
         size='small'
         value={cond.op || '<'}
-        onChange={(val) => onChange({ ...cond, op: val })}
+        onChange={(val) => onChange({ ...cond, op: String(val) })}
         style={{ width: 70 }}
       >
         {OPS.map((op) => (
@@ -339,9 +377,23 @@ function ConditionRow({ cond, onChange, onRemove, t }) {
 // Price input that preserves intermediate text like "7." or "0.5"
 // ---------------------------------------------------------------------------
 
-function PriceInput({ unitCost, field, index, onUpdate, placeholder }) {
+function PriceInput({
+  unitCost,
+  field,
+  index,
+  onUpdate,
+  placeholder,
+}: {
+  unitCost?: number | string;
+  field: VisualPriceField;
+  index: number;
+  onUpdate: VisualTierUpdater;
+  placeholder?: string;
+}) {
   const priceFromModel = unitCostToPrice(unitCost);
-  const [text, setText] = useState(priceFromModel === 0 ? '' : String(priceFromModel));
+  const [text, setText] = useState(
+    priceFromModel === 0 ? '' : String(priceFromModel),
+  );
 
   useEffect(() => {
     const current = Number(text);
@@ -350,7 +402,7 @@ function PriceInput({ unitCost, field, index, onUpdate, placeholder }) {
     setText(priceFromModel === 0 ? '' : String(priceFromModel));
   }, [priceFromModel]);
 
-  const handleChange = (val) => {
+  const handleChange = (val: string) => {
     setText(val);
     if (val === '') {
       onUpdate(index, field, 0);
@@ -377,28 +429,45 @@ function PriceInput({ unitCost, field, index, onUpdate, placeholder }) {
 // Extended price block (cache fields) — collapsible per tier, with mode switch
 // ---------------------------------------------------------------------------
 
-const CACHE_FIELDS_TIMED = [
+const CACHE_FIELDS_TIMED: { field: VisualPriceField; labelKey: string }[] = [
   { field: 'cache_read_unit_cost', labelKey: '缓存读取价格' },
   { field: 'cache_create_unit_cost', labelKey: '缓存创建价格（5分钟）' },
   { field: 'cache_create_1h_unit_cost', labelKey: '缓存创建价格（1小时）' },
 ];
 
-const CACHE_FIELDS_GENERIC = [
+const CACHE_FIELDS_GENERIC: { field: VisualPriceField; labelKey: string }[] = [
   { field: 'cache_read_unit_cost', labelKey: '缓存读取价格' },
   { field: 'cache_create_unit_cost', labelKey: '缓存创建价格' },
 ];
 
-function ExtendedPriceBlock({ tier, index, onUpdate, t }) {
-  const mediaFields = BILLING_EXTRA_VARS.filter((v) => v.group === 'media');
-  const hasAny = [...CACHE_FIELDS_TIMED, ...mediaFields.map((v) => v.tierField)].some(
-    (f) => Number(tier[typeof f === 'string' ? f : f.field]) > 0,
+function ExtendedPriceBlock({
+  tier,
+  index,
+  onUpdate,
+  t,
+}: {
+  tier: VisualTier;
+  index: number;
+  onUpdate: VisualTierUpdater;
+  t: TFunction;
+}) {
+  const mediaFields = BILLING_EXTRA_VARS.filter(
+    (v): v is BillingPricingVariableDefinition =>
+      v.group === 'media' && !v.isConditionOnly,
   );
+  const hasAny = [
+    ...CACHE_FIELDS_TIMED,
+    ...mediaFields.map((v) => v.tierField),
+  ].some((f) => Number(tier[typeof f === 'string' ? f : f.field]) > 0);
   const [expanded, setExpanded] = useState(hasAny);
   const cacheMode = getTierCacheMode(tier);
 
-  const handleCacheModeChange = (e) => {
-    const mode = e.target.value;
-    const patch = { cache_mode: mode };
+  const handleCacheModeChange = (e: RadioChangeEvent) => {
+    const mode =
+      e.target.value === CACHE_MODE_TIMED
+        ? CACHE_MODE_TIMED
+        : CACHE_MODE_GENERIC;
+    const patch: Partial<VisualTier> = { cache_mode: String(mode) };
     if (mode === CACHE_MODE_GENERIC) {
       patch.cache_create_1h_unit_cost = 0;
     }
@@ -414,7 +483,11 @@ function ExtendedPriceBlock({ tier, index, onUpdate, t }) {
         theme='borderless'
         size='small'
         onClick={() => setExpanded(!expanded)}
-        style={{ padding: '2px 0', color: 'var(--semi-color-text-2)', fontSize: 12 }}
+        style={{
+          padding: '2px 0',
+          color: 'var(--semi-color-text-2)',
+          fontSize: 12,
+        }}
       >
         {expanded ? '▾' : '▸'} {t('扩展价格')}
       </Button>
@@ -431,7 +504,6 @@ function ExtendedPriceBlock({ tier, index, onUpdate, t }) {
           <div style={{ marginBottom: 8 }}>
             <RadioGroup
               type='button'
-              size='small'
               value={cacheMode}
               onChange={handleCacheModeChange}
             >
@@ -473,22 +545,24 @@ function ExtendedPriceBlock({ tier, index, onUpdate, t }) {
               gap: 8,
             }}
           >
-            {mediaFields.map((v) => ({ field: v.tierField, labelKey: v.label })).map((cf) => (
-              <div key={cf.field}>
-                <Text
-                  size='small'
-                  style={{ color: 'var(--semi-color-text-2)' }}
-                >
-                  {t(cf.labelKey)}
-                </Text>
-                <PriceInput
-                  unitCost={tier[cf.field]}
-                  field={cf.field}
-                  index={index}
-                  onUpdate={onUpdate}
-                />
-              </div>
-            ))}
+            {mediaFields
+              .map((v) => ({ field: v.tierField, labelKey: v.label }))
+              .map((cf) => (
+                <div key={cf.field}>
+                  <Text
+                    size='small'
+                    style={{ color: 'var(--semi-color-text-2)' }}
+                  >
+                    {t(cf.labelKey)}
+                  </Text>
+                  <PriceInput
+                    unitCost={tier[cf.field]}
+                    field={cf.field}
+                    index={index}
+                    onUpdate={onUpdate}
+                  />
+                </div>
+              ))}
           </div>
         </div>
       </Collapsible>
@@ -500,24 +574,47 @@ function ExtendedPriceBlock({ tier, index, onUpdate, t }) {
 // Visual Tier Card (multi-condition)
 // ---------------------------------------------------------------------------
 
-function VisualTierCard({ tier, index, isLast, isOnly, onUpdate, onRemove, t }) {
+function VisualTierCard({
+  tier,
+  index,
+  isLast,
+  isOnly,
+  onUpdate,
+  onRemove,
+  t,
+}: {
+  tier: VisualTier;
+  index: number;
+  isLast: boolean;
+  isOnly: boolean;
+  onUpdate: VisualTierUpdater;
+  onRemove: (index: number) => void;
+  t: TFunction;
+}) {
   const conditions = tier.conditions || [];
 
-  const varLabel = { len: t('长度'), p: t('输入'), c: t('输出') };
+  const varLabel: Record<string, string> = {
+    len: t('长度'),
+    p: t('输入'),
+    c: t('输出'),
+  };
   const condSummary = useMemo(() => {
     if (conditions.length === 0) return t('无条件（兜底档）');
     return conditions
       .filter((c) => c.var && c.op && c.value != null)
-      .map((c) => `${varLabel[c.var] || c.var} ${c.op} ${formatTokenHint(c.value)}`)
+      .map(
+        (c) =>
+          `${varLabel[c.var] || c.var} ${c.op} ${formatTokenHint(c.value)}`,
+      )
       .join(' && ');
   }, [conditions, t]);
 
-  const updateCondition = (ci, newCond) => {
+  const updateCondition = (ci: number, newCond: VisualCondition) => {
     const next = conditions.map((c, i) => (i === ci ? newCond : c));
     onUpdate(index, 'conditions', next);
   };
 
-  const removeCondition = (ci) => {
+  const removeCondition = (ci: number) => {
     onUpdate(
       index,
       'conditions',
@@ -638,9 +735,7 @@ function VisualTierCard({ tier, index, isLast, isOnly, onUpdate, onRemove, t }) 
       )}
 
       {/* Prices */}
-      <div
-        style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
-      >
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <div>
           <Text size='small' style={{ color: 'var(--semi-color-text-2)' }}>
             {t('输入价格')}
@@ -675,13 +770,24 @@ function VisualTierCard({ tier, index, isLast, isOnly, onUpdate, onRemove, t }) 
 // Visual editor
 // ---------------------------------------------------------------------------
 
-function VisualEditor({ visualConfig, onChange, t }) {
+function VisualEditor({
+  visualConfig,
+  onChange,
+  t,
+}: {
+  visualConfig: VisualPricingConfig | null;
+  onChange: (config: VisualPricingConfig) => void;
+  t: TFunction;
+}) {
   const config = normalizeVisualConfig(visualConfig);
   const tiers = config.tiers || [];
 
-  const updateTier = (index, field, value) => {
-    const patch =
-      typeof field === 'string' ? { [field]: value } : { ...field };
+  const updateTier: VisualTierUpdater = (
+    index: number,
+    field: keyof VisualTier | Partial<VisualTier>,
+    value?: VisualTier[keyof VisualTier],
+  ) => {
+    const patch = typeof field === 'string' ? { [field]: value } : { ...field };
     const next = tiers.map((tier, i) =>
       i === index ? normalizeVisualTier({ ...tier, ...patch }) : tier,
     );
@@ -710,7 +816,7 @@ function VisualEditor({ visualConfig, onChange, t }) {
     onChange({ ...config, tiers: newTiers });
   };
 
-  const removeTier = (index) => {
+  const removeTier = (index: number) => {
     if (tiers.length <= 1) return;
     const next = tiers.filter((_, i) => i !== index);
     if (next.length > 0) {
@@ -726,7 +832,9 @@ function VisualEditor({ visualConfig, onChange, t }) {
     <div>
       <Banner
         type='info'
-        description={t('每个档位可设置 0~2 个条件（对 len、p 和 c），最后一档为兜底档无需条件。len 为输入上下文总长度（含缓存），推荐用于阶梯条件。')}
+        description={t(
+          '每个档位可设置 0~2 个条件（对 len、p 和 c），最后一档为兜底档无需条件。len 为输入上下文总长度（含缓存），推荐用于阶梯条件。',
+        )}
         style={{ marginBottom: 12 }}
       />
 
@@ -759,47 +867,121 @@ function VisualEditor({ visualConfig, onChange, t }) {
 // Raw Expr editor with preset templates
 // ---------------------------------------------------------------------------
 
-const PRESET_GROUPS = [
+const PRESET_GROUPS: { group: string; presets: PricingPreset[] }[] = [
   {
     group: '固定价格',
     presets: [
       { key: 'flat', label: 'Flat', expr: 'tier("base", p * 2 + c * 4)' },
-      { key: 'claude-opus', label: 'Claude Opus 4.6', expr: 'tier("base", p * 5 + c * 25 + cr * 0.5 + cc * 6.25 + cc1h * 10)' },
-      { key: 'gpt-5.4', label: 'GPT-5.4', expr: 'len <= 272000 ? tier("standard", p * 2.5 + c * 15 + cr * 0.25) : tier("long_context", p * 5 + c * 22.5 + cr * 0.5)' },
+      {
+        key: 'claude-opus',
+        label: 'Claude Opus 4.6',
+        expr: 'tier("base", p * 5 + c * 25 + cr * 0.5 + cc * 6.25 + cc1h * 10)',
+      },
+      {
+        key: 'gpt-5.4',
+        label: 'GPT-5.4',
+        expr: 'len <= 272000 ? tier("standard", p * 2.5 + c * 15 + cr * 0.25) : tier("long_context", p * 5 + c * 22.5 + cr * 0.5)',
+      },
     ],
   },
   {
     group: '阶梯计费',
     presets: [
-      { key: 'claude-sonnet', label: 'Claude Sonnet 4.5', expr: 'len <= 200000 ? tier("standard", p * 3 + c * 15 + cr * 0.3 + cc * 3.75 + cc1h * 6) : tier("long_context", p * 6 + c * 22.5 + cr * 0.6 + cc * 7.5 + cc1h * 12)' },
-      { key: 'qwen3-max', label: 'Qwen3 Max', expr: 'len <= 32000 ? tier("short", p * 1.2 + c * 6 + cr * 0.24 + cc * 1.5) : len <= 128000 ? tier("mid", p * 2.4 + c * 12 + cr * 0.48 + cc * 3) : tier("long", p * 3 + c * 15 + cr * 0.6 + cc * 3.75)' },
-      { key: 'glm-4.5-air', label: 'GLM-4.5 Air', expr: 'len < 32000 && c < 200 ? tier("short_output", p * 0.8 + c * 2 + cr * 0.16) : len < 32000 && c >= 200 ? tier("long_output", p * 0.8 + c * 6 + cr * 0.16) : tier("mid_context", p * 1.2 + c * 8 + cr * 0.24)' },
-      { key: 'doubao-seed-1.8', label: 'Doubao Seed 1.8', expr: 'len <= 32000 && c <= 200 ? tier("discount", p * 0.8 + c * 2 + cr * 0.16 + cc * 0.17) : len <= 32000 ? tier("short", p * 0.8 + c * 8 + cr * 0.16 + cc * 0.17) : len <= 128000 ? tier("mid", p * 1.2 + c * 16 + cr * 0.16 + cc * 0.17) : tier("long", p * 2.4 + c * 24 + cr * 0.16 + cc * 0.17)' },
+      {
+        key: 'claude-sonnet',
+        label: 'Claude Sonnet 4.5',
+        expr: 'len <= 200000 ? tier("standard", p * 3 + c * 15 + cr * 0.3 + cc * 3.75 + cc1h * 6) : tier("long_context", p * 6 + c * 22.5 + cr * 0.6 + cc * 7.5 + cc1h * 12)',
+      },
+      {
+        key: 'qwen3-max',
+        label: 'Qwen3 Max',
+        expr: 'len <= 32000 ? tier("short", p * 1.2 + c * 6 + cr * 0.24 + cc * 1.5) : len <= 128000 ? tier("mid", p * 2.4 + c * 12 + cr * 0.48 + cc * 3) : tier("long", p * 3 + c * 15 + cr * 0.6 + cc * 3.75)',
+      },
+      {
+        key: 'glm-4.5-air',
+        label: 'GLM-4.5 Air',
+        expr: 'len < 32000 && c < 200 ? tier("short_output", p * 0.8 + c * 2 + cr * 0.16) : len < 32000 && c >= 200 ? tier("long_output", p * 0.8 + c * 6 + cr * 0.16) : tier("mid_context", p * 1.2 + c * 8 + cr * 0.24)',
+      },
+      {
+        key: 'doubao-seed-1.8',
+        label: 'Doubao Seed 1.8',
+        expr: 'len <= 32000 && c <= 200 ? tier("discount", p * 0.8 + c * 2 + cr * 0.16 + cc * 0.17) : len <= 32000 ? tier("short", p * 0.8 + c * 8 + cr * 0.16 + cc * 0.17) : len <= 128000 ? tier("mid", p * 1.2 + c * 16 + cr * 0.16 + cc * 0.17) : tier("long", p * 2.4 + c * 24 + cr * 0.16 + cc * 0.17)',
+      },
     ],
   },
   {
     group: '多模态',
     presets: [
-      { key: 'gpt-image-1-mini', label: 'GPT Image 1 Mini', expr: 'tier("base", p * 2 + c * 8 + img * 2.5)' },
-      { key: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', expr: 'tier("base", p * 0.3 + c * 2.5 + cr * 0.03 + ai * 1.0)' },
-      { key: 'gemini-3-pro-image', label: 'Gemini 3 Pro Image', expr: 'tier("base", p * 2 + c * 12 + img_o * 120)' },
-      { key: 'qwen3-omni-flash', label: 'Qwen3 Omni Flash', expr: 'tier("base", p * 0.43 + c * 3.06 + img * 0.78 + ai * 3.81 + ao * 15.11)' },
+      {
+        key: 'gpt-image-1-mini',
+        label: 'GPT Image 1 Mini',
+        expr: 'tier("base", p * 2 + c * 8 + img * 2.5)',
+      },
+      {
+        key: 'gemini-2.5-flash',
+        label: 'Gemini 2.5 Flash',
+        expr: 'tier("base", p * 0.3 + c * 2.5 + cr * 0.03 + ai * 1.0)',
+      },
+      {
+        key: 'gemini-3-pro-image',
+        label: 'Gemini 3 Pro Image',
+        expr: 'tier("base", p * 2 + c * 12 + img_o * 120)',
+      },
+      {
+        key: 'qwen3-omni-flash',
+        label: 'Qwen3 Omni Flash',
+        expr: 'tier("base", p * 0.43 + c * 3.06 + img * 0.78 + ai * 3.81 + ao * 15.11)',
+      },
     ],
   },
   {
     group: '请求条件',
     presets: [
       {
-        key: 'claude-opus-fast', label: 'Claude Opus 4.6 Fast',
+        key: 'claude-opus-fast',
+        label: 'Claude Opus 4.6 Fast',
         expr: 'tier("base", p * 5 + c * 25 + cr * 0.5 + cc * 6.25 + cc1h * 10)',
-        requestRules: [{ conditions: [{ source: SOURCE_HEADER, path: 'anthropic-beta', mode: MATCH_CONTAINS, value: 'fast-mode-2026-02-01' }], multiplier: '6' }],
+        requestRules: [
+          {
+            conditions: [
+              {
+                source: SOURCE_HEADER,
+                path: 'anthropic-beta',
+                mode: MATCH_CONTAINS,
+                value: 'fast-mode-2026-02-01',
+              },
+            ],
+            multiplier: '6',
+          },
+        ],
       },
       {
-        key: 'gpt-5.4-tiers', label: 'GPT-5.4 Priority/Flex',
+        key: 'gpt-5.4-tiers',
+        label: 'GPT-5.4 Priority/Flex',
         expr: 'len <= 272000 ? tier("standard", p * 2.5 + c * 15 + cr * 0.25) : tier("long_context", p * 5 + c * 22.5 + cr * 0.5)',
         requestRules: [
-          { conditions: [{ source: SOURCE_PARAM, path: 'service_tier', mode: MATCH_EQ, value: 'priority' }], multiplier: '2' },
-          { conditions: [{ source: SOURCE_PARAM, path: 'service_tier', mode: MATCH_EQ, value: 'flex' }], multiplier: '0.5' },
+          {
+            conditions: [
+              {
+                source: SOURCE_PARAM,
+                path: 'service_tier',
+                mode: MATCH_EQ,
+                value: 'priority',
+              },
+            ],
+            multiplier: '2',
+          },
+          {
+            conditions: [
+              {
+                source: SOURCE_PARAM,
+                path: 'service_tier',
+                mode: MATCH_EQ,
+                value: 'flex',
+              },
+            ],
+            multiplier: '0.5',
+          },
         ],
       },
     ],
@@ -808,25 +990,81 @@ const PRESET_GROUPS = [
     group: '时间促销',
     presets: [
       {
-        key: 'night-discount', label: '夜间半价',
-        expr: 'tier("base", p * 3 + c * 15)',
-        requestRules: [{ conditions: [{ source: SOURCE_TIME, timeFunc: 'hour', timezone: 'Asia/Shanghai', mode: MATCH_RANGE, rangeStart: '21', rangeEnd: '6' }], multiplier: '0.5' }],
-      },
-      {
-        key: 'weekend-discount', label: '周末8折',
+        key: 'night-discount',
+        label: '夜间半价',
         expr: 'tier("base", p * 3 + c * 15)',
         requestRules: [
-          { conditions: [{ source: SOURCE_TIME, timeFunc: 'weekday', timezone: 'Asia/Shanghai', mode: MATCH_EQ, value: '0' }], multiplier: '0.8' },
-          { conditions: [{ source: SOURCE_TIME, timeFunc: 'weekday', timezone: 'Asia/Shanghai', mode: MATCH_EQ, value: '6' }], multiplier: '0.8' },
+          {
+            conditions: [
+              {
+                source: SOURCE_TIME,
+                timeFunc: 'hour',
+                timezone: 'Asia/Shanghai',
+                mode: MATCH_RANGE,
+                rangeStart: '21',
+                rangeEnd: '6',
+              },
+            ],
+            multiplier: '0.5',
+          },
         ],
       },
       {
-        key: 'new-year-promo', label: '新年促销',
+        key: 'weekend-discount',
+        label: '周末8折',
         expr: 'tier("base", p * 3 + c * 15)',
-        requestRules: [{ conditions: [
-          { source: SOURCE_TIME, timeFunc: 'month', timezone: 'Asia/Shanghai', mode: MATCH_EQ, value: '1' },
-          { source: SOURCE_TIME, timeFunc: 'day', timezone: 'Asia/Shanghai', mode: MATCH_EQ, value: '1' },
-        ], multiplier: '0.5' }],
+        requestRules: [
+          {
+            conditions: [
+              {
+                source: SOURCE_TIME,
+                timeFunc: 'weekday',
+                timezone: 'Asia/Shanghai',
+                mode: MATCH_EQ,
+                value: '0',
+              },
+            ],
+            multiplier: '0.8',
+          },
+          {
+            conditions: [
+              {
+                source: SOURCE_TIME,
+                timeFunc: 'weekday',
+                timezone: 'Asia/Shanghai',
+                mode: MATCH_EQ,
+                value: '6',
+              },
+            ],
+            multiplier: '0.8',
+          },
+        ],
+      },
+      {
+        key: 'new-year-promo',
+        label: '新年促销',
+        expr: 'tier("base", p * 3 + c * 15)',
+        requestRules: [
+          {
+            conditions: [
+              {
+                source: SOURCE_TIME,
+                timeFunc: 'month',
+                timezone: 'Asia/Shanghai',
+                mode: MATCH_EQ,
+                value: '1',
+              },
+              {
+                source: SOURCE_TIME,
+                timeFunc: 'day',
+                timezone: 'Asia/Shanghai',
+                mode: MATCH_EQ,
+                value: '1',
+              },
+            ],
+            multiplier: '0.5',
+          },
+        ],
       },
     ],
   },
@@ -834,14 +1072,29 @@ const PRESET_GROUPS = [
 
 const PRESET_DEFAULT_VISIBLE = 2;
 
-function PresetSection({ applyPreset, t }) {
+function PresetSection({
+  applyPreset,
+  t,
+}: {
+  applyPreset: (preset: PricingPreset) => void;
+  t: TFunction;
+}) {
   const [expanded, setExpanded] = useState(false);
-  const visibleGroups = expanded ? PRESET_GROUPS : PRESET_GROUPS.slice(0, PRESET_DEFAULT_VISIBLE);
+  const visibleGroups = expanded
+    ? PRESET_GROUPS
+    : PRESET_GROUPS.slice(0, PRESET_DEFAULT_VISIBLE);
   const hasMore = PRESET_GROUPS.length > PRESET_DEFAULT_VISIBLE;
 
   return (
     <div style={{ marginBottom: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          marginBottom: 6,
+        }}
+      >
         <Text size='small' style={{ color: 'var(--semi-color-text-2)' }}>
           {t('预设模板')}
         </Text>
@@ -850,7 +1103,11 @@ function PresetSection({ applyPreset, t }) {
             theme='borderless'
             size='small'
             onClick={() => setExpanded(!expanded)}
-            style={{ padding: '0 4px', fontSize: 12, color: 'var(--semi-color-primary)' }}
+            style={{
+              padding: '0 4px',
+              fontSize: 12,
+              color: 'var(--semi-color-primary)',
+            }}
           >
             {expanded ? t('收起') : t('更多模板...')}
           </Button>
@@ -858,12 +1115,29 @@ function PresetSection({ applyPreset, t }) {
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {visibleGroups.map((g) => (
-          <div key={g.group} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <Tag size='small' color='grey' style={{ minWidth: 60, textAlign: 'center' }}>
+          <div
+            key={g.group}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              flexWrap: 'wrap',
+            }}
+          >
+            <Tag
+              size='small'
+              color='grey'
+              style={{ minWidth: 60, textAlign: 'center' }}
+            >
               {t(g.group)}
             </Tag>
             {g.presets.map((p) => (
-              <Button key={p.key} size='small' theme='light' onClick={() => applyPreset(p)}>
+              <Button
+                key={p.key}
+                size='small'
+                theme='light'
+                onClick={() => applyPreset(p)}
+              >
                 {p.label}
               </Button>
             ))}
@@ -874,7 +1148,15 @@ function PresetSection({ applyPreset, t }) {
   );
 }
 
-function RawExprEditor({ exprString, onChange, t }) {
+function RawExprEditor({
+  exprString,
+  onChange,
+  t,
+}: {
+  exprString: string;
+  onChange: (value: string) => void;
+  t: TFunction;
+}) {
   return (
     <div>
       <Banner
@@ -884,16 +1166,15 @@ function RawExprEditor({ exprString, onChange, t }) {
             <div>
               {t('变量')}: <code>p</code> ({t('输入 Token')}), <code>c</code> (
               {t('输出 Token')}), <code>len</code> ({t('输入长度')}),{' '}
-              <code>cr</code> ({t('缓存读取')}),{' '}
-              <code>cc</code> ({t('缓存创建')}),{' '}
-              <code>cc1h</code> ({t('缓存创建-1小时')})
+              <code>cr</code> ({t('缓存读取')}), <code>cc</code> (
+              {t('缓存创建')}), <code>cc1h</code> ({t('缓存创建-1小时')})
             </div>
             <div>
               {t('函数')}: <code>tier(name, value)</code>,{' '}
               <code>max(a, b)</code>, <code>min(a, b)</code>,{' '}
-              <code>ceil(x)</code>, <code>floor(x)</code>,{' '}
-              <code>abs(x)</code>, <code>header(name)</code>,{' '}
-              <code>param(path)</code>, <code>has(source, text)</code>
+              <code>ceil(x)</code>, <code>floor(x)</code>, <code>abs(x)</code>,{' '}
+              <code>header(name)</code>, <code>param(path)</code>,{' '}
+              <code>has(source, text)</code>
             </div>
           </div>
         }
@@ -915,7 +1196,9 @@ function RawExprEditor({ exprString, onChange, t }) {
 // Cache token inputs for estimator — auto-shown when expression uses cache vars
 // ---------------------------------------------------------------------------
 
-const EXTRA_ESTIMATOR_FIELDS = BILLING_EXTRA_VARS.map((v) => ({
+const EXTRA_ESTIMATOR_FIELDS = BILLING_EXTRA_VARS.filter(
+  (v): v is BillingPricingVariableDefinition => !v.isConditionOnly,
+).map((v) => ({
   var: v.key,
   stateKey: v.field.replace('Price', 'Tokens'),
   labelKey: `${v.shortLabel} Token (${v.key})`,
@@ -926,10 +1209,17 @@ function CacheTokenEstimatorInputs({
   extraTokenValues,
   extraTokenSetters,
   t,
+}: {
+  effectiveExpr: string;
+  extraTokenValues: Record<string, number | string>;
+  extraTokenSetters: Record<string, (value: number | string) => void>;
+  t: TFunction;
 }) {
   const usesExtra = useMemo(() => {
     if (!effectiveExpr) return false;
-    const varNames = EXTRA_ESTIMATOR_FIELDS.map((f) => f.var.replace('_', '_')).join('|');
+    const varNames = EXTRA_ESTIMATOR_FIELDS.map((f) =>
+      f.var.replace('_', '_'),
+    ).join('|');
     return new RegExp(`\\b(${varNames})\\b`).test(effectiveExpr);
   }, [effectiveExpr]);
 
@@ -968,12 +1258,11 @@ function CacheTokenEstimatorInputs({
 // （禁止任意代码执行），支持 fixed() 与 img_cr，token 语义与旧实现一致。
 // ---------------------------------------------------------------------------
 
-
 // ---------------------------------------------------------------------------
 // Request condition rule row (moved from RequestMultiplierEditor)
 // ---------------------------------------------------------------------------
 
-const TIME_FUNC_LABELS = {
+const TIME_FUNC_LABELS: Record<string, string> = {
   hour: '小时',
   minute: '分钟',
   weekday: '星期',
@@ -981,7 +1270,7 @@ const TIME_FUNC_LABELS = {
   day: '日期',
 };
 
-const TIME_FUNC_HINTS = {
+const TIME_FUNC_HINTS: Record<string, string> = {
   hour: '0~23',
   minute: '0~59',
   weekday: '0=周日 1=周一 2=周二 3=周三 4=周四 5=周五 6=周六',
@@ -989,7 +1278,7 @@ const TIME_FUNC_HINTS = {
   day: '1~31',
 };
 
-const TIME_FUNC_PLACEHOLDERS = {
+const TIME_FUNC_PLACEHOLDERS: Record<string, string> = {
   hour: '0-23',
   minute: '0-59',
   weekday: '0-6',
@@ -997,7 +1286,17 @@ const TIME_FUNC_PLACEHOLDERS = {
   day: '1-31',
 };
 
-function RuleConditionRow({ cond, onChange, onRemove, t }) {
+function RuleConditionRow({
+  cond,
+  onChange,
+  onRemove,
+  t,
+}: {
+  cond: RuleCondition;
+  onChange: (condition: RuleCondition) => void;
+  onRemove: () => void;
+  t: TFunction;
+}) {
   const normalized = normalizeCondition(cond);
   const isTime = normalized.source === SOURCE_TIME;
   const matchOptions = getRequestRuleMatchOptions(normalized.source, t);
@@ -1008,9 +1307,22 @@ function RuleConditionRow({ cond, onChange, onRemove, t }) {
       value={normalized.source}
       onChange={(value) => {
         if (value === SOURCE_TIME) {
-          onChange(normalizeCondition({ source: SOURCE_TIME, timeFunc: 'hour', timezone: 'Asia/Shanghai', mode: MATCH_GTE }));
+          onChange(
+            normalizeCondition({
+              source: SOURCE_TIME,
+              timeFunc: 'hour',
+              timezone: 'Asia/Shanghai',
+              mode: MATCH_GTE,
+            }),
+          );
         } else {
-          onChange(normalizeCondition({ source: value, path: '', mode: MATCH_EQ }));
+          onChange(
+            normalizeCondition({
+              source: Array.isArray(value) ? value[0] : value,
+              path: '',
+              mode: MATCH_EQ,
+            }),
+          );
         }
       }}
       style={{ width: 110 }}
@@ -1022,7 +1334,13 @@ function RuleConditionRow({ cond, onChange, onRemove, t }) {
   );
 
   const removeBtn = (
-    <Button icon={<IconDelete />} type='danger' theme='borderless' size='small' onClick={onRemove} />
+    <Button
+      icon={<IconDelete />}
+      type='danger'
+      theme='borderless'
+      size='small'
+      onClick={onRemove}
+    />
   );
 
   if (isTime) {
@@ -1030,25 +1348,31 @@ function RuleConditionRow({ cond, onChange, onRemove, t }) {
     const ph = TIME_FUNC_PLACEHOLDERS[normalized.timeFunc] || '';
     const hint = TIME_FUNC_HINTS[normalized.timeFunc] || '';
     return (
-      <div style={{
-        marginBottom: 8,
-        padding: '8px 10px',
-        borderRadius: 6,
-        background: 'var(--semi-color-fill-0)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 6,
-      }}>
+      <div
+        style={{
+          marginBottom: 8,
+          padding: '8px 10px',
+          borderRadius: 6,
+          background: 'var(--semi-color-fill-0)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+        }}
+      >
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           {sourceSelect}
           <Select
             size='small'
             value={normalized.timeFunc}
-            onChange={(value) => onChange({ ...normalized, timeFunc: value })}
+            onChange={(value) =>
+              onChange({ ...normalized, timeFunc: String(value) })
+            }
             style={{ flex: 1 }}
           >
             {TIME_FUNCS.map((fn) => (
-              <Select.Option key={fn} value={fn}>{t(TIME_FUNC_LABELS[fn] || fn)}</Select.Option>
+              <Select.Option key={fn} value={fn}>
+                {t(TIME_FUNC_LABELS[fn] || fn)}
+              </Select.Option>
             ))}
           </Select>
           {removeBtn}
@@ -1056,34 +1380,71 @@ function RuleConditionRow({ cond, onChange, onRemove, t }) {
         <Select
           size='small'
           value={normalized.timezone}
-          onChange={(value) => onChange({ ...normalized, timezone: value })}
+          onChange={(value) =>
+            onChange({ ...normalized, timezone: String(value) })
+          }
           filter
           allowCreate
           placeholder={t('时区')}
         >
           {COMMON_TIMEZONES.map((tz) => (
-            <Select.Option key={tz.value} value={tz.value}>{tz.label}</Select.Option>
+            <Select.Option key={tz.value} value={tz.value}>
+              {tz.label}
+            </Select.Option>
           ))}
         </Select>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <Select
             size='small'
             value={normalized.mode}
-            onChange={(value) => onChange(normalizeCondition({ ...normalized, mode: value }))}
+            onChange={(value) =>
+              onChange(
+                normalizeCondition({
+                  ...normalized,
+                  mode: Array.isArray(value) ? value[0] : value,
+                }),
+              )
+            }
             style={{ flex: 1 }}
           >
             {matchOptions.map((item) => (
-              <Select.Option key={item.value} value={item.value}>{item.label}</Select.Option>
+              <Select.Option key={item.value} value={item.value}>
+                {item.label}
+              </Select.Option>
             ))}
           </Select>
           {isRange ? (
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center', flex: 1 }}>
-              <Input size='small' value={normalized.rangeStart} placeholder={ph} style={{ flex: 1 }} onChange={(value) => onChange({ ...normalized, rangeStart: value })} />
+            <div
+              style={{ display: 'flex', gap: 4, alignItems: 'center', flex: 1 }}
+            >
+              <Input
+                size='small'
+                value={normalized.rangeStart}
+                placeholder={ph}
+                style={{ flex: 1 }}
+                onChange={(value) =>
+                  onChange({ ...normalized, rangeStart: value })
+                }
+              />
               <span>~</span>
-              <Input size='small' value={normalized.rangeEnd} placeholder={ph} style={{ flex: 1 }} onChange={(value) => onChange({ ...normalized, rangeEnd: value })} />
+              <Input
+                size='small'
+                value={normalized.rangeEnd}
+                placeholder={ph}
+                style={{ flex: 1 }}
+                onChange={(value) =>
+                  onChange({ ...normalized, rangeEnd: value })
+                }
+              />
             </div>
           ) : (
-            <Input size='small' value={normalized.value} placeholder={ph} style={{ flex: 1 }} onChange={(value) => onChange({ ...normalized, value })} />
+            <Input
+              size='small'
+              value={normalized.value}
+              placeholder={ph}
+              style={{ flex: 1 }}
+              onChange={(value) => onChange({ ...normalized, value })}
+            />
           )}
         </div>
         {hint && (
@@ -1097,36 +1458,58 @@ function RuleConditionRow({ cond, onChange, onRemove, t }) {
 
   const showValue = normalized.mode !== MATCH_EXISTS;
   return (
-    <div style={{
-      marginBottom: 8,
-      padding: '8px 10px',
-      borderRadius: 6,
-      background: 'var(--semi-color-fill-0)',
-      display: 'grid',
-      gridTemplateColumns: '1fr 1fr auto',
-      gap: '6px 8px',
-    }}>
+    <div
+      style={{
+        marginBottom: 8,
+        padding: '8px 10px',
+        borderRadius: 6,
+        background: 'var(--semi-color-fill-0)',
+        display: 'grid',
+        gridTemplateColumns: '1fr 1fr auto',
+        gap: '6px 8px',
+      }}
+    >
       {sourceSelect}
       <Input
         size='small'
         value={normalized.path}
-        placeholder={normalized.source === SOURCE_HEADER ? t('例如 anthropic-beta') : t('例如 service_tier')}
+        placeholder={
+          normalized.source === SOURCE_HEADER
+            ? t('例如 anthropic-beta')
+            : t('例如 service_tier')
+        }
         onChange={(value) => onChange({ ...normalized, path: value })}
       />
       {removeBtn}
       <Select
         size='small'
         value={normalized.mode}
-        onChange={(value) => onChange(normalizeCondition({ ...normalized, mode: value, value: value === MATCH_EXISTS ? '' : normalized.value }))}
+        onChange={(value) =>
+          onChange(
+            normalizeCondition({
+              ...normalized,
+              mode: Array.isArray(value) ? value[0] : value,
+              value: value === MATCH_EXISTS ? '' : normalized.value,
+            }),
+          )
+        }
       >
         {matchOptions.map((item) => (
-          <Select.Option key={item.value} value={item.value}>{item.label}</Select.Option>
+          <Select.Option key={item.value} value={item.value}>
+            {item.label}
+          </Select.Option>
         ))}
       </Select>
       <Input
         size='small'
         value={normalized.value}
-        placeholder={normalized.mode === MATCH_CONTAINS ? t('匹配内容') : normalized.mode === MATCH_EXISTS ? '' : t('匹配值')}
+        placeholder={
+          normalized.mode === MATCH_CONTAINS
+            ? t('匹配内容')
+            : normalized.mode === MATCH_EXISTS
+              ? ''
+              : t('匹配值')
+        }
         disabled={!showValue}
         onChange={(value) => onChange({ ...normalized, value })}
       />
@@ -1135,18 +1518,33 @@ function RuleConditionRow({ cond, onChange, onRemove, t }) {
   );
 }
 
-function RuleGroupCard({ group, index, onChange, onRemove, t }) {
+function RuleGroupCard({
+  group,
+  index,
+  onChange,
+  onRemove,
+  t,
+}: {
+  group: RuleGroup;
+  index: number;
+  onChange: (group: RuleGroup) => void;
+  onRemove: () => void;
+  t: TFunction;
+}) {
   const conditions = group.conditions || [];
 
-  const updateCondition = (ci, newCond) => {
+  const updateCondition = (ci: number, newCond: RuleCondition) => {
     const next = conditions.map((c, i) => (i === ci ? newCond : c));
     onChange({ ...group, conditions: next });
   };
-  const removeCondition = (ci) => {
+  const removeCondition = (ci: number) => {
     const next = conditions.filter((_, i) => i !== ci);
-    onChange({ ...group, conditions: next.length > 0 ? next : [createEmptyCondition()] });
+    onChange({
+      ...group,
+      conditions: next.length > 0 ? next : [createEmptyCondition()],
+    });
   };
-  const addCondition = (cond) => {
+  const addCondition = (cond: RuleCondition) => {
     onChange({ ...group, conditions: [...conditions, cond] });
   };
 
@@ -1160,16 +1558,37 @@ function RuleGroupCard({ group, index, onChange, onRemove, t }) {
         marginBottom: 8,
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 10,
+        }}
+      >
         <Tag color='blue' size='small'>
           {t('第 {{n}} 组', { n: index + 1 })}
         </Tag>
-        <Button icon={<IconDelete />} type='danger' theme='borderless' size='small' onClick={onRemove} />
+        <Button
+          icon={<IconDelete />}
+          type='danger'
+          theme='borderless'
+          size='small'
+          onClick={onRemove}
+        />
       </div>
 
       <div style={{ marginBottom: 8 }}>
-        <Text size='small' style={{ color: 'var(--semi-color-text-2)', display: 'block', marginBottom: 4 }}>
-          {t('条件')}{conditions.length > 1 ? ` (${t('同时满足')})` : ''}
+        <Text
+          size='small'
+          style={{
+            color: 'var(--semi-color-text-2)',
+            display: 'block',
+            marginBottom: 4,
+          }}
+        >
+          {t('条件')}
+          {conditions.length > 1 ? ` (${t('同时满足')})` : ''}
         </Text>
         {conditions.map((cond, ci) => (
           <RuleConditionRow
@@ -1181,17 +1600,30 @@ function RuleGroupCard({ group, index, onChange, onRemove, t }) {
           />
         ))}
         <div style={{ display: 'flex', gap: 6 }}>
-          <Button icon={<IconPlus />} size='small' theme='borderless' onClick={() => addCondition(createEmptyCondition())}>
+          <Button
+            icon={<IconPlus />}
+            size='small'
+            theme='borderless'
+            onClick={() => addCondition(createEmptyCondition())}
+          >
             {t('添加条件')}
           </Button>
-          <Button icon={<IconPlus />} size='small' theme='borderless' onClick={() => addCondition(createEmptyTimeCondition())}>
+          <Button
+            icon={<IconPlus />}
+            size='small'
+            theme='borderless'
+            onClick={() => addCondition(createEmptyTimeCondition())}
+          >
             {t('添加时间条件')}
           </Button>
         </div>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <Text size='small' style={{ color: 'var(--semi-color-text-2)', whiteSpace: 'nowrap' }}>
+        <Text
+          size='small'
+          style={{ color: 'var(--semi-color-text-2)', whiteSpace: 'nowrap' }}
+        >
           {t('倍率')}
         </Text>
         <Input
@@ -1290,7 +1722,13 @@ len <= 128000
 
 请根据用户提供的模型信息和定价需求，生成计费表达式。`;
 
-function LlmPromptHelper({ t, model }) {
+function LlmPromptHelper({
+  t,
+  model,
+}: {
+  t: TFunction;
+  model: Pick<PricingEditorModel, 'name'>;
+}) {
   const [open, setOpen] = useState(false);
 
   const modelName = model?.name || '';
@@ -1322,22 +1760,33 @@ function LlmPromptHelper({ t, model }) {
           bodyStyle={{ padding: 12 }}
           style={{ marginTop: 8, background: 'var(--semi-color-fill-0)' }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 8,
+            }}
+          >
             <Text size='small' type='secondary'>
-              {t('复制以下提示词发送给 LLM（如 ChatGPT / Claude），让它帮你设计计费表达式')}
+              {t(
+                '复制以下提示词发送给 LLM（如 ChatGPT / Claude），让它帮你设计计费表达式',
+              )}
             </Text>
             <Button
               icon={<IconCopy />}
               size='small'
               theme='light'
-              onClick={handleCopy}
+              onClick={() => {
+                void handleCopy();
+              }}
             >
               {t('复制提示词')}
             </Button>
           </div>
           <TextArea
             value={prompt}
-            readonly
+            readOnly
             autosize={{ minRows: 6, maxRows: 20 }}
             style={{ fontFamily: 'monospace', fontSize: 12 }}
           />
@@ -1351,21 +1800,39 @@ function LlmPromptHelper({ t, model }) {
 // Main component
 // ---------------------------------------------------------------------------
 
-export default function TieredPricingEditor({ model, onExprChange, requestRuleExpr, onRequestRuleExprChange, t }) {
+export default function TieredPricingEditor({
+  model,
+  onExprChange,
+  requestRuleExpr,
+  onRequestRuleExprChange,
+  t,
+}: TieredEditorProps) {
   const currentExpr = model?.billingExpr || '';
 
   const [editorMode, setEditorMode] = useState('visual');
-  const [visualConfig, setVisualConfig] = useState(null);
+  const [visualConfig, setVisualConfig] = useState<VisualPricingConfig | null>(
+    null,
+  );
   const [rawExpr, setRawExpr] = useState('');
-  const [promptTokens, setPromptTokens] = useState(200000);
-  const [completionTokens, setCompletionTokens] = useState(10000);
-  const [cacheReadTokens, setCacheReadTokens] = useState(0);
-  const [cacheCreateTokens, setCacheCreateTokens] = useState(0);
-  const [cacheCreate1hTokens, setCacheCreate1hTokens] = useState(0);
-  const [imageTokens, setImageTokens] = useState(0);
-  const [imageOutputTokens, setImageOutputTokens] = useState(0);
-  const [audioInputTokens, setAudioInputTokens] = useState(0);
-  const [audioOutputTokens, setAudioOutputTokens] = useState(0);
+  const [promptTokens, setPromptTokens] = useState<number | string>(200000);
+  const [completionTokens, setCompletionTokens] = useState<number | string>(
+    10000,
+  );
+  const [cacheReadTokens, setCacheReadTokens] = useState<number | string>(0);
+  const [cacheCreateTokens, setCacheCreateTokens] = useState<number | string>(
+    0,
+  );
+  const [cacheCreate1hTokens, setCacheCreate1hTokens] = useState<
+    number | string
+  >(0);
+  const [imageTokens, setImageTokens] = useState<number | string>(0);
+  const [imageOutputTokens, setImageOutputTokens] = useState<number | string>(
+    0,
+  );
+  const [audioInputTokens, setAudioInputTokens] = useState<number | string>(0);
+  const [audioOutputTokens, setAudioOutputTokens] = useState<number | string>(
+    0,
+  );
 
   const currentRequestRuleExpr = requestRuleExpr || '';
   const parsedRequestRuleGroups = useMemo(
@@ -1373,7 +1840,9 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
     [currentRequestRuleExpr],
   );
   const canUseVisualRules = parsedRequestRuleGroups !== null;
-  const [requestRuleGroups, setRequestRuleGroups] = useState(parsedRequestRuleGroups || []);
+  const [requestRuleGroups, setRequestRuleGroups] = useState(
+    parsedRequestRuleGroups || [],
+  );
 
   useEffect(() => {
     if (parsedRequestRuleGroups) {
@@ -1383,10 +1852,13 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
     }
   }, [currentRequestRuleExpr, parsedRequestRuleGroups]);
 
-  const handleRequestRuleGroupsChange = useCallback((nextGroups) => {
-    setRequestRuleGroups(nextGroups);
-    onRequestRuleExprChange(buildRequestRuleExpr(nextGroups));
-  }, [onRequestRuleExprChange]);
+  const handleRequestRuleGroupsChange = useCallback(
+    (nextGroups: RuleGroup[]) => {
+      setRequestRuleGroups(nextGroups);
+      onRequestRuleExprChange(buildRequestRuleExpr(nextGroups));
+    },
+    [onRequestRuleExprChange],
+  );
 
   useEffect(() => {
     const parsed = tryParseVisualConfig(currentExpr);
@@ -1419,21 +1891,25 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
     }
   }, [effectiveExpr]);
 
-  const handleVisualChange = useCallback((newConfig) => {
+  const handleVisualChange = useCallback((newConfig: VisualPricingConfig) => {
     setVisualConfig(newConfig);
   }, []);
 
-  const handleRawChange = useCallback((val) => {
-    setRawExpr(val);
-    const { requestRuleExpr: ruleStr } = splitBillingExprAndRequestRules(val);
-    onRequestRuleExprChange(ruleStr);
-  }, [onRequestRuleExprChange]);
+  const handleRawChange = useCallback(
+    (val: string) => {
+      setRawExpr(val);
+      const { requestRuleExpr: ruleStr } = splitBillingExprAndRequestRules(val);
+      onRequestRuleExprChange(ruleStr);
+    },
+    [onRequestRuleExprChange],
+  );
 
   const handleModeSwitch = useCallback(
-    (e) => {
-      const newMode = e.target.value;
+    (e: RadioChangeEvent) => {
+      const newMode = e.target.value === 'visual' ? 'visual' : 'raw';
       if (newMode === 'visual') {
-        const { billingExpr, requestRuleExpr: ruleStr } = splitBillingExprAndRequestRules(rawExpr);
+        const { billingExpr, requestRuleExpr: ruleStr } =
+          splitBillingExprAndRequestRules(rawExpr);
         const parsed = tryParseVisualConfig(billingExpr);
         if (parsed) {
           setVisualConfig(parsed);
@@ -1454,8 +1930,13 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
   );
 
   const applyPreset = useCallback(
-    (preset) => {
-      const presetGroups = preset.requestRules || [];
+    (preset: PricingPreset) => {
+      const presetGroups: RuleGroup[] = (preset.requestRules || []).map(
+        (group) => ({
+          ...group,
+          conditions: group.conditions.map(normalizeCondition),
+        }),
+      );
       const ruleExpr = buildRequestRuleExpr(presetGroups);
       const combined = combineBillingExpr(preset.expr, ruleExpr) || preset.expr;
       setRawExpr(combined);
@@ -1473,34 +1954,60 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
   );
 
   const extraTokenValues = {
-    cacheReadTokens, cacheCreateTokens, cacheCreate1hTokens,
-    imageTokens, imageOutputTokens, audioInputTokens, audioOutputTokens,
+    cacheReadTokens,
+    cacheCreateTokens,
+    cacheCreate1hTokens,
+    imageTokens,
+    imageOutputTokens,
+    audioInputTokens,
+    audioOutputTokens,
   };
   const extraTokenSetters = {
-    cacheReadTokens: setCacheReadTokens, cacheCreateTokens: setCacheCreateTokens,
-    cacheCreate1hTokens: setCacheCreate1hTokens, imageTokens: setImageTokens,
-    imageOutputTokens: setImageOutputTokens, audioInputTokens: setAudioInputTokens,
+    cacheReadTokens: setCacheReadTokens,
+    cacheCreateTokens: setCacheCreateTokens,
+    cacheCreate1hTokens: setCacheCreate1hTokens,
+    imageTokens: setImageTokens,
+    imageOutputTokens: setImageOutputTokens,
+    audioInputTokens: setAudioInputTokens,
     audioOutputTokens: setAudioOutputTokens,
   };
 
   const evalResult = useMemo(() => {
-      const result = evalExprLocally(effectiveExpr, promptTokens, completionTokens, extraTokenValues);
-      if (!result.error) {
-        result.cost = result.cost / 1000000 * (parseFloat(localStorage.getItem('quota_per_unit')) || 500000);
-      }
-      return result;
-    },
-    [effectiveExpr, promptTokens, completionTokens,
-      cacheReadTokens, cacheCreateTokens, cacheCreate1hTokens,
-      imageTokens, imageOutputTokens, audioInputTokens, audioOutputTokens],
-  );
+    const result = evalExprLocally(
+      effectiveExpr,
+      Number(promptTokens),
+      Number(completionTokens),
+      Object.fromEntries(
+        Object.entries(extraTokenValues).map(([key, value]) => [
+          key,
+          Number(value),
+        ]),
+      ),
+    );
+    if (!result.error) {
+      result.cost =
+        (result.cost / 1000000) *
+        (parseFloat(localStorage.getItem('quota_per_unit') || '') || 500000);
+    }
+    return result;
+  }, [
+    effectiveExpr,
+    promptTokens,
+    completionTokens,
+    cacheReadTokens,
+    cacheCreateTokens,
+    cacheCreate1hTokens,
+    imageTokens,
+    imageOutputTokens,
+    audioInputTokens,
+    audioOutputTokens,
+  ]);
 
   return (
     <div>
       <div style={{ marginBottom: 12 }}>
         <RadioGroup
           type='button'
-          size='small'
           value={editorMode}
           onChange={handleModeSwitch}
         >
@@ -1522,21 +2029,34 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
             t={t}
           />
         ) : (
-          <RawExprEditor exprString={rawExpr} onChange={handleRawChange} t={t} />
+          <RawExprEditor
+            exprString={rawExpr}
+            onChange={handleRawChange}
+            t={t}
+          />
         )}
 
         {editorMode === 'visual' && (
           <>
-            <div style={{ borderTop: '1px solid var(--semi-color-border)', margin: '16px 0' }} />
+            <div
+              style={{
+                borderTop: '1px solid var(--semi-color-border)',
+                margin: '16px 0',
+              }}
+            />
 
             <div className='font-medium mb-2'>{t('请求条件调价')}</div>
             <div style={{ marginBottom: 12 }}>
               <Text type='secondary' size='small'>
-                {t('满足条件时，整单价格乘以 X；如果有多条同时命中，会继续相乘。')}
+                {t(
+                  '满足条件时，整单价格乘以 X；如果有多条同时命中，会继续相乘。',
+                )}
               </Text>
               <div style={{ marginTop: 2 }}>
                 <Text type='secondary' size='small'>
-                  {t('X 也可以小于 1，当折扣用。想做"只给输出加价"或"额外加固定费用"，请直接写完整计费公式。')}
+                  {t(
+                    'X 也可以小于 1，当折扣用。想做"只给输出加价"或"额外加固定费用"，请直接写完整计费公式。',
+                  )}
                 </Text>
               </div>
             </div>
@@ -1548,7 +2068,9 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
                 fullMode={false}
                 closeIcon={null}
                 style={{ marginBottom: 12 }}
-                title={t('这个公式比较复杂，下面的简化表单没法完整还原，请在表达式编辑模式下修改。')}
+                title={t(
+                  '这个公式比较复杂，下面的简化表单没法完整还原，请在表达式编辑模式下修改。',
+                )}
               />
             ) : (
               <>
@@ -1564,7 +2086,9 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
                       handleRequestRuleGroupsChange(next);
                     }}
                     onRemove={() => {
-                      handleRequestRuleGroupsChange(requestRuleGroups.filter((_, i) => i !== gi));
+                      handleRequestRuleGroupsChange(
+                        requestRuleGroups.filter((_, i) => i !== gi),
+                      );
                     }}
                   />
                 ))}
@@ -1572,7 +2096,12 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
                   icon={<IconPlus />}
                   size='small'
                   theme='light'
-                  onClick={() => handleRequestRuleGroupsChange([...requestRuleGroups, createEmptyRuleGroup()])}
+                  onClick={() =>
+                    handleRequestRuleGroupsChange([
+                      ...requestRuleGroups,
+                      createEmptyRuleGroup(),
+                    ])
+                  }
                   style={{ marginTop: 4 }}
                 >
                   {t('添加条件组')}
@@ -1671,7 +2200,6 @@ export default function TieredPricingEditor({ model, onExprChange, requestRuleEx
       </Card>
 
       <LlmPromptHelper t={t} model={model} />
-
     </div>
   );
 }

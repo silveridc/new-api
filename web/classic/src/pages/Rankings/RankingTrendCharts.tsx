@@ -23,6 +23,16 @@ import { Empty, Typography } from '@douyinfe/semi-ui';
 import { VChart } from '@visactor/react-vchart';
 import { initVChartSemiTheme } from '@visactor/vchart-semi-theme';
 import { CHART_CONFIG } from '../../constants';
+import type {
+  IBarChartSpec,
+  IAreaChartSpec,
+  ICartesianAxisSpec,
+} from '@visactor/vchart';
+import type {
+  ModelHistorySeries,
+  VendorShareSeries,
+} from '../../services/rankings';
+import { chartColor } from '../../helpers/chartSpec';
 import {
   buildModelHistoryValues,
   buildVendorShareValues,
@@ -50,16 +60,27 @@ const TREND_PALETTE = [
 ];
 
 // 底部类目轴：标签过密时自动隐藏/截断。每次新建，避免两个 spec 共享同一对象。
-const createBottomAxis = () => ({
+const createBottomAxis = (): ICartesianAxisSpec => ({
   orient: 'bottom',
   type: 'band',
   label: { autoHide: true, autoLimit: true },
   tick: { visible: false },
 });
 
-function ChartBlock({ title, spec }) {
+function ChartBlock({
+  title,
+  spec,
+}: {
+  title: string;
+  spec: IBarChartSpec | IAreaChartSpec | null;
+}) {
   const { t } = useTranslation();
-  const valuesLength = spec?.data?.[0]?.values?.length || 0;
+  const data = spec?.data;
+  const first = Array.isArray(data) ? data[0] : undefined;
+  const valuesLength =
+    first && 'values' in first && Array.isArray(first.values)
+      ? first.values.length
+      : 0;
 
   return (
     <div>
@@ -71,7 +92,7 @@ function ChartBlock({ title, spec }) {
           <VChart
             key={`${title}-${valuesLength}`}
             spec={spec}
-            option={CHART_CONFIG}
+            options={CHART_CONFIG}
           />
         ) : (
           <div
@@ -97,6 +118,9 @@ function ChartBlock({ title, spec }) {
 export default function RankingTrendCharts({
   modelsHistory,
   vendorShareHistory,
+}: {
+  modelsHistory?: ModelHistorySeries | null;
+  vendorShareHistory?: VendorShareSeries | null;
 }) {
   const { t } = useTranslation();
 
@@ -115,7 +139,7 @@ export default function RankingTrendCharts({
     [vendorShareHistory],
   );
 
-  const modelSpec = useMemo(() => {
+  const modelSpec = useMemo<IBarChartSpec | null>(() => {
     if (!modelValues.length) return null;
     return {
       type: 'bar',
@@ -140,20 +164,27 @@ export default function RankingTrendCharts({
         mark: {
           content: [
             {
-              key: (datum) => String(datum?.model ?? ''),
-              value: (datum) => formatTokenCount(Number(datum?.tokens) || 0),
+              key: (datum: Record<string, unknown> | undefined) =>
+                typeof datum?.model === 'string' ? datum.model : '',
+              value: (datum: Record<string, unknown> | undefined) =>
+                formatTokenCount(Number(datum?.tokens) || 0),
             },
           ],
         },
         dimension: {
-          title: { value: (datum) => String(datum?.label ?? '') },
+          title: {
+            value: (datum: Record<string, unknown> | undefined) =>
+              typeof datum?.label === 'string' ? datum.label : '',
+          },
           content: [
             {
-              key: (datum) => String(datum?.model ?? ''),
-              value: (datum) => Number(datum?.tokens) || 0,
+              key: (datum: Record<string, unknown> | undefined) =>
+                typeof datum?.model === 'string' ? datum.model : '',
+              value: (datum: Record<string, unknown> | undefined) =>
+                String(Number(datum?.tokens) || 0),
             },
           ],
-          updateContent: (array) => {
+          updateContent: (array = []) => {
             const sorted = [...array].sort(
               (a, b) => Number(b.value) - Number(a.value),
             );
@@ -170,12 +201,12 @@ export default function RankingTrendCharts({
           },
         },
       },
-      color: { type: 'ordinal', range: TREND_PALETTE },
+      color: chartColor({ type: 'ordinal', range: TREND_PALETTE }),
       animationAppear: { duration: 500 },
     };
   }, [modelValues, t]);
 
-  const vendorSpec = useMemo(() => {
+  const vendorSpec = useMemo<IAreaChartSpec | null>(() => {
     if (!vendorValues.length) return null;
     return {
       type: 'area',
@@ -206,8 +237,9 @@ export default function RankingTrendCharts({
         mark: {
           content: [
             {
-              key: (datum) => String(datum?.vendor ?? ''),
-              value: (datum) =>
+              key: (datum: Record<string, unknown> | undefined) =>
+                typeof datum?.vendor === 'string' ? datum.vendor : '',
+              value: (datum: Record<string, unknown> | undefined) =>
                 `${formatSharePct(Number(datum?.share) || 0)} · ${formatTokenCount(
                   Number(datum?.tokens) || 0,
                 )}`,
@@ -215,14 +247,19 @@ export default function RankingTrendCharts({
           ],
         },
         dimension: {
-          title: { value: (datum) => String(datum?.label ?? '') },
+          title: {
+            value: (datum: Record<string, unknown> | undefined) =>
+              typeof datum?.label === 'string' ? datum.label : '',
+          },
           content: [
             {
-              key: (datum) => String(datum?.vendor ?? ''),
-              value: (datum) => Number(datum?.share) || 0,
+              key: (datum: Record<string, unknown> | undefined) =>
+                typeof datum?.vendor === 'string' ? datum.vendor : '',
+              value: (datum: Record<string, unknown> | undefined) =>
+                String(Number(datum?.share) || 0),
             },
           ],
-          updateContent: (array) =>
+          updateContent: (array = []) =>
             [...array]
               .filter((item) => Number(item.value) > 0.0005)
               .sort((a, b) => Number(b.value) - Number(a.value))
@@ -232,7 +269,7 @@ export default function RankingTrendCharts({
               })),
         },
       },
-      color: { type: 'ordinal', range: TREND_PALETTE },
+      color: chartColor({ type: 'ordinal', range: TREND_PALETTE }),
       animationAppear: { duration: 500 },
     };
   }, [vendorValues]);

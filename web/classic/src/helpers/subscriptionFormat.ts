@@ -1,7 +1,20 @@
-export function formatSubscriptionDuration(plan, t) {
+export interface SubscriptionFormatPlan {
+  duration_unit?: string;
+  duration_value?: number;
+  custom_seconds?: number;
+  quota_reset_period?: string;
+  quota_reset_custom_seconds?: number;
+}
+
+type SubscriptionTranslator = (key: string) => string;
+
+export function formatSubscriptionDuration(
+  plan: SubscriptionFormatPlan | null | undefined,
+  t: SubscriptionTranslator,
+): string {
   const unit = plan?.duration_unit || 'month';
   const value = plan?.duration_value || 1;
-  const unitLabels = {
+  const unitLabels: Record<string, string> = {
     year: t('年'),
     month: t('个月'),
     day: t('天'),
@@ -17,7 +30,10 @@ export function formatSubscriptionDuration(plan, t) {
   return `${value} ${unitLabels[unit] || unit}`;
 }
 
-export function formatSubscriptionResetPeriod(plan, t) {
+export function formatSubscriptionResetPeriod(
+  plan: SubscriptionFormatPlan | null | undefined,
+  t: SubscriptionTranslator,
+): string {
   const period = plan?.quota_reset_period || 'never';
   if (period === 'never') return t('不重置');
   if (period === 'daily') return t('每天');
@@ -39,7 +55,10 @@ export function formatSubscriptionResetPeriod(plan, t) {
 // 把「刚好够付」误判成余额不足。
 export const DEFAULT_QUOTA_PER_UNIT = 500 * 1000;
 
-export function getSubscriptionBalanceQuota(priceAmount, quotaPerUnit) {
+export function getSubscriptionBalanceQuota(
+  priceAmount: number | string | null | undefined,
+  quotaPerUnit: number | string | null | undefined,
+): number {
   const price = Number(priceAmount || 0);
   if (!(price > 0)) return 0;
   const perUnit = Number(quotaPerUnit);

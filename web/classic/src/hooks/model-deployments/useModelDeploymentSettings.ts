@@ -19,13 +19,23 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { useCallback, useEffect, useState } from 'react';
 import { API } from '../../helpers';
+import { isBoolean, isObject, optional } from '../../services/dto';
+import type { DeploymentConnectionError } from '../../types/model-deployments';
+import {
+  deploymentErrorMessage,
+  deploymentResponse,
+} from '../../types/model-deployments';
 
 export const useModelDeploymentSettings = () => {
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState({
     'model_deployment.ionet.enabled': false,
   });
-  const [connectionState, setConnectionState] = useState({
+  const [connectionState, setConnectionState] = useState<{
+    loading: boolean;
+    ok: boolean | null;
+    error: DeploymentConnectionError | null;
+  }>({
     loading: false,
     ok: null,
     error: null,
@@ -34,7 +44,14 @@ export const useModelDeploymentSettings = () => {
   const getSettings = async () => {
     try {
       setLoading(true);
-      const res = await API.get('/api/deployments/settings');
+      const raw = await API.get('/api/deployments/settings');
+      const res = {
+        data: deploymentResponse(
+          raw.data,
+          (value): value is { enabled?: boolean } =>
+            isObject(value) && optional(value.enabled, isBoolean),
+        ),
+      };
       const { success, data } = res.data;
 
       if (success) {
@@ -50,15 +67,15 @@ export const useModelDeploymentSettings = () => {
   };
 
   useEffect(() => {
-    getSettings();
+    void getSettings();
   }, []);
 
   const isIoNetEnabled = settings['model_deployment.ionet.enabled'];
 
   const buildConnectionError = (
-    rawMessage,
+    rawMessage: string | undefined,
     fallbackMessage = 'Connection failed',
-  ) => {
+  ): DeploymentConnectionError => {
     const message = (rawMessage || fallbackMessage).trim();
     const normalized = message.toLowerCase();
     if (normalized.includes('expired') || normalized.includes('expire')) {
@@ -80,12 +97,15 @@ export const useModelDeploymentSettings = () => {
   const testConnection = useCallback(async () => {
     setConnectionState({ loading: true, ok: null, error: null });
     try {
-      const response = await API.post(
+      const raw = await API.post(
         '/api/deployments/settings/test-connection',
         {},
         { skipErrorHandler: true },
       );
 
+      const response = {
+        data: deploymentResponse(raw.data, (_value): _value is unknown => true),
+      };
       if (response?.data?.success) {
         setConnectionState({ loading: false, ok: true, error: null });
         return;
@@ -98,7 +118,7 @@ export const useModelDeploymentSettings = () => {
         error: buildConnectionError(message),
       });
     } catch (error) {
-      if (error?.code === 'ERR_NETWORK') {
+      if (isObject(error) && error.code === 'ERR_NETWORK') {
         setConnectionState({
           loading: false,
           ok: false,
@@ -106,8 +126,7 @@ export const useModelDeploymentSettings = () => {
         });
         return;
       }
-      const rawMessage =
-        error?.response?.data?.message || error?.message || 'Unknown error';
+      const rawMessage = deploymentErrorMessage(error) || 'Unknown error';
       setConnectionState({
         loading: false,
         ok: false,
@@ -118,7 +137,7 @@ export const useModelDeploymentSettings = () => {
 
   useEffect(() => {
     if (!loading && isIoNetEnabled) {
-      testConnection();
+      void testConnection();
       return;
     }
     setConnectionState({ loading: false, ok: null, error: null });

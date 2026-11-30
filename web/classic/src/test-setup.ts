@@ -16,25 +16,97 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import '@douyinfe/semi-ui/react19-adapter';
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, vi } from 'vitest';
 
-// React 19 下手动调用 React.act 必须先声明测试环境，否则每次 act 都会告警。
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+declare const jsdom: {
+  window: Pick<Window, 'localStorage' | 'sessionStorage'>;
+};
 
-Object.defineProperty(window, 'matchMedia', {
+// Vitest 3 keeps Node's own Web Storage globals when present. Use this test
+// environment's actual browser storage, not Node's process-wide stores.
+for (const key of ['localStorage', 'sessionStorage'] as const) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, key);
+  Object.defineProperty(globalThis, key, {
+    configurable: true,
+    writable: true,
+    value: jsdom.window[key],
+  });
+  afterAll(() => {
+    if (original) Object.defineProperty(globalThis, key, original);
+    else Reflect.deleteProperty(globalThis, key);
+  });
+}
+
+// React 19 requires this flag for tests using act directly.
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+  configurable: true,
   writable: true,
-  value: vi.fn().mockImplementation((query) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  })),
+  value: true,
+});
+
+function installMatchMedia(): void {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn<(query: string) => MediaQueryList>((query) => {
+      const events = new EventTarget();
+      return {
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn<MediaQueryList['addListener']>(),
+        removeListener: vi.fn<MediaQueryList['removeListener']>(),
+        addEventListener: events.addEventListener.bind(events),
+        removeEventListener: events.removeEventListener.bind(events),
+        dispatchEvent: events.dispatchEvent.bind(events),
+      };
+    }),
+  });
+}
+
+// Lottie's dependency probe paints one transparent pixel on import. JSDOM has
+// no canvas renderer; supply only the browser operations exercised by tests.
+function installCanvasProbe(): void {
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    writable: true,
+    value: (contextId: string) =>
+      contextId === '2d'
+        ? {
+            fillStyle: '',
+            fillRect:
+              vi.fn<
+                (x: number, y: number, width: number, height: number) => void
+              >(),
+            measureText: (_text: string): TextMetrics => ({
+              width: 0,
+              actualBoundingBoxAscent: 0,
+              actualBoundingBoxDescent: 0,
+              actualBoundingBoxLeft: 0,
+              actualBoundingBoxRight: 0,
+              fontBoundingBoxAscent: 0,
+              fontBoundingBoxDescent: 0,
+              emHeightAscent: 0,
+              emHeightDescent: 0,
+              hangingBaseline: 0,
+              alphabeticBaseline: 0,
+              ideographicBaseline: 0,
+            }),
+          }
+        : null,
+  });
+}
+
+// Some shared helpers read media queries during module evaluation. Reinstall
+// before each case too: restoreMocks restores vi.fn implementations.
+installMatchMedia();
+installCanvasProbe();
+beforeEach(() => {
+  installMatchMedia();
+  installCanvasProbe();
 });
 
 afterEach(() => {

@@ -21,6 +21,10 @@ import React, { useRef } from 'react';
 import { Form, Button } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
 
+import type { RedemptionsData } from '../../../hooks/redemptions/useRedemptionsData';
+import type { RedemptionsFilterValues } from '../../../types/users-payments';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+
 const RedemptionsFilters = ({
   formInitValues,
   setFormApi,
@@ -28,26 +32,36 @@ const RedemptionsFilters = ({
   loading,
   searching,
   t,
-}) => {
+}: Pick<
+  RedemptionsData,
+  | 'formInitValues'
+  | 'setFormApi'
+  | 'searchRedemptions'
+  | 'loading'
+  | 'searching'
+  | 't'
+>) => {
   // Handle form reset and immediate search
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<RedemptionsFilterValues> | null>(null);
 
   const handleReset = () => {
     if (!formApiRef.current) return;
     formApiRef.current.reset();
     setTimeout(() => {
-      searchRedemptions();
+      void searchRedemptions();
     }, 100);
   };
 
   return (
-    <Form
+    <Form<RedemptionsFilterValues>
       initValues={formInitValues}
       getFormApi={(api) => {
         setFormApi(api);
         formApiRef.current = api;
       }}
-      onSubmit={searchRedemptions}
+      onSubmit={() => {
+        void searchRedemptions();
+      }}
       allowEmpty={true}
       autoComplete='off'
       layout='horizontal'

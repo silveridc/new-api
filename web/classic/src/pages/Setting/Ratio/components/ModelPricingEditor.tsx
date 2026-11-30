@@ -17,7 +17,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import type {
+  ColumnProps,
+  RowSelection,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import type {
+  PricingEditorModel,
+  PricingEditorProps,
+} from '../../../../types/settings-pricing';
+
+import {
+  IconDelete,
+  IconPlus,
+  IconSave,
+  IconSearch,
+} from '@douyinfe/semi-icons';
 import {
   Banner,
   Button,
@@ -34,13 +48,9 @@ import {
   Tag,
   Typography,
 } from '@douyinfe/semi-ui';
-import {
-  IconDelete,
-  IconPlus,
-  IconSave,
-  IconSearch,
-} from '@douyinfe/semi-icons';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 import {
   PAGE_SIZE,
   PRICE_SUFFIX,
@@ -48,11 +58,10 @@ import {
   hasValue,
   useModelPricingEditorState,
 } from '../hooks/useModelPricingEditorState';
-import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 import TieredPricingEditor from './TieredPricingEditor';
 
 const { Text } = Typography;
-const EMPTY_CANDIDATE_MODEL_NAMES = [];
+const EMPTY_CANDIDATE_MODEL_NAMES: string[] = [];
 
 const PriceInput = ({
   label,
@@ -64,6 +73,16 @@ const PriceInput = ({
   extraText = '',
   headerAction = null,
   hidden = false,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onChange: (value: string) => void;
+  suffix?: string;
+  disabled?: boolean;
+  extraText?: string;
+  headerAction?: React.ReactNode;
+  hidden?: boolean;
 }) => (
   <div style={{ marginBottom: 16 }}>
     <div className='mb-1 font-medium text-gray-700 flex items-center justify-between gap-3'>
@@ -96,7 +115,7 @@ export default function ModelPricingEditor({
   listDescription = '',
   emptyTitle = '',
   emptyDescription = '',
-}) {
+}: PricingEditorProps) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const [addVisible, setAddVisible] = useState(false);
@@ -141,38 +160,41 @@ export default function ModelPricingEditor({
     filterMode,
   });
 
-  const getExprModeLabel = useCallback((model) => {
-    if (model?.billingMode !== 'tiered_expr') {
-      return '';
-    }
-    return (model.billingExpr || '').includes('tier(')
-      ? t('阶梯计费')
-      : t('表达式计费');
-  }, [t]);
+  const getExprModeLabel = useCallback(
+    (model: PricingEditorModel) => {
+      if (model?.billingMode !== 'tiered_expr') {
+        return '';
+      }
+      return (model.billingExpr || '').includes('tier(')
+        ? t('阶梯计费')
+        : t('表达式计费');
+    },
+    [t],
+  );
 
-  const columns = useMemo(
+  const columns = useMemo<ColumnProps<PricingEditorModel>[]>(
     () => [
       {
         title: t('模型名称'),
         dataIndex: 'name',
         key: 'name',
-        render: (text, record) => (
+        render: (text: string, record) => (
           <Space>
             <Button
               theme='borderless'
               type='tertiary'
-              onClick={() => setSelectedModelName(record.name)}
+              onClick={() => setSelectedModelName(record?.name ?? '')}
               style={{
                 padding: 0,
                 color:
-                  record.name === selectedModelName
+                  record?.name === selectedModelName
                     ? 'var(--semi-color-primary)'
                     : undefined,
               }}
             >
               {text}
             </Button>
-            {selectedModelNames.includes(record.name) ? (
+            {selectedModelNames.includes(record?.name ?? '') ? (
               <Tag color='green' shape='circle'>
                 {t('已勾选')}
               </Tag>
@@ -189,7 +211,7 @@ export default function ModelPricingEditor({
         title: t('计费方式'),
         dataIndex: 'billingMode',
         key: 'billingMode',
-        render: (_, record) => (
+        render: (_: unknown, record) => (
           <Tag
             color={
               record.billingMode === 'per-request'
@@ -223,7 +245,7 @@ export default function ModelPricingEditor({
                 size='small'
                 type='danger'
                 icon={<IconDelete />}
-                onClick={() => deleteModel(record.name)}
+                onClick={() => deleteModel(record?.name ?? '')}
               />
             ) : null}
           </Space>
@@ -248,9 +270,10 @@ export default function ModelPricingEditor({
     }
   };
 
-  const rowSelection = {
+  const rowSelection: RowSelection<PricingEditorModel> = {
     selectedRowKeys: selectedModelNames,
-    onChange: (selectedRowKeys) => setSelectedModelNames(selectedRowKeys),
+    onChange: (selectedRowKeys) =>
+      setSelectedModelNames((selectedRowKeys ?? []).map(String)),
   };
 
   return (
@@ -281,7 +304,9 @@ export default function ModelPricingEditor({
             style={isMobile ? { width: '100%' } : undefined}
           >
             {t('批量应用当前模型价格')}
-            {selectedModelNames.length > 0 ? ` (${selectedModelNames.length})` : ''}
+            {selectedModelNames.length > 0
+              ? ` (${selectedModelNames.length})`
+              : ''}
           </Button>
           <Input
             prefix={<IconSearch />}
@@ -294,7 +319,9 @@ export default function ModelPricingEditor({
           {showConflictFilter ? (
             <Checkbox
               checked={conflictOnly}
-              onChange={(event) => setConflictOnly(event.target.checked)}
+              onChange={(event) =>
+                setConflictOnly(Boolean(event.target.checked))
+              }
             >
               {t('仅显示矛盾倍率')}
             </Checkbox>
@@ -355,19 +382,21 @@ export default function ModelPricingEditor({
                 }
                 onRow={(record) => ({
                   style: {
-                    background: selectedModelNames.includes(record.name)
+                    background: selectedModelNames.includes(record?.name ?? '')
                       ? 'var(--semi-color-success-light-default)'
-                      : record.name === selectedModelName
+                      : (record?.name ?? '') === selectedModelName
                         ? 'var(--semi-color-primary-light-default)'
                         : undefined,
-                    boxShadow: selectedModelNames.includes(record.name)
+                    boxShadow: selectedModelNames.includes(record?.name ?? '')
                       ? 'inset 4px 0 0 var(--semi-color-success)'
-                      : record.name === selectedModelName
+                      : (record?.name ?? '') === selectedModelName
                         ? 'inset 4px 0 0 var(--semi-color-primary)'
                         : undefined,
                     transition: 'background 0.2s ease, box-shadow 0.2s ease',
                   },
-                  onClick: () => setSelectedModelName(record.name),
+                  onClick: () => {
+                    if (record) setSelectedModelName(record?.name ?? '');
+                  },
                 })}
                 scroll={isMobile ? { x: 720 } : undefined}
               />
@@ -413,7 +442,15 @@ export default function ModelPricingEditor({
                   <RadioGroup
                     type='button'
                     value={selectedModel.billingMode}
-                    onChange={(event) => handleBillingModeChange(event.target.value)}
+                    onChange={(event) =>
+                      handleBillingModeChange(
+                        event.target.value === 'per-request'
+                          ? 'per-request'
+                          : event.target.value === 'tiered_expr'
+                            ? 'tiered_expr'
+                            : 'per-token',
+                      )
+                    }
                   >
                     <Radio value='per-token'>{t('按量计费')}</Radio>
                     <Radio value='per-request'>{t('按次计费')}</Radio>
@@ -449,7 +486,9 @@ export default function ModelPricingEditor({
                     value={selectedModel.fixedPrice}
                     placeholder={t('输入每次调用价格')}
                     suffix={t('$/次')}
-                    onChange={(value) => handleNumericFieldChange('fixedPrice', value)}
+                    onChange={(value) =>
+                      handleNumericFieldChange('fixedPrice', value)
+                    }
                     extraText={t('适合 MJ / 任务类等按次收费模型。')}
                   />
                 ) : selectedModel.billingMode === 'tiered_expr' ? (
@@ -474,7 +513,9 @@ export default function ModelPricingEditor({
                         label={t('输入价格')}
                         value={selectedModel.inputPrice}
                         placeholder={t('输入 $/1M tokens')}
-                        onChange={(value) => handleNumericFieldChange('inputPrice', value)}
+                        onChange={(value) =>
+                          handleNumericFieldChange('inputPrice', value)
+                        }
                       />
                       {selectedModel.completionRatioLocked ? (
                         <Banner
@@ -508,12 +549,18 @@ export default function ModelPricingEditor({
                             )}
                             disabled={selectedModel.completionRatioLocked}
                             onChange={(checked) =>
-                              handleOptionalFieldToggle('completionPrice', checked)
+                              handleOptionalFieldToggle(
+                                'completionPrice',
+                                checked,
+                              )
                             }
                           />
                         }
                         hidden={
-                          !isOptionalFieldEnabled(selectedModel, 'completionPrice')
+                          !isOptionalFieldEnabled(
+                            selectedModel,
+                            'completionPrice',
+                          )
                         }
                         disabled={
                           !hasValue(selectedModel.inputPrice) ||
@@ -524,7 +571,8 @@ export default function ModelPricingEditor({
                             ? t(
                                 '后端固定倍率：{{ratio}}。该字段仅展示换算后的价格。',
                                 {
-                                  ratio: selectedModel.lockedCompletionRatio || '-',
+                                  ratio:
+                                    selectedModel.lockedCompletionRatio || '-',
                                 },
                               )
                             : !isOptionalFieldEnabled(
@@ -539,17 +587,24 @@ export default function ModelPricingEditor({
                         label={t('缓存读取价格')}
                         value={selectedModel.cachePrice}
                         placeholder={t('输入 $/1M tokens')}
-                        onChange={(value) => handleNumericFieldChange('cachePrice', value)}
+                        onChange={(value) =>
+                          handleNumericFieldChange('cachePrice', value)
+                        }
                         headerAction={
                           <Switch
                             size='small'
-                            checked={isOptionalFieldEnabled(selectedModel, 'cachePrice')}
+                            checked={isOptionalFieldEnabled(
+                              selectedModel,
+                              'cachePrice',
+                            )}
                             onChange={(checked) =>
                               handleOptionalFieldToggle('cachePrice', checked)
                             }
                           />
                         }
-                        hidden={!isOptionalFieldEnabled(selectedModel, 'cachePrice')}
+                        hidden={
+                          !isOptionalFieldEnabled(selectedModel, 'cachePrice')
+                        }
                         disabled={!hasValue(selectedModel.inputPrice)}
                         extraText={
                           !isOptionalFieldEnabled(selectedModel, 'cachePrice')
@@ -572,12 +627,18 @@ export default function ModelPricingEditor({
                               'createCachePrice',
                             )}
                             onChange={(checked) =>
-                              handleOptionalFieldToggle('createCachePrice', checked)
+                              handleOptionalFieldToggle(
+                                'createCachePrice',
+                                checked,
+                              )
                             }
                           />
                         }
                         hidden={
-                          !isOptionalFieldEnabled(selectedModel, 'createCachePrice')
+                          !isOptionalFieldEnabled(
+                            selectedModel,
+                            'createCachePrice',
+                          )
                         }
                         disabled={!hasValue(selectedModel.inputPrice)}
                         extraText={
@@ -608,17 +669,24 @@ export default function ModelPricingEditor({
                         label={t('图片输入价格')}
                         value={selectedModel.imagePrice}
                         placeholder={t('输入 $/1M tokens')}
-                        onChange={(value) => handleNumericFieldChange('imagePrice', value)}
+                        onChange={(value) =>
+                          handleNumericFieldChange('imagePrice', value)
+                        }
                         headerAction={
                           <Switch
                             size='small'
-                            checked={isOptionalFieldEnabled(selectedModel, 'imagePrice')}
+                            checked={isOptionalFieldEnabled(
+                              selectedModel,
+                              'imagePrice',
+                            )}
                             onChange={(checked) =>
                               handleOptionalFieldToggle('imagePrice', checked)
                             }
                           />
                         }
-                        hidden={!isOptionalFieldEnabled(selectedModel, 'imagePrice')}
+                        hidden={
+                          !isOptionalFieldEnabled(selectedModel, 'imagePrice')
+                        }
                         disabled={!hasValue(selectedModel.inputPrice)}
                         extraText={
                           !isOptionalFieldEnabled(selectedModel, 'imagePrice')
@@ -641,11 +709,19 @@ export default function ModelPricingEditor({
                               'audioInputPrice',
                             )}
                             onChange={(checked) =>
-                              handleOptionalFieldToggle('audioInputPrice', checked)
+                              handleOptionalFieldToggle(
+                                'audioInputPrice',
+                                checked,
+                              )
                             }
                           />
                         }
-                        hidden={!isOptionalFieldEnabled(selectedModel, 'audioInputPrice')}
+                        hidden={
+                          !isOptionalFieldEnabled(
+                            selectedModel,
+                            'audioInputPrice',
+                          )
+                        }
                         disabled={!hasValue(selectedModel.inputPrice)}
                         extraText={
                           !isOptionalFieldEnabled(
@@ -670,17 +746,25 @@ export default function ModelPricingEditor({
                               selectedModel,
                               'audioOutputPrice',
                             )}
-                            disabled={!isOptionalFieldEnabled(
-                              selectedModel,
-                              'audioInputPrice',
-                            )}
+                            disabled={
+                              !isOptionalFieldEnabled(
+                                selectedModel,
+                                'audioInputPrice',
+                              )
+                            }
                             onChange={(checked) =>
-                              handleOptionalFieldToggle('audioOutputPrice', checked)
+                              handleOptionalFieldToggle(
+                                'audioOutputPrice',
+                                checked,
+                              )
                             }
                           />
                         }
                         hidden={
-                          !isOptionalFieldEnabled(selectedModel, 'audioOutputPrice')
+                          !isOptionalFieldEnabled(
+                            selectedModel,
+                            'audioOutputPrice',
+                          )
                         }
                         disabled={!hasValue(selectedModel.audioInputPrice)}
                         extraText={

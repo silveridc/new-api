@@ -49,7 +49,9 @@ const MjLogsPage = () => {
             pageSize: mjLogsData.pageSize,
             total: mjLogsData.logCount,
             onPageChange: mjLogsData.handlePageChange,
-            onPageSizeChange: mjLogsData.handlePageSizeChange,
+            onPageSizeChange: (size) => {
+              void mjLogsData.handlePageSizeChange(size);
+            },
             isMobile: isMobile,
             t: mjLogsData.t,
           })}

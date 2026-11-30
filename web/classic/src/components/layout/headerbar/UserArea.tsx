@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { getUserAvatarSource } from '../../../helpers/avatar';
 import React, { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Button, Dropdown, Typography } from '@douyinfe/semi-ui';
@@ -26,23 +27,22 @@ import {
   IconUserSetting,
   IconCreditCard,
   IconKey,
-  IconLink,
 } from '@douyinfe/semi-icons';
 import { stringToColor } from '../../../helpers';
 import SkeletonWrapper from '../components/SkeletonWrapper';
+
+import type { UserAreaProps } from '../../../types/auth-layout';
 
 const UserArea = ({
   userState,
   isLoading,
   isMobile,
   isSelfUseMode,
-  nextUiAvailable,
-  onSwitchToNextUi,
   logout,
   navigate,
   t,
-}) => {
-  const dropdownRef = useRef(null);
+}: UserAreaProps): React.JSX.Element => {
+  const dropdownRef = useRef<HTMLDivElement>(null);
   if (isLoading) {
     return (
       <SkeletonWrapper
@@ -55,11 +55,15 @@ const UserArea = ({
   }
 
   if (userState.user) {
+    const username =
+      typeof userState.user.username === 'string'
+        ? userState.user.username
+        : '';
     return (
       <div className='relative' ref={dropdownRef}>
         <Dropdown
           position='bottomRight'
-          getPopupContainer={() => dropdownRef.current}
+          getPopupContainer={() => dropdownRef.current || document.body}
           render={
             <Dropdown.Menu className='!bg-semi-color-bg-overlay !border-semi-color-border !shadow-lg !rounded-lg dark:!bg-gray-700 dark:!border-gray-600'>
               <Dropdown.Item
@@ -104,22 +108,10 @@ const UserArea = ({
                   <span>{t('钱包管理')}</span>
                 </div>
               </Dropdown.Item>
-              {nextUiAvailable && (
-                <Dropdown.Item
-                  onClick={onSwitchToNextUi}
-                  className='!px-3 !py-1.5 !text-sm !text-semi-color-text-0 hover:!bg-semi-color-fill-1 dark:!text-gray-200 dark:hover:!bg-blue-500 dark:hover:!text-white'
-                >
-                  <div className='flex items-center gap-2'>
-                    <IconLink
-                      size='small'
-                      className='text-gray-500 dark:text-gray-400'
-                    />
-                    <span>{t('试用新版界面')}</span>
-                  </div>
-                </Dropdown.Item>
-              )}
               <Dropdown.Item
-                onClick={logout}
+                onClick={() => {
+                  void logout();
+                }}
                 className='!px-3 !py-1.5 !text-sm !text-semi-color-text-0 hover:!bg-semi-color-fill-1 dark:!text-gray-200 dark:hover:!bg-red-500 dark:hover:!text-white'
               >
                 <div className='flex items-center gap-2'>
@@ -140,14 +132,16 @@ const UserArea = ({
           >
             <Avatar
               size='extra-small'
-              color={stringToColor(userState.user.username)}
+              src={getUserAvatarSource(userState.user?.avatar)}
+              alt={username}
+              color={stringToColor(username)}
               className='mr-1'
             >
-              {userState.user.username[0].toUpperCase()}
+              {username[0]?.toUpperCase()}
             </Avatar>
             <span className='hidden md:inline'>
               <Typography.Text className='!text-xs !font-medium !text-semi-color-text-1 dark:!text-gray-300 mr-1'>
-                {userState.user.username}
+                {username}
               </Typography.Text>
             </span>
             <ChevronDown

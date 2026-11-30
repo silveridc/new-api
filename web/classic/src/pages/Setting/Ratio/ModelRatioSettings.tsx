@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import {
   Button,
   Col,
@@ -27,37 +26,48 @@ import {
   Space,
   Spin,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
   verifyJSON,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
-export default function ModelRatioSettings(props) {
+type ModelRatioSettingsValues = SettingsFormValues<typeof defaultInputs>;
+const defaultInputs = {
+  ModelPrice: '',
+  ModelRatio: '',
+  CacheRatio: '',
+  CreateCacheRatio: '',
+  CompletionRatio: '',
+  ImageRatio: '',
+  AudioRatio: '',
+  AudioCompletionRatio: '',
+  ExposeRatioEnabled: false,
+};
+
+export default function ModelRatioSettings(props: SettingsPageProps) {
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    ModelPrice: '',
-    ModelRatio: '',
-    CacheRatio: '',
-    CreateCacheRatio: '',
-    CompletionRatio: '',
-    ImageRatio: '',
-    AudioRatio: '',
-    AudioCompletionRatio: '',
-    ExposeRatioEnabled: false,
-  });
-  const refForm = useRef();
+  const [inputs, setInputs] = useState<ModelRatioSettingsValues>(defaultInputs);
+  const refForm = useRef<FormApi<ModelRatioSettingsValues> | null>(null);
   const [inputsRow, setInputsRow] = useState(inputs);
   const { t } = useTranslation();
 
   async function onSubmit() {
     try {
       await refForm.current
-        .validate()
+        ?.validate()
         .then(() => {
           const updateArray = compareObjects(inputs, inputsRow);
           if (!updateArray.length)
@@ -68,13 +78,16 @@ export default function ModelRatioSettings(props) {
               typeof inputs[item.key] === 'boolean'
                 ? String(inputs[item.key])
                 : inputs[item.key];
-            return API.put('/api/option/', { key: item.key, value });
+            return API.put<SettingsMutationResponse>('/api/option/', {
+              key: item.key,
+              value,
+            });
           });
 
           setLoading(true);
           Promise.all(requestQueue)
             .then((res) => {
-              if (res.includes(undefined)) {
+              if (res.some((response) => response === undefined)) {
                 return showError(
                   requestQueue.length > 1
                     ? t('部分保存失败，请重试')
@@ -89,7 +102,7 @@ export default function ModelRatioSettings(props) {
               }
 
               showSuccess(t('保存成功'));
-              props.refresh();
+              void props.refresh?.();
             })
             .catch((error) => {
               console.error('Unexpected error:', error);
@@ -110,10 +123,12 @@ export default function ModelRatioSettings(props) {
 
   async function resetModelRatio() {
     try {
-      let res = await API.post(`/api/option/rest_model_ratio`);
+      const res = await API.post<SettingsMutationResponse>(
+        `/api/option/rest_model_ratio`,
+      );
       if (res.data.success) {
-        showSuccess(res.data.message);
-        props.refresh();
+        showSuccess(res.data.message || '');
+        void props.refresh?.();
       } else {
         showError(res.data.message);
       }
@@ -123,21 +138,21 @@ export default function ModelRatioSettings(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: ModelRatioSettingsValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(defaultInputs, key)) {
         currentInputs[key] = props.options[key];
       }
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
 
   return (
     <Spin spinning={loading}>
-      <Form
-        values={inputs}
+      <Form<ModelRatioSettingsValues>
+        initValues={inputs}
         getFormApi={(formAPI) => (refForm.current = formAPI)}
         style={{ marginBottom: 15 }}
       >
@@ -155,7 +170,7 @@ export default function ModelRatioSettings(props) {
               stopValidateWithError
               rules={[
                 {
-                  validator: (rule, value) => verifyJSON(value),
+                  validator: (_rule, value: string) => verifyJSON(value),
                   message: '不是合法的 JSON 字符串',
                 },
               ]}
@@ -174,7 +189,7 @@ export default function ModelRatioSettings(props) {
               stopValidateWithError
               rules={[
                 {
-                  validator: (rule, value) => verifyJSON(value),
+                  validator: (_rule, value: string) => verifyJSON(value),
                   message: '不是合法的 JSON 字符串',
                 },
               ]}
@@ -193,7 +208,7 @@ export default function ModelRatioSettings(props) {
               stopValidateWithError
               rules={[
                 {
-                  validator: (rule, value) => verifyJSON(value),
+                  validator: (_rule, value: string) => verifyJSON(value),
                   message: '不是合法的 JSON 字符串',
                 },
               ]}
@@ -215,7 +230,7 @@ export default function ModelRatioSettings(props) {
               stopValidateWithError
               rules={[
                 {
-                  validator: (rule, value) => verifyJSON(value),
+                  validator: (_rule, value: string) => verifyJSON(value),
                   message: '不是合法的 JSON 字符串',
                 },
               ]}
@@ -237,7 +252,7 @@ export default function ModelRatioSettings(props) {
               stopValidateWithError
               rules={[
                 {
-                  validator: (rule, value) => verifyJSON(value),
+                  validator: (_rule, value: string) => verifyJSON(value),
                   message: '不是合法的 JSON 字符串',
                 },
               ]}
@@ -263,7 +278,7 @@ export default function ModelRatioSettings(props) {
               stopValidateWithError
               rules={[
                 {
-                  validator: (rule, value) => verifyJSON(value),
+                  validator: (_rule, value: string) => verifyJSON(value),
                   message: '不是合法的 JSON 字符串',
                 },
               ]}
@@ -285,7 +300,7 @@ export default function ModelRatioSettings(props) {
               stopValidateWithError
               rules={[
                 {
-                  validator: (rule, value) => verifyJSON(value),
+                  validator: (_rule, value: string) => verifyJSON(value),
                   message: '不是合法的 JSON 字符串',
                 },
               ]}
@@ -309,7 +324,7 @@ export default function ModelRatioSettings(props) {
               stopValidateWithError
               rules={[
                 {
-                  validator: (rule, value) => verifyJSON(value),
+                  validator: (_rule, value: string) => verifyJSON(value),
                   message: '不是合法的 JSON 字符串',
                 },
               ]}
@@ -332,7 +347,13 @@ export default function ModelRatioSettings(props) {
         </Row>
       </Form>
       <Space>
-        <Button onClick={onSubmit}>{t('保存模型倍率设置')}</Button>
+        <Button
+          onClick={() => {
+            void onSubmit();
+          }}
+        >
+          {t('保存模型倍率设置')}
+        </Button>
         <Popconfirm
           title={t('确定重置模型倍率吗？')}
           content={t('此修改将不可逆')}

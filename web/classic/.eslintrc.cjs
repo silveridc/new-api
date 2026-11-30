@@ -7,6 +7,7 @@ module.exports = {
     ecmaFeatures: { jsx: true },
   },
   plugins: ['header', 'react-hooks'],
+  ignorePatterns: ['node_modules/', 'dist/', 'coverage/'],
   overrides: [
     {
       files: ['**/*.{js,jsx}'],
@@ -36,6 +37,54 @@ module.exports = {
           ],
         ],
         'no-multiple-empty-lines': ['error', { max: 1 }],
+      },
+    },
+    {
+      files: ['src/**/*.{ts,tsx}', 'type-tests/**/*.ts'],
+      parser: '@typescript-eslint/parser',
+      parserOptions: {
+        project: './tsconfig.json',
+        tsconfigRootDir: __dirname,
+        ecmaVersion: 'latest',
+        sourceType: 'module',
+      },
+      plugins: ['@typescript-eslint'],
+      extends: ['plugin:@typescript-eslint/recommended-type-checked'],
+      rules: {
+        '@typescript-eslint/no-explicit-any': 'error',
+        '@typescript-eslint/ban-ts-comment': [
+          'error',
+          {
+            'ts-ignore': true,
+            'ts-nocheck': true,
+            'ts-check': false,
+            'ts-expect-error': true,
+          },
+        ],
+        '@typescript-eslint/no-unused-vars': [
+          'error',
+          {
+            argsIgnorePattern: '^_',
+            varsIgnorePattern: '^_',
+            caughtErrorsIgnorePattern: '^_',
+          },
+        ],
+        'react-hooks/rules-of-hooks': 'error',
+      },
+    },
+    {
+      files: ['type-tests/**/*.ts'],
+      rules: {
+        '@typescript-eslint/ban-ts-comment': [
+          'error',
+          {
+            'ts-ignore': true,
+            'ts-nocheck': true,
+            'ts-check': false,
+            'ts-expect-error': 'allow-with-description',
+            minimumDescriptionLength: 12,
+          },
+        ],
       },
     },
   ],

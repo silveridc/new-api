@@ -17,10 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingFilterModalFooterProps } from '../../../../../types/model-pricing';
 import { Button } from '@douyinfe/semi-ui';
 
-const FilterModalFooter = ({ onReset, onConfirm, t }) => {
+const FilterModalFooter = ({
+  onReset,
+  onConfirm,
+  t,
+}: PricingFilterModalFooterProps): ReactElement => {
   return (
     <div className='flex justify-end'>
       <Button theme='outline' type='tertiary' onClick={onReset}>

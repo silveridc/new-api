@@ -17,29 +17,44 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import { Banner, Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
 } from '../../../helpers';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
-export default function SettingsCreditLimit(props) {
+const DEFAULT_CREDITLIMIT_INPUTS = {
+  QuotaForNewUser: '',
+  PreConsumedQuota: '',
+  QuotaForInviter: '',
+  QuotaForInvitee: '',
+  'quota_setting.enable_free_model_pre_consume': true,
+};
+type CreditLimitFormValues = SettingsFormValues<
+  typeof DEFAULT_CREDITLIMIT_INPUTS
+>;
+
+export default function SettingsCreditLimit(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    QuotaForNewUser: '',
-    PreConsumedQuota: '',
-    QuotaForInviter: '',
-    QuotaForInvitee: '',
-    'quota_setting.enable_free_model_pre_consume': true,
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(inputs);
+  const [inputs, setInputs] = useState<CreditLimitFormValues>(
+    DEFAULT_CREDITLIMIT_INPUTS,
+  );
+  const refForm = useRef<FormApi<CreditLimitFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<CreditLimitFormValues>(inputs);
   const complianceConfirmed =
     props.options?.['payment_setting.compliance_confirmed'] === true ||
     props.options?.['payment_setting.compliance_confirmed'] === 'true';
@@ -48,13 +63,13 @@ export default function SettingsCreditLimit(props) {
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
-      let value = '';
+      let value: SettingsOptionValue | undefined = '';
       if (typeof inputs[item.key] === 'boolean') {
         value = String(inputs[item.key]);
       } else {
         value = inputs[item.key];
       }
-      return API.put('/api/option/', {
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -63,13 +78,13 @@ export default function SettingsCreditLimit(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -80,15 +95,15 @@ export default function SettingsCreditLimit(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: CreditLimitFormValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key)) {
         currentInputs[key] = props.options[key];
       }
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
   return (
     <>
@@ -103,8 +118,8 @@ export default function SettingsCreditLimit(props) {
             className='!rounded-lg mb-3'
           />
         )}
-        <Form
-          values={inputs}
+        <Form<CreditLimitFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >

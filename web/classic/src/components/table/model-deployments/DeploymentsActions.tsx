@@ -17,9 +17,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
 import { Button, Popconfirm } from '@douyinfe/semi-ui';
 import CompactModeToggle from '../../common/ui/CompactModeToggle';
+
+import type { useDeploymentsData } from '../../../hooks/model-deployments/useDeploymentsData';
+
+type Props = Pick<
+  ReturnType<typeof useDeploymentsData>,
+  | 'selectedKeys'
+  | 'setSelectedKeys'
+  | 'setEditingDeployment'
+  | 'setShowEdit'
+  | 'batchDeleteDeployments'
+  | 'compactMode'
+  | 'setCompactMode'
+  | 't'
+> & {
+  batchOperationsEnabled?: boolean;
+  showCreateModal?: boolean;
+  setShowCreateModal?: (visible: boolean) => void;
+  setShowColumnSelector?: (visible: boolean) => void;
+};
 
 const DeploymentsActions = ({
   selectedKeys,
@@ -30,10 +48,10 @@ const DeploymentsActions = ({
   batchOperationsEnabled = true,
   compactMode,
   setCompactMode,
-  showCreateModal,
+  showCreateModal: _showCreateModal,
   setShowCreateModal,
   t,
-}) => {
+}: Props) => {
   const hasSelected = batchOperationsEnabled && selectedKeys.length > 0;
 
   const handleAddDeployment = () => {
@@ -47,7 +65,7 @@ const DeploymentsActions = ({
   };
 
   const handleBatchDelete = () => {
-    batchDeleteDeployments();
+    void batchDeleteDeployments();
   };
 
   const handleDeselectAll = () => {

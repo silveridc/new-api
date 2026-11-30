@@ -17,7 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { API } from '../helpers';
+import { API } from '../helpers/api-client';
+import { isObject, isStringMap, serviceData } from './dto';
+
+export type RequestPolicyOptions = Record<string, string>;
+export type ChannelTestMode =
+  'scheduled_all' | 'auto_ban_only' | 'passive_recovery';
+export type SessionMode = 'off' | 'prefer' | 'strict';
 
 /**
  * 请求策略（request policy）保存契约。契约来源：
@@ -69,7 +75,7 @@ const REQUEST_POLICY_SCALAR_KEYS = new Set([
   'AutomaticDisableKeywords',
 ]);
 
-export function isRequestPolicyOptionKey(key) {
+export function isRequestPolicyOptionKey(key: unknown): key is string {
   if (typeof key !== 'string') return false;
   if (key.startsWith('channel_affinity_setting.')) return true;
   return REQUEST_POLICY_SCALAR_KEYS.has(key);
@@ -81,9 +87,11 @@ export function isRequestPolicyOptionKey(key) {
  * - legacy：走 PUT /api/option/（逐 key 保存）
  * getValue 缺失时直接把 key 映射为 value。
  */
-export function partitionOptionChanges(entries) {
-  const policy = {};
-  const legacy = {};
+export function partitionOptionChanges<T>(
+  entries: Record<string, T> | null | undefined,
+): { policy: Record<string, T>; legacy: Record<string, T> } {
+  const policy: Record<string, T> = {};
+  const legacy: Record<string, T> = {};
   for (const [key, value] of Object.entries(entries || {})) {
     if (isRequestPolicyOptionKey(key)) {
       policy[key] = value;
@@ -97,39 +105,41 @@ export function partitionOptionChanges(entries) {
 /**
  * 原子保存请求策略。成功返回服务端回传的最新 options。
  */
-export async function saveRequestPolicyOptions(options) {
+export async function saveRequestPolicyOptions(
+  options: RequestPolicyOptions,
+): Promise<RequestPolicyOptions> {
   const res = await API.patch('/api/option/request_policy', { options });
-  const { success, message, data } = res.data || {};
-  if (!success) {
-    throw new Error(message || '保存失败，请重试');
-  }
-  return data?.options || {};
+  const data = serviceData(res, '保存失败，请重试');
+  const savedOptions = isObject(data) ? data.options : undefined;
+  if (!savedOptions) return {};
+  if (!isStringMap(savedOptions)) throw new Error('保存失败，请重试');
+  return savedOptions;
 }
 
 /**
  * GET /api/option/request_policy。返回解包后的 options map。
  */
-export async function getRequestPolicyOptions() {
+export async function getRequestPolicyOptions(): Promise<RequestPolicyOptions> {
   const res = await API.get('/api/option/request_policy');
-  const { success, message, data } = res.data || {};
-  if (!success) {
-    throw new Error(message || '获取请求策略失败');
-  }
-  return data?.options || {};
+  const data = serviceData(res, '获取请求策略失败');
+  const options = isObject(data) ? data.options : undefined;
+  if (!options) return {};
+  if (!isStringMap(options)) throw new Error('获取请求策略失败');
+  return options;
 }
 
 /**
  * monitor_setting.channel_test_concurrency 合法范围 1..32
  * （model/request_policy.go 校验失败会整体 400）。
  */
-export function normalizeChannelTestConcurrency(value) {
+export function normalizeChannelTestConcurrency(value: unknown): number {
   const n = Math.floor(Number(value));
   if (!Number.isFinite(n) || n < 1) return 1;
   if (n > MAX_CHANNEL_TEST_CONCURRENCY) return MAX_CHANNEL_TEST_CONCURRENCY;
   return n;
 }
 
-export function isChannelTestMode(value) {
+export function isChannelTestMode(value: unknown): value is ChannelTestMode {
   return CHANNEL_TEST_MODES.some((mode) => mode.value === value);
 }
 
@@ -137,7 +147,9 @@ export function isChannelTestMode(value) {
  * 规则 session_mode 合法值（model/request_policy.go:166-172）：
  * ''/'inherit'/'off'/'prefer'/'strict'。
  */
-export function isRuleSessionMode(value) {
+export function isRuleSessionMode(
+  value: unknown,
+): value is SessionMode | 'inherit' {
   return RULE_SESSION_MODE_OPTIONS.some((option) => option.value === value);
 }
 
@@ -145,8 +157,9 @@ export function isRuleSessionMode(value) {
  * 全局 session_mode 合法值（model/request_policy.go:158-165）：
  * ''/'off'/'prefer'/'strict'。
  */
-export function isGlobalSessionMode(value) {
+export function isGlobalSessionMode(value: unknown): value is SessionMode | '' {
   return (
-    value === '' || SESSION_MODE_OPTIONS.some((option) => option.value === value)
+    value === '' ||
+    SESSION_MODE_OPTIONS.some((option) => option.value === value)
   );
 }

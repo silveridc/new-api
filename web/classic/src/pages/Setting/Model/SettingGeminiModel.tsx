@@ -17,21 +17,28 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import { Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import Text from '@douyinfe/semi-ui/lib/es/typography/text';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
   verifyJSON,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
-import Text from '@douyinfe/semi-ui/lib/es/typography/text';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const GEMINI_SETTING_EXAMPLE = {
-  default: 'OFF'
+  default: 'OFF',
 };
 
 const GEMINI_VERSION_EXAMPLE = {
@@ -48,23 +55,29 @@ const DEFAULT_GEMINI_INPUTS = {
   'gemini.remove_function_response_id_enabled': true,
 };
 
-export default function SettingGeminiModel(props) {
+type GeminiModelFormValues = SettingsFormValues<typeof DEFAULT_GEMINI_INPUTS>;
+
+export default function SettingGeminiModel(props: SettingsPageProps) {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState(DEFAULT_GEMINI_INPUTS);
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(DEFAULT_GEMINI_INPUTS);
+  const [inputs, setInputs] = useState<GeminiModelFormValues>(
+    DEFAULT_GEMINI_INPUTS,
+  );
+  const refForm = useRef<FormApi<GeminiModelFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<GeminiModelFormValues>(
+    DEFAULT_GEMINI_INPUTS,
+  );
 
   async function onSubmit() {
     await refForm.current
-      .validate()
+      ?.validate()
       .then(() => {
         const updateArray = compareObjects(inputs, inputsRow);
         if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
         const requestQueue = updateArray.map((item) => {
-          let value = String(inputs[item.key]);
-          return API.put('/api/option/', {
+          const value = String(inputs[item.key]);
+          return API.put<SettingsMutationResponse>('/api/option/', {
             key: item.key,
             value,
           });
@@ -73,13 +86,13 @@ export default function SettingGeminiModel(props) {
         Promise.all(requestQueue)
           .then((res) => {
             if (requestQueue.length === 1) {
-              if (res.includes(undefined)) return;
+              if (res.some((response) => response === undefined)) return;
             } else if (requestQueue.length > 1) {
-              if (res.includes(undefined))
+              if (res.some((response) => response === undefined))
                 return showError(t('部分保存失败，请重试'));
             }
             showSuccess(t('保存成功'));
-            props.refresh();
+            void props.refresh?.();
           })
           .catch(() => {
             showError(t('保存失败，请重试'));
@@ -95,22 +108,22 @@ export default function SettingGeminiModel(props) {
   }
 
   useEffect(() => {
-    const currentInputs = { ...DEFAULT_GEMINI_INPUTS };
-    for (let key in props.options) {
-      if (Object.prototype.hasOwnProperty.call(DEFAULT_GEMINI_INPUTS, key)) {
+    const currentInputs: GeminiModelFormValues = { ...DEFAULT_GEMINI_INPUTS };
+    for (const key in props.options) {
+      if (isSettingsField(DEFAULT_GEMINI_INPUTS, key)) {
         currentInputs[key] = props.options[key];
       }
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
 
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<GeminiModelFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -133,7 +146,7 @@ export default function SettingGeminiModel(props) {
                   stopValidateWithError
                   rules={[
                     {
-                      validator: (rule, value) => verifyJSON(value),
+                      validator: (_rule, value: string) => verifyJSON(value),
                       message: t('不是合法的 JSON 字符串'),
                     },
                   ]}
@@ -159,7 +172,7 @@ export default function SettingGeminiModel(props) {
                   stopValidateWithError
                   rules={[
                     {
-                      validator: (rule, value) => verifyJSON(value),
+                      validator: (_rule, value: string) => verifyJSON(value),
                       message: t('不是合法的 JSON 字符串'),
                     },
                   ]}
@@ -227,7 +240,7 @@ export default function SettingGeminiModel(props) {
                   stopValidateWithError
                   rules={[
                     {
-                      validator: (rule, value) => verifyJSON(value),
+                      validator: (_rule, value: string) => verifyJSON(value),
                       message: t('不是合法的 JSON 字符串'),
                     },
                   ]}
@@ -295,7 +308,12 @@ export default function SettingGeminiModel(props) {
           </Form.Section>
 
           <Row>
-            <Button size='default' onClick={onSubmit}>
+            <Button
+              size='default'
+              onClick={() => {
+                void onSubmit();
+              }}
+            >
               {t('保存')}
             </Button>
           </Row>

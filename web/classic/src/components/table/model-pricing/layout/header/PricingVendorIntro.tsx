@@ -17,7 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useMemo, useCallback, memo } from 'react';
+import { useState, useEffect, useMemo, useCallback, memo } from 'react';
+import type {
+  CSSProperties,
+  ReactElement,
+  ReactNode,
+  ComponentType,
+} from 'react';
+import type { AvatarProps } from '@douyinfe/semi-ui/lib/es/avatar';
+import type { TFunction } from 'i18next';
+import type {
+  PricingVendorIntroProps,
+  PricingVendorSummary,
+} from '../../../../../types/model-pricing';
 import {
   Card,
   Tag,
@@ -63,46 +75,56 @@ const COMPONENT_STYLES = {
 
 const CONTENT_TEXTS = {
   unknown: {
-    displayName: (t) => t('未知供应商'),
-    description: (t) =>
+    displayName: (t: TFunction) => t('未知供应商'),
+    description: (t: TFunction) =>
       t(
         '包含来自未知或未标明供应商的AI模型，这些模型可能来自小型供应商或开源项目。',
       ),
   },
   all: {
-    description: (t) =>
+    description: (t: TFunction) =>
       t('查看所有可用的AI模型供应商，包括众多知名供应商的模型。'),
   },
   fallback: {
-    description: (t) => t('该供应商提供多种AI模型，适用于不同的应用场景。'),
+    description: (t: TFunction) =>
+      t('该供应商提供多种AI模型，适用于不同的应用场景。'),
   },
 };
 
-const getVendorDisplayName = (vendorName, t) => {
+const getVendorDisplayName = (vendorName: string, t: TFunction): string => {
   return vendorName === CONFIG.UNKNOWN_VENDOR
     ? CONTENT_TEXTS.unknown.displayName(t)
     : vendorName;
 };
 
+// Avatar forwards a color to its class suffix; this legacy value intentionally
+// matches no palette rule and therefore keeps the inherited text/background.
+const TransparentAvatar = Avatar as ComponentType<
+  Omit<AvatarProps, 'color'> & { color?: AvatarProps['color'] | 'transparent' }
+>;
+
 const createDefaultAvatar = () => (
   <div className={COMPONENT_STYLES.avatarContainer}>
-    <Avatar size='large' color='transparent'>
+    <TransparentAvatar size='large' color='transparent'>
       AI
-    </Avatar>
+    </TransparentAvatar>
   </div>
 );
 
-const getAvatarBackgroundColor = (isAllVendors) =>
+const getAvatarBackgroundColor = (isAllVendors: boolean): string =>
   isAllVendors
     ? THEME_COLORS.allVendors.background
     : THEME_COLORS.specific.background;
 
-const getAvatarText = (vendorName) =>
+const getAvatarText = (vendorName: string): string =>
   vendorName === CONFIG.UNKNOWN_VENDOR
     ? '?'
     : vendorName.charAt(0).toUpperCase();
 
-const createAvatarContent = (vendor, isAllVendors) => {
+const createAvatarContent = (
+  vendor: PricingVendorSummary,
+  isAllVendors: boolean,
+): ReactElement => {
   if (vendor.icon) {
     return getLobeHubIcon(vendor.icon, CONFIG.ICON_SIZE);
   }
@@ -117,7 +139,11 @@ const createAvatarContent = (vendor, isAllVendors) => {
   );
 };
 
-const renderVendorAvatar = (vendor, t, isAllVendors = false) => {
+const renderVendorAvatar = (
+  vendor: PricingVendorSummary | null | undefined,
+  t: TFunction,
+  isAllVendors = false,
+): ReactElement => {
   if (!vendor) {
     return createDefaultAvatar();
   }
@@ -156,12 +182,12 @@ const PricingVendorIntro = memo(
     setViewMode,
     tokenUnit,
     setTokenUnit,
-  }) => {
+  }: PricingVendorIntroProps) => {
     const [currentOffset, setCurrentOffset] = useState(0);
     const [descModalVisible, setDescModalVisible] = useState(false);
     const [descModalContent, setDescModalContent] = useState('');
 
-    const handleOpenDescModal = useCallback((content) => {
+    const handleOpenDescModal = useCallback((content: string | undefined) => {
       setDescModalContent(content || '');
       setDescModalVisible(true);
     }, []);
@@ -190,7 +216,7 @@ const PricingVendorIntro = memo(
     );
 
     const vendorInfo = useMemo(() => {
-      const vendors = new Map();
+      const vendors = new Map<string, PricingVendorSummary>();
       let unknownCount = 0;
 
       const sourceModels =
@@ -246,7 +272,7 @@ const PricingVendorIntro = memo(
     }, [filterVendor, vendorInfo.length]);
 
     const getVendorDescription = useCallback(
-      (vendorKey) => {
+      (vendorKey: string): string => {
         if (vendorKey === 'all') {
           return CONTENT_TEXTS.all.description(t);
         }
@@ -260,7 +286,9 @@ const PricingVendorIntro = memo(
     );
 
     const createCoverStyle = useCallback(
-      (primaryColor) => ({
+      (
+        primaryColor: string,
+      ): CSSProperties & { '--palette-primary-darkerChannel': string } => ({
         '--palette-primary-darkerChannel': primaryColor,
         backgroundImage: `linear-gradient(0deg, rgba(var(--palette-primary-darkerChannel) / 80%), rgba(var(--palette-primary-darkerChannel) / 80%)), url('/cover-4.webp')`,
         backgroundSize: 'cover',
@@ -318,7 +346,19 @@ const PricingVendorIntro = memo(
     );
 
     const renderHeaderCard = useCallback(
-      ({ title, count, description, rightContent, primaryDarkerChannel }) => (
+      ({
+        title,
+        count,
+        description,
+        rightContent,
+        primaryDarkerChannel,
+      }: {
+        title: string;
+        count: number;
+        description: string;
+        rightContent: ReactNode;
+        primaryDarkerChannel: string;
+      }) => (
         <Card
           className='!rounded-2xl shadow-sm border-0'
           cover={

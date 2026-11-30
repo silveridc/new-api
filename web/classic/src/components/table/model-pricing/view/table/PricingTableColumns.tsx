@@ -17,7 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactNode } from 'react';
+import type { TFunction } from 'i18next';
+import type {
+  PricingColumnOptions,
+  PricingModelRow,
+  PricingColumn,
+} from '../../../../../types/model-pricing';
+import type { CalculatedModelPrice } from '../../../../../types/pricing-display';
 import { Tag, Space, Tooltip } from '@douyinfe/semi-ui';
 import { IconHelpCircle } from '@douyinfe/semi-icons';
 import {
@@ -31,9 +38,8 @@ import {
   renderLimitedItems,
   renderDescription,
 } from '../../../../common/ui/RenderUtils';
-import { useIsMobile } from '../../../../../hooks/common/useIsMobile';
 
-function renderQuotaType(type, t) {
+function renderQuotaType(type: number, t: TFunction): ReactNode {
   switch (type) {
     case 1:
       return (
@@ -53,7 +59,10 @@ function renderQuotaType(type, t) {
 }
 
 // Render vendor name
-const renderVendor = (vendorName, vendorIcon, t) => {
+const renderVendor = (
+  vendorName: string | undefined,
+  vendorIcon: string | undefined,
+): ReactNode => {
   if (!vendorName) return '-';
   return (
     <Tag
@@ -67,7 +76,7 @@ const renderVendor = (vendorName, vendorIcon, t) => {
 };
 
 // Render tags list using RenderUtils
-const renderTags = (text) => {
+const renderTags = (text: string | undefined): ReactNode => {
   if (!text) return '-';
   const tagsArr = text.split(',').filter((tag) => tag.trim());
   return renderLimitedItems({
@@ -86,13 +95,15 @@ const renderTags = (text) => {
   });
 };
 
-function renderSupportedEndpoints(endpoints) {
+function renderSupportedEndpoints(
+  endpoints: string[] | null | undefined,
+): ReactNode {
   if (!endpoints || endpoints.length === 0) {
     return null;
   }
   return (
     <Space wrap>
-      {endpoints.map((endpoint, idx) => (
+      {endpoints.map((endpoint) => (
         <Tag key={endpoint} color={stringToColor(endpoint)} shape='circle'>
           {endpoint}
         </Tag>
@@ -113,11 +124,13 @@ export const getPricingTableColumns = ({
   tokenUnit,
   displayPrice,
   showRatio,
-}) => {
-  const isMobile = useIsMobile();
-  const priceDataCache = new WeakMap();
+  isMobile = false,
+}: PricingColumnOptions & {
+  isMobile?: boolean;
+}): PricingColumn<PricingModelRow>[] => {
+  const priceDataCache = new WeakMap<PricingModelRow, CalculatedModelPrice>();
 
-  const getPriceData = (record) => {
+  const getPriceData = (record: PricingModelRow): CalculatedModelPrice => {
     let cache = priceDataCache.get(record);
     if (!cache) {
       cache = calculateModelPrice({
@@ -134,53 +147,57 @@ export const getPricingTableColumns = ({
     return cache;
   };
 
-  const endpointColumn = {
+  const endpointColumn: PricingColumn<PricingModelRow> = {
     title: t('可用端点类型'),
     dataIndex: 'supported_endpoint_types',
-    render: (text, record, index) => {
-      return renderSupportedEndpoints(text);
+    render: (_text, record) => {
+      return renderSupportedEndpoints(record.supported_endpoint_types);
     },
   };
 
-  const modelNameColumn = {
+  const modelNameColumn: PricingColumn<PricingModelRow> = {
     title: t('模型名称'),
     dataIndex: 'model_name',
-    render: (text, record, index) => {
-      return renderModelTag(text, {
+    render: (_text, record) => {
+      return renderModelTag(record.model_name, {
         onClick: () => {
-          copyText(text);
+          void copyText(record.model_name);
         },
       });
     },
     onFilter: (value, record) =>
+      typeof value === 'string' &&
+      !!record &&
       record.model_name.toLowerCase().includes(value.toLowerCase()),
   };
 
-  const quotaColumn = {
+  const quotaColumn: PricingColumn<PricingModelRow> = {
     title: t('计费类型'),
     dataIndex: 'quota_type',
-    render: (text, record, index) => {
-      return renderQuotaType(parseInt(text), t);
+    render: (_text, record) => {
+      return renderQuotaType(parseInt(String(record.quota_type)), t);
     },
-    sorter: (a, b) => a.quota_type - b.quota_type,
+    sorter: (a: PricingModelRow, b: PricingModelRow) =>
+      a.quota_type - b.quota_type,
   };
 
-  const descriptionColumn = {
+  const descriptionColumn: PricingColumn<PricingModelRow> = {
     title: t('描述'),
     dataIndex: 'description',
-    render: (text) => renderDescription(text, 200),
+    render: (_text, record) => renderDescription(record.description, 200),
   };
 
-  const tagsColumn = {
+  const tagsColumn: PricingColumn<PricingModelRow> = {
     title: t('标签'),
     dataIndex: 'tags',
-    render: renderTags,
+    render: (_text, record) => renderTags(record.tags),
   };
 
-  const vendorColumn = {
+  const vendorColumn: PricingColumn<PricingModelRow> = {
     title: t('供应商'),
     dataIndex: 'vendor_name',
-    render: (text, record) => renderVendor(text, record.vendor_icon, t),
+    render: (_text, record) =>
+      renderVendor(record.vendor_name, record.vendor_icon),
   };
 
   const baseColumns = [
@@ -191,7 +208,7 @@ export const getPricingTableColumns = ({
     quotaColumn,
   ];
 
-  const ratioColumn = {
+  const ratioColumn: PricingColumn<PricingModelRow> = {
     title: () => (
       <div className='flex items-center space-x-1'>
         <span>{t('倍率')}</span>
@@ -207,14 +224,15 @@ export const getPricingTableColumns = ({
       </div>
     ),
     dataIndex: 'model_ratio',
-    render: (text, record, index) => {
+    render: (_text, record) => {
       const completionRatio = parseFloat(record.completion_ratio.toFixed(3));
       const priceData = getPriceData(record);
 
       return (
         <div className='space-y-1'>
           <div className='text-gray-700'>
-            {t('模型倍率')}：{record.quota_type === 0 ? text : t('无')}
+            {t('模型倍率')}：
+            {record.quota_type === 0 ? record.model_ratio : t('无')}
           </div>
           <div className='text-gray-700'>
             {t('补全倍率')}：
@@ -228,11 +246,11 @@ export const getPricingTableColumns = ({
     },
   };
 
-  const priceColumn = {
+  const priceColumn: PricingColumn<PricingModelRow> = {
     title: siteDisplayType === 'TOKENS' ? t('计费摘要') : t('模型价格'),
     dataIndex: 'model_price',
     ...(isMobile ? {} : { fixed: 'right' }),
-    render: (text, record, index) => {
+    render: (_text, record) => {
       const priceData = getPriceData(record);
       const priceItems = getModelPriceItems(priceData, t, siteDisplayType);
 

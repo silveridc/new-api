@@ -37,6 +37,36 @@ import {
   Tooltip,
 } from '@douyinfe/semi-ui';
 import { IconPlus, IconDelete, IconAlertTriangle } from '@douyinfe/semi-icons';
+import type {
+  CommonFieldProps,
+  FormApi,
+} from '@douyinfe/semi-ui/lib/es/form/interface';
+import type { InputProps } from '@douyinfe/semi-ui/lib/es/input';
+
+interface KeyValuePair {
+  id: string;
+  key: string;
+  value: unknown;
+}
+
+export interface JSONEditorProps extends Omit<
+  InputProps & CommonFieldProps,
+  'value' | 'defaultValue' | 'onChange' | 'placeholder'
+> {
+  placeholder?: string;
+  value?: string | object | null;
+  onChange?: (value: string) => void;
+  extraFooter?: React.ReactNode;
+  template?: object;
+  templateLabel?: React.ReactNode;
+  editorType?: 'keyValue' | 'object' | 'region';
+  formApi?: Pick<FormApi<Record<string, unknown>>, 'setValue'> | null;
+  renderStringValueSuffix?: (pair: {
+    pairId: string;
+    pairKey: string;
+    value: unknown;
+  }) => React.ReactNode;
+}
 
 const { Text } = Typography;
 
@@ -62,44 +92,50 @@ const JSONEditor = ({
   formApi = null,
   renderStringValueSuffix,
   ...props
-}) => {
+}: JSONEditorProps): React.ReactElement => {
   const { t } = useTranslation();
 
   // 将对象转换为键值对数组（包含唯一ID）
-  const objectToKeyValueArray = useCallback((obj, prevPairs = []) => {
-    if (!obj || typeof obj !== 'object') return [];
+  const objectToKeyValueArray = useCallback(
+    (obj: unknown, prevPairs: KeyValuePair[] = []): KeyValuePair[] => {
+      if (!obj || typeof obj !== 'object') return [];
 
-    const entries = Object.entries(obj);
-    return entries.map(([key, value], index) => {
-      // 如果上一次转换后同位置的键一致，则沿用其 id，保持 React key 稳定
-      const prev = prevPairs[index];
-      const shouldReuseId = prev && prev.key === key;
-      return {
-        id: shouldReuseId ? prev.id : generateUniqueId(),
-        key,
-        value,
-      };
-    });
-  }, []);
+      const entries: [string, unknown][] = Object.entries(obj);
+      return entries.map(([key, value], index) => {
+        // 如果上一次转换后同位置的键一致，则沿用其 id，保持 React key 稳定
+        const prev = prevPairs[index];
+        const shouldReuseId = prev && prev.key === key;
+        return {
+          id: shouldReuseId ? prev.id : generateUniqueId(),
+          key,
+          value,
+        };
+      });
+    },
+    [],
+  );
 
   // 将键值对数组转换为对象（重复键时后面的会覆盖前面的）
-  const keyValueArrayToObject = useCallback((arr) => {
-    const result = {};
-    arr.forEach((item) => {
-      if (item.key) {
-        result[item.key] = item.value;
-      }
-    });
-    return result;
-  }, []);
+  const keyValueArrayToObject = useCallback(
+    (arr: KeyValuePair[]): Record<string, unknown> => {
+      const result: Record<string, unknown> = {};
+      arr.forEach((item) => {
+        if (item.key) {
+          result[item.key] = item.value;
+        }
+      });
+      return result;
+    },
+    [],
+  );
 
   // 初始化键值对数组
   const [keyValuePairs, setKeyValuePairs] = useState(() => {
     if (typeof value === 'string' && value.trim()) {
       try {
-        const parsed = JSON.parse(value);
+        const parsed: unknown = JSON.parse(value);
         return objectToKeyValueArray(parsed);
-      } catch (error) {
+      } catch {
         return [];
       }
     }
@@ -121,10 +157,13 @@ const JSONEditor = ({
   const [editMode, setEditMode] = useState(() => {
     if (typeof value === 'string' && value.trim()) {
       try {
-        const parsed = JSON.parse(value);
-        const keyCount = Object.keys(parsed).length;
+        const parsed: unknown = JSON.parse(value);
+        const keyCount =
+          parsed !== null && typeof parsed === 'object'
+            ? Object.keys(parsed).length
+            : 0;
         return keyCount > 10 ? 'manual' : 'visual';
-      } catch (error) {
+      } catch {
         return 'manual';
       }
     }
@@ -135,8 +174,8 @@ const JSONEditor = ({
 
   // 计算重复的键
   const duplicateKeys = useMemo(() => {
-    const keyCount = {};
-    const duplicates = new Set();
+    const keyCount: Record<string, number> = {};
+    const duplicates = new Set<string>();
 
     keyValuePairs.forEach((pair) => {
       if (pair.key) {
@@ -153,7 +192,7 @@ const JSONEditor = ({
   // 数据同步 - 当value变化时更新键值对数组
   useEffect(() => {
     try {
-      let parsed = {};
+      let parsed: unknown = {};
       if (typeof value === 'string' && value.trim()) {
         parsed = JSON.parse(value);
       } else if (typeof value === 'object' && value !== null) {
@@ -167,8 +206,11 @@ const JSONEditor = ({
       }
       setJsonError('');
     } catch (error) {
-      console.log('JSON解析失败:', error.message);
-      setJsonError(error.message);
+      console.log(
+        'JSON解析失败:',
+        error instanceof Error ? error.message : String(error),
+      );
+      setJsonError(error instanceof Error ? error.message : String(error));
     }
   }, [value]);
 
@@ -184,7 +226,7 @@ const JSONEditor = ({
 
   // 处理可视化编辑的数据变化
   const handleVisualChange = useCallback(
-    (newPairs) => {
+    (newPairs: KeyValuePair[]) => {
       setKeyValuePairs(newPairs);
       const jsonObject = keyValueArrayToObject(newPairs);
       const jsonString =
@@ -206,16 +248,16 @@ const JSONEditor = ({
 
   // 处理手动编辑的数据变化
   const handleManualChange = useCallback(
-    (newValue) => {
+    (newValue: string) => {
       setManualText(newValue);
       if (newValue && newValue.trim()) {
         try {
-          const parsed = JSON.parse(newValue);
+          const parsed: unknown = JSON.parse(newValue);
           setKeyValuePairs(objectToKeyValueArray(parsed, keyValuePairs));
           setJsonError('');
           onChange?.(newValue);
         } catch (error) {
-          setJsonError(error.message);
+          setJsonError(error instanceof Error ? error.message : String(error));
         }
       } else {
         setKeyValuePairs([]);
@@ -238,7 +280,7 @@ const JSONEditor = ({
       setEditMode('manual');
     } else {
       try {
-        let parsed = {};
+        let parsed: unknown = {};
         if (manualText && manualText.trim()) {
           parsed = JSON.parse(manualText);
         } else if (typeof value === 'string' && value.trim()) {
@@ -250,7 +292,7 @@ const JSONEditor = ({
         setJsonError('');
         setEditMode('visual');
       } catch (error) {
-        setJsonError(error.message);
+        setJsonError(error instanceof Error ? error.message : String(error));
         return;
       }
     }
@@ -283,7 +325,7 @@ const JSONEditor = ({
 
   // 删除键值对
   const removeKeyValue = useCallback(
-    (id) => {
+    (id: string) => {
       const newPairs = keyValuePairs.filter((pair) => pair.id !== id);
       handleVisualChange(newPairs);
     },
@@ -292,7 +334,7 @@ const JSONEditor = ({
 
   // 更新键名
   const updateKey = useCallback(
-    (id, newKey) => {
+    (id: string, newKey: string) => {
       const newPairs = keyValuePairs.map((pair) =>
         pair.id === id ? { ...pair, key: newKey } : pair,
       );
@@ -303,7 +345,7 @@ const JSONEditor = ({
 
   // 更新值
   const updateValue = useCallback(
-    (id, newValue) => {
+    (id: string, newValue: unknown) => {
       const newPairs = keyValuePairs.map((pair) =>
         pair.id === id ? { ...pair, value: newValue } : pair,
       );
@@ -336,10 +378,14 @@ const JSONEditor = ({
   ]);
 
   // 渲染值输入控件（支持嵌套）
-  const renderValueInput = (pairId, pairKey, value) => {
+  const renderValueInput = (
+    pairId: string,
+    pairKey: string,
+    value: unknown,
+  ): React.ReactNode => {
     const valueType = typeof value;
 
-    if (valueType === 'boolean') {
+    if (typeof value === 'boolean') {
       return (
         <div className='flex items-center'>
           <Switch
@@ -353,7 +399,7 @@ const JSONEditor = ({
       );
     }
 
-    if (valueType === 'number') {
+    if (typeof value === 'number') {
       return (
         <InputNumber
           value={value}
@@ -372,7 +418,7 @@ const JSONEditor = ({
           value={JSON.stringify(value, null, 2)}
           onChange={(txt) => {
             try {
-              const obj = txt.trim() ? JSON.parse(txt) : {};
+              const obj: unknown = txt.trim() ? JSON.parse(txt) : {};
               updateValue(pairId, obj);
             } catch {
               // 忽略解析错误
@@ -390,10 +436,10 @@ const JSONEditor = ({
         value={String(value)}
         suffix={renderStringValueSuffix?.({ pairId, pairKey, value })}
         onChange={(newValue) => {
-          let convertedValue = newValue;
+          let convertedValue: string | boolean | number = newValue;
           if (newValue === 'true') convertedValue = true;
           else if (newValue === 'false') convertedValue = false;
-          else if (!isNaN(newValue) && newValue !== '') {
+          else if (!isNaN(Number(newValue)) && newValue !== '') {
             const num = Number(newValue);
             // 检查是否为整数
             if (Number.isInteger(num)) {
@@ -451,7 +497,6 @@ const JSONEditor = ({
                     placeholder={t('键名')}
                     value={pair.key}
                     onChange={(newKey) => updateKey(pair.id, newKey)}
-                    status={isDuplicate ? 'warning' : undefined}
                   />
                   {isDuplicate && (
                     <Tooltip
@@ -532,7 +577,7 @@ const JSONEditor = ({
         <Form.Slot label={t('默认区域')}>
           <Input
             placeholder={t('默认区域，如: us-central1')}
-            value={defaultPair ? defaultPair.value : ''}
+            value={defaultPair ? String(defaultPair.value) : ''}
             onChange={(value) => {
               if (defaultPair) {
                 updateValue(defaultPair.id, value);
@@ -564,7 +609,6 @@ const JSONEditor = ({
                         placeholder={t('模型名称')}
                         value={pair.key}
                         onChange={(newKey) => updateKey(pair.id, newKey)}
-                        status={isDuplicate ? 'warning' : undefined}
                       />
                       {isDuplicate && (
                         <Tooltip content={t('重复的键名')}>
@@ -579,7 +623,7 @@ const JSONEditor = ({
                   <Col span={12}>
                     <Input
                       placeholder={t('区域')}
-                      value={pair.value}
+                      value={String(pair.value)}
                       onChange={(newValue) => updateValue(pair.id, newValue)}
                     />
                   </Col>
@@ -673,7 +717,6 @@ const JSONEditor = ({
             {/* 隐藏的Form字段用于验证和数据绑定 */}
             <Form.Input
               field={field}
-              value={value}
               rules={rules}
               style={{ display: 'none' }}
               noLabel={true}
@@ -692,7 +735,6 @@ const JSONEditor = ({
             {/* 隐藏的Form字段用于验证和数据绑定 */}
             <Form.Input
               field={field}
-              value={value}
               rules={rules}
               style={{ display: 'none' }}
               noLabel={true}

@@ -29,6 +29,8 @@ import {
   setVersionIgnored,
   subscribeSystemUpdates,
 } from '../../helpers/systemUpdateStore';
+import type { SystemUpdateSnapshot } from '../../helpers/systemUpdateStore';
+import type { Status } from '../../types/status';
 import {
   compareSystemVersions,
   fetchLatestSystemRelease,
@@ -62,22 +64,25 @@ function isBrowserOnline() {
   return navigator.onLine !== false;
 }
 
-function isStale(value) {
+function isStale(value: SystemUpdateSnapshot | null): boolean {
   return Date.now() - (value?.lastAttemptAt ?? 0) >= SYSTEM_UPDATE_INTERVAL;
 }
 
 /** 同一时刻只允许一趟 GitHub 请求，多个 hook 实例共享（对齐上游的查询去重）。 */
-let sharedCheck = null;
+let sharedCheck: Promise<boolean> | null = null;
 
 /**
  * 真正执行一次检查。成功与失败都要落快照（失败只前移 lastAttemptAt、保留上次的
  * release），这是「焦点切换不会把接口锤爆」的关键；
  * 只有调用方主动 abort 的情况例外——那次检查根本没得出结论。
  */
-async function performCheck(controller, applySnapshot) {
+async function performCheck(
+  controller: AbortController,
+  applySnapshot: (snapshot: SystemUpdateSnapshot | null) => void,
+): Promise<boolean> {
   const previous = getSnapshot();
   const now = Date.now();
-  let next;
+  let next: SystemUpdateSnapshot;
   try {
     const release = await fetchLatestSystemRelease(controller.signal);
     controller.signal.throwIfAborted();
@@ -105,8 +110,11 @@ export function useSystemUpdate() {
   const [userState] = useContext(UserContext);
 
   const user = userState?.user;
-  const isAdmin = Boolean(user && (user.role ?? 0) >= 10);
-  const userId = user?.id;
+  const isAdmin = Boolean(user && Number(user.role ?? 0) >= 10);
+  const userId =
+    typeof user?.id === 'number' || typeof user?.id === 'string'
+      ? user.id
+      : undefined;
 
   const [snapshot, setSnapshotState] = useState(() => getSnapshot());
   const [ignoredTags, setIgnoredTags] = useState(() =>
@@ -116,7 +124,7 @@ export function useSystemUpdate() {
   const [online, setOnline] = useState(isBrowserOnline);
 
   const inFlightRef = useRef(false);
-  const abortRef = useRef(null);
+  const abortRef = useRef<AbortController | null>(null);
   // 回调要保持稳定引用（否则每分钟一次的定时器会反复重建），但判断必须用最新的
   // 管理员身份和在线状态，所以这两个值走 ref 读。
   const gatesRef = useRef({ isAdmin, online });
@@ -144,7 +152,7 @@ export function useSystemUpdate() {
     abortRef.current = controller;
 
     // 运行版本顺手刷新，但不阻塞 GitHub 请求（对齐上游的 void fetchQuery）。
-    API.get('/api/status')
+    void API.get<{ success: boolean; data: Status }>('/api/status')
       .then((res) => {
         if (res.data?.success) {
           statusDispatch({ type: 'set', payload: res.data.data });
@@ -227,7 +235,7 @@ export function useSystemUpdate() {
   const shouldNotify = isAdmin && hasUpdate && !isIgnored;
 
   const setIgnored = useCallback(
-    (ignored) => {
+    (ignored: boolean) => {
       if (!isAdmin || !userId || !release) return false;
       const changed = setVersionIgnored(userId, release.tag_name, ignored);
       if (changed) setIgnoredTags(getIgnoredVersions(userId));

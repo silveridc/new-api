@@ -20,7 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../api', async (importOriginal) => {
-  const actual = await importOriginal();
+  const actual = await importOriginal<typeof import('../api')>();
   return { ...actual, API: { get: vi.fn(), post: vi.fn() } };
 });
 
@@ -38,11 +38,17 @@ const ORIGIN = window.location.origin;
 
 // jsdom 的 MessageEvent 会拒绝普通对象作为 source，这里用普通事件挂上等价字段，
 // 被测实现只读取 data/origin/source。
-function dispatchMessage(source, data, origin = ORIGIN) {
+function dispatchMessage(
+  source: object | null,
+  data: unknown,
+  origin = ORIGIN,
+): void {
   const event = new Event('message');
-  event.source = source;
-  event.origin = origin;
-  event.data = data;
+  Object.defineProperties(event, {
+    source: { value: source },
+    origin: { value: origin },
+    data: { value: data },
+  });
   window.dispatchEvent(event);
 }
 
@@ -54,25 +60,31 @@ const flush = async () => {
 };
 
 function createStorage(throws = false) {
-  const map = new Map();
+  const map = new Map<string, string>();
   return {
-    getItem: (key) => {
+    getItem: (key: string) => {
       if (throws) throw new Error('blocked');
-      return map.has(key) ? map.get(key) : null;
+      return map.get(key) ?? null;
     },
-    setItem: (key, value) => {
+    setItem: (key: string, value: string) => {
       if (throws) throw new Error('blocked');
       map.set(key, value);
     },
   };
 }
 
-function createPopup({ storage, blockedStorage = false } = {}) {
+function createPopup({
+  storage,
+  blockedStorage = false,
+}: {
+  storage?: ReturnType<typeof createStorage>;
+  blockedStorage?: boolean;
+} = {}) {
   const popup = {
     closed: false,
-    posted: [],
+    posted: [] as unknown[],
     location: { replace: vi.fn() },
-    postMessage: vi.fn((message) => popup.posted.push(message)),
+    postMessage: vi.fn((message: unknown) => popup.posted.push(message)),
     close: () => {
       popup.closed = true;
     },
@@ -87,7 +99,7 @@ function createPopup({ storage, blockedStorage = false } = {}) {
   return popup;
 }
 
-function stubOpener(opener) {
+function stubOpener(opener: object | null): void {
   Object.defineProperty(window, 'opener', {
     configurable: true,
     writable: true,
@@ -124,7 +136,7 @@ describe('popup flow markers', () => {
 
   it('treats unreadable or corrupt storage as an ordinary login', () => {
     const blocked = {
-      get sessionStorage() {
+      get sessionStorage(): never {
         throw new Error('privacy mode');
       },
     };
@@ -151,6 +163,7 @@ describe('openOAuthPopup', () => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('rejects when the browser blocks the popup', async () => {
@@ -159,7 +172,8 @@ describe('openOAuthPopup', () => {
       openOAuthPopup({
         provider: 'oidc',
         intent: 'verify',
-        prepare: async () => ({ state: 's', url: 'https://idp/authorize' }),
+        prepare: () =>
+          Promise.resolve({ state: 's', url: 'https://idp/authorize' }),
       }),
     ).rejects.toThrow('授权弹窗被浏览器拦截，请允许弹窗后重试');
   });
@@ -167,11 +181,13 @@ describe('openOAuthPopup', () => {
   it('stamps the popup, navigates it and hands the callback back', async () => {
     const storage = createStorage();
     const popup = createPopup({ storage });
-    vi.spyOn(window, 'open').mockImplementation(() => popup);
-    const prepare = vi.fn(async () => ({
-      state: 'state-9',
-      url: 'https://idp/authorize?state=state-9',
-    }));
+    vi.stubGlobal('open', () => popup);
+    const prepare = vi.fn(() =>
+      Promise.resolve({
+        state: 'state-9',
+        url: 'https://idp/authorize?state=state-9',
+      }),
+    );
 
     const pending = openOAuthPopup({
       provider: 'oidc',
@@ -245,11 +261,12 @@ describe('openOAuthPopup', () => {
 
   it('reports the provider error instead of a code', async () => {
     const popup = createPopup({ storage: createStorage() });
-    vi.spyOn(window, 'open').mockImplementation(() => popup);
+    vi.stubGlobal('open', () => popup);
     const pending = openOAuthPopup({
       provider: 'github',
       intent: 'verify',
-      prepare: async () => ({ state: 'state-1', url: 'https://gh/authorize' }),
+      prepare: () =>
+        Promise.resolve({ state: 'state-1', url: 'https://gh/authorize' }),
     });
     await flush();
     dispatchMessage(popup, {
@@ -267,12 +284,13 @@ describe('openOAuthPopup', () => {
 
   it('rejects when the popup cannot store the marker', async () => {
     const popup = createPopup({ blockedStorage: true });
-    vi.spyOn(window, 'open').mockImplementation(() => popup);
+    vi.stubGlobal('open', () => popup);
     await expect(
       openOAuthPopup({
         provider: 'oidc',
         intent: 'verify',
-        prepare: async () => ({ state: 'state-1', url: 'https://idp/a' }),
+        prepare: () =>
+          Promise.resolve({ state: 'state-1', url: 'https://idp/a' }),
       }),
     ).rejects.toThrow('无法记录授权窗口状态，请检查浏览器隐私设置后重试。');
     expect(popup.closed).toBe(true);
@@ -280,14 +298,12 @@ describe('openOAuthPopup', () => {
 
   it('rejects when the prepare step fails', async () => {
     const popup = createPopup({ storage: createStorage() });
-    vi.spyOn(window, 'open').mockImplementation(() => popup);
+    vi.stubGlobal('open', () => popup);
     await expect(
       openOAuthPopup({
         provider: 'oidc',
         intent: 'verify',
-        prepare: async () => {
-          throw new Error('OAuth 授权请求失败');
-        },
+        prepare: () => Promise.reject(new Error('OAuth 授权请求失败')),
       }),
     ).rejects.toThrow('OAuth 授权请求失败');
     expect(popup.closed).toBe(true);
@@ -295,11 +311,12 @@ describe('openOAuthPopup', () => {
 
   it('rejects when the user closes the popup early', async () => {
     const popup = createPopup({ storage: createStorage() });
-    vi.spyOn(window, 'open').mockImplementation(() => popup);
+    vi.stubGlobal('open', () => popup);
     const pending = openOAuthPopup({
       provider: 'oidc',
       intent: 'verify',
-      prepare: async () => ({ state: 'state-1', url: 'https://idp/a' }),
+      prepare: () =>
+        Promise.resolve({ state: 'state-1', url: 'https://idp/a' }),
     });
     await flush();
     popup.close();
@@ -311,11 +328,12 @@ describe('openOAuthPopup', () => {
 
   it('gives up after the authorization deadline', async () => {
     const popup = createPopup({ storage: createStorage() });
-    vi.spyOn(window, 'open').mockImplementation(() => popup);
+    vi.stubGlobal('open', () => popup);
     const pending = openOAuthPopup({
       provider: 'oidc',
       intent: 'verify',
-      prepare: async () => ({ state: 'state-1', url: 'https://idp/a' }),
+      prepare: () =>
+        Promise.resolve({ state: 'state-1', url: 'https://idp/a' }),
     });
     await flush();
     vi.advanceTimersByTime(10 * 60 * 1000 + 1000);
@@ -327,6 +345,7 @@ describe('handOAuthCallbackToOpener', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     stubOpener(null);
   });
 
@@ -348,10 +367,10 @@ describe('handOAuthCallbackToOpener', () => {
 
   it('posts the raw authorization result and reports opener success', () => {
     vi.useFakeTimers();
-    const posted = [];
+    const posted: unknown[] = [];
     const opener = {
       closed: false,
-      postMessage: (message) => posted.push(message),
+      postMessage: (message: unknown) => posted.push(message),
     };
     stubOpener(opener);
     const onSuccess = vi.fn();

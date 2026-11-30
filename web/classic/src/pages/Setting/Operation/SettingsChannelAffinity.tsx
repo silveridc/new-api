@@ -17,7 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  IconClose,
+  IconCode,
+  IconDelete,
+  IconEdit,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+} from '@douyinfe/semi-icons';
 import {
   Banner,
   Button,
@@ -35,15 +43,15 @@ import {
   Tag,
   Typography,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import ParamOverrideEditorModal from '../../../components/table/channels/modals/ParamOverrideEditorModal';
 import {
-  IconClose,
-  IconCode,
-  IconDelete,
-  IconEdit,
-  IconPlus,
-  IconRefresh,
-  IconSearch,
-} from '@douyinfe/semi-icons';
+  CHANNEL_AFFINITY_RULE_TEMPLATES,
+  cloneChannelAffinityTemplate,
+} from '../../../constants/channel-affinity-template.constants';
 import {
   API,
   compareObjects,
@@ -53,18 +61,27 @@ import {
   toBoolean,
   verifyJSON,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
-import {
-  CHANNEL_AFFINITY_RULE_TEMPLATES,
-  cloneChannelAffinityTemplate,
-} from '../../../constants/channel-affinity-template.constants';
-import ParamOverrideEditorModal from '../../../components/table/channels/modals/ParamOverrideEditorModal';
+import { isObject } from '../../../services/dto';
 import {
   RULE_SESSION_MODE_OPTIONS,
   SESSION_MODE_OPTIONS,
   partitionOptionChanges,
   saveRequestPolicyOptions,
 } from '../../../services/requestPolicy';
+import type {
+  AffinityCacheStats,
+  AffinityFormValues,
+  AffinityKeySource,
+  AffinityRule,
+  AffinityRuleFormValues,
+  ValidationResult,
+} from '../../../types/settings-navigation';
+import { isAffinityRule } from '../../../types/settings-navigation';
+import type {
+  SettingsDataResponse,
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
 const KEY_ENABLED = 'channel_affinity_setting.enabled';
 const KEY_SESSION_MODE = 'channel_affinity_setting.session_mode';
@@ -125,7 +142,7 @@ const RULES_JSON_PLACEHOLDER = `[
   }
 ]`;
 
-const normalizeStringList = (text) => {
+const normalizeStringList = (text: string | undefined): string[] => {
   if (!text) return [];
   return text
     .split('\n')
@@ -133,31 +150,33 @@ const normalizeStringList = (text) => {
     .filter((s) => s.length > 0);
 };
 
-const stringifyPretty = (v) => JSON.stringify(v, null, 2);
-const stringifyCompact = (v) => JSON.stringify(v);
+const stringifyPretty = (v: unknown): string => JSON.stringify(v, null, 2);
+const stringifyCompact = (v: unknown): string => JSON.stringify(v);
 
-const parseRulesJson = (jsonString) => {
+const parseRulesJson = (jsonString: string): AffinityRule[] => {
   try {
-    const parsed = JSON.parse(jsonString || '[]');
+    const parsed: unknown = JSON.parse(jsonString || '[]');
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((rule, index) => ({
+    return parsed.filter(isAffinityRule).map((rule, index) => ({
       id: index,
       ...(rule || {}),
     }));
-  } catch (e) {
+  } catch (_e) {
     return [];
   }
 };
 
-const rulesToJson = (rules) => {
+const rulesToJson = (rules: AffinityRule[]): string => {
   const payload = (rules || []).map((r) => {
-    const { id, ...rest } = r || {};
+    const { id: _id, ...rest } = r || {};
     return rest;
   });
   return stringifyPretty(payload);
 };
 
-const normalizeKeySource = (src) => {
+const normalizeKeySource = (
+  src: AffinityKeySource | undefined,
+): { type: string; key: string; path: string } => {
   const type = (src?.type || '').trim();
   const key = (src?.key || '').trim();
   const path = (src?.path || '').trim();
@@ -169,7 +188,10 @@ const normalizeKeySource = (src) => {
   return { type, key, path: '' };
 };
 
-const makeUniqueName = (existingNames, baseName) => {
+const makeUniqueName = (
+  existingNames: Set<string>,
+  baseName: string,
+): string => {
   const base = (baseName || '').trim() || 'rule';
   if (!existingNames.has(base)) return base;
   for (let i = 2; i < 1000; i++) {
@@ -179,32 +201,37 @@ const makeUniqueName = (existingNames, baseName) => {
   return `${base}-${Date.now()}`;
 };
 
-const tryParseRulesJsonArray = (jsonString) => {
+const tryParseRulesJsonArray = (
+  jsonString: string,
+): ValidationResult<unknown[]> => {
   const raw = jsonString || '[]';
   if (!verifyJSON(raw)) return { ok: false, message: 'Rules JSON is invalid' };
   try {
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed))
       return { ok: false, message: 'Rules JSON must be an array' };
     return { ok: true, value: parsed };
-  } catch (e) {
+  } catch (_e) {
     return { ok: false, message: 'Rules JSON is invalid' };
   }
 };
 
-const parseOptionalObjectJson = (jsonString, label) => {
+const parseOptionalObjectJson = (
+  jsonString: string,
+  label: string,
+): ValidationResult<Record<string, unknown> | null> => {
   const raw = (jsonString || '').trim();
   if (!raw) return { ok: true, value: null };
   if (!verifyJSON(raw)) {
     return { ok: false, message: `${label} JSON 格式不正确` };
   }
   try {
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isObject(parsed)) {
       return { ok: false, message: `${label} 必须是 JSON 对象` };
     }
     return { ok: true, value: parsed };
-  } catch (error) {
+  } catch (_error) {
     return { ok: false, message: `${label} JSON 格式不正确` };
   }
 };
@@ -219,7 +246,17 @@ const buildChannelAffinityRulePayload = ({
   keySources,
   userAgentInclude,
   paramOverrideTemplate,
-}) => ({
+}: {
+  values: AffinityRuleFormValues;
+  isEdit: boolean;
+  editingRuleId?: number;
+  rulesLength: number;
+  modelRegex: string[];
+  pathRegex: string[];
+  keySources: AffinityKeySource[];
+  userAgentInclude: string[];
+  paramOverrideTemplate: Record<string, unknown> | null;
+}): AffinityRule => ({
   id: isEdit ? editingRuleId : rulesLength,
   name: (values?.name || '').trim(),
   model_regex: modelRegex,
@@ -242,21 +279,24 @@ const buildChannelAffinityRulePayload = ({
 });
 
 // 规则 session_mode 展示标签。
-const SESSION_MODE_TAG_MAP = {
+const SESSION_MODE_TAG_MAP: Record<
+  string,
+  { text: string; color: 'grey' | 'white' | 'blue' | 'purple' }
+> = {
   inherit: { text: '跟随全局', color: 'grey' },
   off: { text: '不保持会话', color: 'white' },
   prefer: { text: '优先原渠道', color: 'blue' },
   strict: { text: '严格保持原渠道', color: 'purple' },
 };
 
-export default function SettingsChannelAffinity(props) {
+export default function SettingsChannelAffinity(props: SettingsPageProps) {
   const { t } = useTranslation();
   const { Text } = Typography;
   const [loading, setLoading] = useState(false);
 
   const [cacheLoading, setCacheLoading] = useState(false);
   const [cacheClearing, setCacheClearing] = useState(false);
-  const [cacheStats, setCacheStats] = useState({
+  const [cacheStats, setCacheStats] = useState<AffinityCacheStats>({
     enabled: false,
     total: 0,
     unknown: 0,
@@ -265,7 +305,7 @@ export default function SettingsChannelAffinity(props) {
     cache_algo: '',
   });
 
-  const [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<AffinityFormValues>({
     [KEY_ENABLED]: false,
     [KEY_SESSION_MODE]: '',
     [KEY_SWITCH_ON_SUCCESS]: true,
@@ -274,19 +314,22 @@ export default function SettingsChannelAffinity(props) {
     [KEY_DEFAULT_TTL]: 3600,
     [KEY_RULES]: '[]',
   });
-  const refForm = useRef();
+  const refForm = useRef<FormApi<AffinityFormValues> | null>(null);
   const [inputsRow, setInputsRow] = useState(inputs);
   const [editMode, setEditMode] = useState('visual');
   const prevEditModeRef = useRef(editMode);
 
-  const [rules, setRules] = useState([]);
+  const [rules, setRules] = useState<AffinityRule[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
-  const [editingRule, setEditingRule] = useState(null);
+  const [editingRule, setEditingRule] = useState<AffinityRule | null>(null);
   const [isEdit, setIsEdit] = useState(false);
-  const modalFormRef = useRef();
-  const [modalInitValues, setModalInitValues] = useState(null);
+  const modalFormRef = useRef<FormApi<AffinityRuleFormValues> | null>(null);
+  const [modalInitValues, setModalInitValues] =
+    useState<AffinityRuleFormValues | null>(null);
   const [modalFormKey, setModalFormKey] = useState(0);
-  const [modalAdvancedActiveKey, setModalAdvancedActiveKey] = useState([]);
+  const [modalAdvancedActiveKey, setModalAdvancedActiveKey] = useState<
+    string[]
+  >([]);
   const [paramTemplateDraft, setParamTemplateDraft] = useState('');
   const [paramTemplateEditorVisible, setParamTemplateEditorVisible] =
     useState(false);
@@ -296,7 +339,9 @@ export default function SettingsChannelAffinity(props) {
       ? Number(inputs?.[KEY_DEFAULT_TTL] || 0)
       : 3600;
 
-  const buildModalFormValues = (rule) => {
+  const buildModalFormValues = (
+    rule: AffinityRule | null,
+  ): AffinityRuleFormValues => {
     const r = rule || {};
     return {
       name: r.name || '',
@@ -323,33 +368,33 @@ export default function SettingsChannelAffinity(props) {
     if (!raw) {
       return {
         tagLabel: t('未设置'),
-        tagColor: 'grey',
+        tagColor: 'grey' as const,
         preview: t('当前规则未设置参数覆盖模板'),
       };
     }
     if (!verifyJSON(raw)) {
       return {
         tagLabel: t('JSON 无效'),
-        tagColor: 'red',
+        tagColor: 'red' as const,
         preview: raw,
       };
     }
     try {
       return {
         tagLabel: t('已设置'),
-        tagColor: 'orange',
+        tagColor: 'orange' as const,
         preview: JSON.stringify(JSON.parse(raw), null, 2),
       };
-    } catch (error) {
+    } catch (_error) {
       return {
         tagLabel: t('JSON 无效'),
-        tagColor: 'red',
+        tagColor: 'red' as const,
         preview: raw,
       };
     }
   }, [paramTemplateDraft, t]);
 
-  const updateParamTemplateDraft = (value) => {
+  const updateParamTemplateDraft = (value: unknown) => {
     const next = typeof value === 'string' ? value : '';
     setParamTemplateDraft(next);
     if (modalFormRef.current) {
@@ -366,12 +411,12 @@ export default function SettingsChannelAffinity(props) {
     }
     try {
       updateParamTemplateDraft(JSON.stringify(JSON.parse(raw), null, 2));
-    } catch (error) {
+    } catch (_error) {
       showError(t('参数覆盖模板 JSON 格式不正确'));
     }
   };
 
-  const openParamTemplatePreview = (rule) => {
+  const openParamTemplatePreview = (rule: AffinityRule) => {
     const raw = rule?.param_override_template;
     if (!raw || typeof raw !== 'object') {
       showWarning(t('该规则未设置参数覆盖模板'));
@@ -408,13 +453,16 @@ export default function SettingsChannelAffinity(props) {
   const refreshCacheStats = async () => {
     try {
       setCacheLoading(true);
-      const res = await API.get('/api/option/channel_affinity_cache', {
-        disableDuplicate: true,
-      });
+      const res = await API.get<SettingsDataResponse<AffinityCacheStats>>(
+        '/api/option/channel_affinity_cache',
+        {
+          disableDuplicate: true,
+        },
+      );
       const { success, message, data } = res.data;
-      if (!success) return showError(t(message));
+      if (!success) return showError(t(message || ''));
       setCacheStats(data || {});
-    } catch (e) {
+    } catch (_e) {
       showError(t('刷新缓存统计失败'));
     } finally {
       setCacheLoading(false);
@@ -433,12 +481,15 @@ export default function SettingsChannelAffinity(props) {
         if (cacheClearing) return;
         setCacheClearing(true);
         try {
-          const res = await API.delete('/api/option/channel_affinity_cache', {
-            params: { all: true },
-          });
+          const res = await API.delete<SettingsMutationResponse>(
+            '/api/option/channel_affinity_cache',
+            {
+              params: { all: true },
+            },
+          );
           const { success, message } = res.data;
           if (!success) {
-            showError(t(message));
+            showError(t(message || ''));
             return;
           }
           showSuccess(t('已清空'));
@@ -450,7 +501,7 @@ export default function SettingsChannelAffinity(props) {
     });
   };
 
-  const confirmClearRuleCache = (rule) => {
+  const confirmClearRuleCache = (rule: AffinityRule) => {
     const name = (rule?.name || '').trim();
     if (!name) return;
     if (!rule?.include_rule_name) {
@@ -470,12 +521,15 @@ export default function SettingsChannelAffinity(props) {
         if (cacheClearing) return;
         setCacheClearing(true);
         try {
-          const res = await API.delete('/api/option/channel_affinity_cache', {
-            params: { rule_name: name },
-          });
+          const res = await API.delete<SettingsMutationResponse>(
+            '/api/option/channel_affinity_cache',
+            {
+              params: { rule_name: name },
+            },
+          );
           const { success, message } = res.data;
           if (!success) {
-            showError(t(message));
+            showError(t(message || ''));
             return;
           }
           showSuccess(t('已清空'));
@@ -485,13 +539,6 @@ export default function SettingsChannelAffinity(props) {
         }
       },
     });
-  };
-
-  const setRulesJsonToForm = (jsonString) => {
-    if (!refForm.current) return;
-    // Use setValue instead of setValues. Semi Form's setValues assigns undefined
-    // to every registered field not included in the payload, which can wipe other inputs.
-    refForm.current.setValue(KEY_RULES, jsonString || '[]');
   };
 
   const switchToJsonMode = () => {
@@ -511,7 +558,7 @@ export default function SettingsChannelAffinity(props) {
     setEditMode('visual');
   };
 
-  const updateRulesState = (nextRules) => {
+  const updateRulesState = (nextRules: AffinityRule[]) => {
     setRules(nextRules);
     const jsonString = rulesToJson(nextRules);
     setInputs((prev) => ({ ...prev, [KEY_RULES]: jsonString }));
@@ -562,16 +609,16 @@ export default function SettingsChannelAffinity(props) {
     });
   };
 
-  const ruleColumns = [
+  const ruleColumns: ColumnProps<AffinityRule>[] = [
     {
       title: t('名称'),
       dataIndex: 'name',
-      render: (text) => <Text>{text || '-'}</Text>,
+      render: (text: string) => <Text>{text || '-'}</Text>,
     },
     {
       title: t('模型正则'),
       dataIndex: 'model_regex',
-      render: (list) =>
+      render: (list: string[] | undefined) =>
         (list || []).length > 0
           ? (list || []).slice(0, 3).map((v, idx) => (
               <Tag key={`${v}-${idx}`} style={{ marginRight: 4 }}>
@@ -583,7 +630,7 @@ export default function SettingsChannelAffinity(props) {
     {
       title: t('路径正则'),
       dataIndex: 'path_regex',
-      render: (list) =>
+      render: (list: string[] | undefined) =>
         (list || []).length > 0
           ? (list || []).slice(0, 2).map((v, idx) => (
               <Tag key={`${v}-${idx}`} style={{ marginRight: 4 }}>
@@ -595,7 +642,7 @@ export default function SettingsChannelAffinity(props) {
     {
       title: t('Key 来源'),
       dataIndex: 'key_sources',
-      render: (list) => {
+      render: (list: AffinityKeySource[] | undefined) => {
         const xs = list || [];
         if (xs.length === 0) return '-';
         return xs.slice(0, 3).map((src, idx) => {
@@ -612,12 +659,12 @@ export default function SettingsChannelAffinity(props) {
     {
       title: t('TTL（秒）'),
       dataIndex: 'ttl_seconds',
-      render: (v) => <Text>{Number(v || 0) || '-'}</Text>,
+      render: (v: number) => <Text>{Number(v || 0) || '-'}</Text>,
     },
     {
       title: t('失败后是否重试'),
       dataIndex: 'skip_retry_on_failure',
-      render: (value) => (
+      render: (value: string) => (
         <Tag color={value ? 'orange' : 'green'} style={{ marginRight: 4 }}>
           {value ? t('不重试') : t('重试')}
         </Tag>
@@ -626,14 +673,15 @@ export default function SettingsChannelAffinity(props) {
     {
       title: t('会话策略'),
       dataIndex: 'session_mode',
-      render: (value) => {
-        const meta = SESSION_MODE_TAG_MAP[value] || SESSION_MODE_TAG_MAP.inherit;
+      render: (value: string) => {
+        const meta =
+          SESSION_MODE_TAG_MAP[value] || SESSION_MODE_TAG_MAP.inherit;
         return <Tag color={meta.color}>{t(meta.text)}</Tag>;
       },
     },
     {
       title: t('覆盖模板'),
-      render: (_, record) => {
+      render: (_: unknown, record) => {
         if (!record?.param_override_template) {
           return <Text type='tertiary'>-</Text>;
         }
@@ -719,7 +767,9 @@ export default function SettingsChannelAffinity(props) {
     },
   ];
 
-  const validateKeySources = (keySources) => {
+  const validateKeySources = (
+    keySources: AffinityKeySource[] | undefined,
+  ): ValidationResult<AffinityKeySource[]> => {
     const xs = (keySources || []).map(normalizeKeySource).filter((x) => x.type);
     if (xs.length === 0) return { ok: false, message: 'Key 来源不能为空' };
     for (const x of xs) {
@@ -765,7 +815,7 @@ export default function SettingsChannelAffinity(props) {
     setModalVisible(true);
   };
 
-  const handleEditRule = (rule) => {
+  const handleEditRule = (rule: AffinityRule) => {
     const r = rule || {};
     const nextRule = {
       ...r,
@@ -786,7 +836,7 @@ export default function SettingsChannelAffinity(props) {
     setModalVisible(true);
   };
 
-  const handleDeleteRule = (id) => {
+  const handleDeleteRule = (id: number | undefined) => {
     const next = (rules || []).filter((r) => r.id !== id);
     updateRulesState(next.map((r, idx) => ({ ...r, id: idx })));
     showSuccess(t('删除成功'));
@@ -794,6 +844,7 @@ export default function SettingsChannelAffinity(props) {
 
   const handleModalSave = async () => {
     try {
+      if (!modalFormRef.current) return;
       const values = await modalFormRef.current.validate();
       const modelRegex = normalizeStringList(values.model_regex_text);
       if (modelRegex.length === 0) return showError(t('模型正则不能为空'));
@@ -847,12 +898,15 @@ export default function SettingsChannelAffinity(props) {
       setParamTemplateDraft('');
       setParamTemplateEditorVisible(false);
       showSuccess(t('保存成功'));
-    } catch (e) {
+    } catch (_e) {
       showError(t('请检查输入'));
     }
   };
 
-  const updateKeySource = (index, patch) => {
+  const updateKeySource = (
+    index: number,
+    patch: Partial<AffinityKeySource>,
+  ) => {
     const next = [...(editingRule?.key_sources || [])];
     next[index] = normalizeKeySource({
       ...(next[index] || {}),
@@ -867,7 +921,7 @@ export default function SettingsChannelAffinity(props) {
     setEditingRule((prev) => ({ ...(prev || {}), key_sources: next }));
   };
 
-  const removeKeySource = (index) => {
+  const removeKeySource = (index: number) => {
     const next = [...(editingRule?.key_sources || [])].filter(
       (_, i) => i !== index,
     );
@@ -883,12 +937,12 @@ export default function SettingsChannelAffinity(props) {
     let compactRules;
     try {
       compactRules = stringifyCompact(JSON.parse(inputs[KEY_RULES] || '[]'));
-    } catch (e) {
+    } catch (_e) {
       return showError(t('规则 JSON 格式不正确'));
     }
 
     // 组装 key -> value（与 PUT /api/option/ 的字符串语义一致）
-    const optionEntries = {};
+    const optionEntries: Record<string, string> = {};
     for (const item of updateArray) {
       if (item.key === KEY_RULES) {
         optionEntries[item.key] = compactRules;
@@ -912,7 +966,9 @@ export default function SettingsChannelAffinity(props) {
         tasks.push(saveRequestPolicyOptions(policy));
       }
       for (const [key, value] of Object.entries(legacy)) {
-        tasks.push(API.put('/api/option/', { key, value }));
+        tasks.push(
+          API.put<SettingsMutationResponse>('/api/option/', { key, value }),
+        );
       }
       const results = await Promise.all(tasks);
       if (results.some((res) => res === undefined)) {
@@ -920,9 +976,11 @@ export default function SettingsChannelAffinity(props) {
         return;
       }
       showSuccess(t('保存成功'));
-      props.refresh();
+      void props.refresh?.();
     } catch (error) {
-      showError(error.message || t('保存失败，请重试'));
+      showError(
+        (error instanceof Error ? error.message : '') || t('保存失败，请重试'),
+      );
     } finally {
       setLoading(false);
     }
@@ -930,7 +988,7 @@ export default function SettingsChannelAffinity(props) {
 
   useEffect(() => {
     const currentInputs = { ...inputs };
-    for (let key in props.options) {
+    for (const key in props.options) {
       if (
         ![
           KEY_ENABLED,
@@ -957,10 +1015,10 @@ export default function SettingsChannelAffinity(props) {
         currentInputs[key] = Number(props.options[key] || 0) || 0;
       else if (key === KEY_RULES) {
         try {
-          const obj = JSON.parse(props.options[key] || '[]');
+          const obj: unknown = JSON.parse(String(props.options[key] || '[]'));
           currentInputs[key] = stringifyPretty(obj);
-        } catch (e) {
-          currentInputs[key] = props.options[key] || '[]';
+        } catch (_e) {
+          currentInputs[key] = String(props.options[key] || '[]');
         }
       }
     }
@@ -968,7 +1026,7 @@ export default function SettingsChannelAffinity(props) {
     setInputsRow(structuredClone(currentInputs));
     if (refForm.current) refForm.current.setValues(currentInputs);
     setRules(parseRulesJson(currentInputs[KEY_RULES]));
-    refreshCacheStats();
+    void refreshCacheStats();
   }, [props.options]);
 
   useEffect(() => {
@@ -1002,8 +1060,8 @@ export default function SettingsChannelAffinity(props) {
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<AffinityFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -1077,7 +1135,13 @@ export default function SettingsChannelAffinity(props) {
                   optionList={GLOBAL_SESSION_MODE_OPTIONS}
                   style={{ width: '100%' }}
                   onChange={(value) =>
-                    setInputs({ ...inputs, [KEY_SESSION_MODE]: value ?? '' })
+                    setInputs({
+                      ...inputs,
+                      [KEY_SESSION_MODE]:
+                        typeof value === 'string' || typeof value === 'number'
+                          ? String(value)
+                          : '',
+                    })
                   }
                   extraText={
                     <Text type='tertiary' size='small'>
@@ -1095,7 +1159,10 @@ export default function SettingsChannelAffinity(props) {
                   checkedText='|'
                   uncheckedText='O'
                   onChange={(value) =>
-                    setInputs({ ...inputs, [KEY_KEEP_ON_CHANNEL_DISABLED]: value })
+                    setInputs({
+                      ...inputs,
+                      [KEY_KEEP_ON_CHANNEL_DISABLED]: value,
+                    })
                   }
                 />
                 <Text type='tertiary' size='small'>
@@ -1143,13 +1210,20 @@ export default function SettingsChannelAffinity(props) {
               <Button icon={<IconPlus />} onClick={openAddModal}>
                 {t('新增规则')}
               </Button>
-              <Button theme='solid' onClick={onSubmit}>
+              <Button
+                theme='solid'
+                onClick={() => {
+                  void onSubmit();
+                }}
+              >
                 {t('保存')}
               </Button>
               <Button
                 icon={<IconRefresh />}
                 loading={cacheLoading}
-                onClick={refreshCacheStats}
+                onClick={() => {
+                  void refreshCacheStats();
+                }}
               >
                 {t('刷新缓存统计')}
               </Button>
@@ -1182,7 +1256,8 @@ export default function SettingsChannelAffinity(props) {
                 autosize={{ minRows: 10, maxRows: 28 }}
                 rules={[
                   {
-                    validator: (rule, value) => verifyJSON(value || '[]'),
+                    validator: (_rule, value: string) =>
+                      verifyJSON(value || '[]'),
                   },
                 ]}
                 onChange={(value) =>
@@ -1210,7 +1285,7 @@ export default function SettingsChannelAffinity(props) {
         cancelText={t('取消')}
         width={720}
       >
-        <Form
+        <Form<AffinityRuleFormValues>
           key={`channel-affinity-rule-form-${modalFormKey}`}
           initValues={modalInitValues || {}}
           getFormApi={(formAPI) => {
@@ -1286,7 +1361,12 @@ export default function SettingsChannelAffinity(props) {
             activeKey={modalAdvancedActiveKey}
             onChange={(activeKey) => {
               const keys = Array.isArray(activeKey) ? activeKey : [activeKey];
-              setModalAdvancedActiveKey(keys.filter(Boolean));
+              setModalAdvancedActiveKey(
+                keys.filter(
+                  (key): key is string =>
+                    typeof key === 'string' && Boolean(key),
+                ),
+              );
             }}
           >
             <Collapse.Panel header={t('高级设置')} itemKey='advanced'>
@@ -1485,7 +1565,9 @@ export default function SettingsChannelAffinity(props) {
                       editingRule?.key_sources?.[idx]?.type || 'gjson'
                     ).trim()}
                     aria-label={t('Key 来源类型')}
-                    onChange={(value) => updateKeySource(idx, { type: value })}
+                    onChange={(value) =>
+                      updateKeySource(idx, { type: String(value) })
+                    }
                   />
                 ),
               },
@@ -1542,7 +1624,7 @@ export default function SettingsChannelAffinity(props) {
       <ParamOverrideEditorModal
         visible={paramTemplateEditorVisible}
         value={paramTemplateDraft || ''}
-        onSave={(nextValue) => {
+        onSave={(nextValue: string) => {
           updateParamTemplateDraft(nextValue || '');
           setParamTemplateEditorVisible(false);
         }}

@@ -17,17 +17,37 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { useState, useCallback } from 'react';
-import { API } from '../../helpers';
-import { showError } from '../../helpers';
+import { useCallback, useState } from 'react';
+import { API, showError } from '../../helpers';
+import { isObject } from '../../services/dto';
+import type {
+  AvailableReplicaDto,
+  CreateDeploymentRequest,
+  DeploymentHardware,
+  DeploymentLocation,
+  DeploymentPriceEstimation,
+  DeploymentPriceParams,
+  DeploymentResourceId,
+} from '../../types/model-deployments';
+import {
+  deploymentErrorMessage,
+  deploymentResponse,
+  isAvailableReplicas,
+  isDeploymentMutation,
+  isDeploymentPrice,
+  isHardwareTypes,
+} from '../../types/model-deployments';
 
 export const useDeploymentResources = () => {
-  const [hardwareTypes, setHardwareTypes] = useState([]);
+  const [hardwareTypes, setHardwareTypes] = useState<DeploymentHardware[]>([]);
   const [hardwareTotalAvailable, setHardwareTotalAvailable] = useState(0);
-  const [locations, setLocations] = useState([]);
+  const [locations, setLocations] = useState<DeploymentLocation[]>([]);
   const [locationsTotalAvailable, setLocationsTotalAvailable] = useState(0);
-  const [availableReplicas, setAvailableReplicas] = useState([]);
-  const [priceEstimation, setPriceEstimation] = useState(null);
+  const [availableReplicas, setAvailableReplicas] = useState<
+    AvailableReplicaDto[]
+  >([]);
+  const [priceEstimation, setPriceEstimation] =
+    useState<DeploymentPriceEstimation | null>(null);
 
   const [loadingHardware, setLoadingHardware] = useState(false);
   const [loadingLocations, setLoadingLocations] = useState(false);
@@ -37,7 +57,8 @@ export const useDeploymentResources = () => {
   const fetchHardwareTypes = useCallback(async () => {
     try {
       setLoadingHardware(true);
-      const response = await API.get('/api/deployments/hardware-types');
+      const raw = await API.get('/api/deployments/hardware-types');
+      const response = { data: deploymentResponse(raw.data, isHardwareTypes) };
       if (response.data.success) {
         const { hardware_types: hardwareList = [], total_available } =
           response.data.data || {};
@@ -82,7 +103,7 @@ export const useDeploymentResources = () => {
         return [];
       }
     } catch (error) {
-      showError('获取硬件类型失败: ' + error.message);
+      showError('获取硬件类型失败: ' + deploymentErrorMessage(error));
       setHardwareTotalAvailable(0);
       return [];
     } finally {
@@ -90,82 +111,90 @@ export const useDeploymentResources = () => {
     }
   }, []);
 
-  const fetchLocations = useCallback(async (hardwareId, gpuCount = 1) => {
-    if (!hardwareId) {
-      setLocations([]);
-      setLocationsTotalAvailable(0);
-      return [];
-    }
-
-    try {
-      setLoadingLocations(true);
-      const response = await API.get(
-        `/api/deployments/available-replicas?hardware_id=${hardwareId}&gpu_count=${gpuCount}`,
-      );
-      if (response.data.success) {
-        const replicas = response.data.data?.replicas || [];
-        const nextLocationsMap = new Map();
-        replicas.forEach((replica) => {
-          const rawId = replica?.location_id ?? replica?.location?.id;
-          if (rawId === null || rawId === undefined) return;
-
-          const mapKey = String(rawId);
-          if (nextLocationsMap.has(mapKey)) return;
-
-          const rawIso2 =
-            replica?.iso2 ?? replica?.location_iso2 ?? replica?.location?.iso2;
-          const iso2 = rawIso2 ? String(rawIso2).toUpperCase() : '';
-          const name =
-            replica?.location_name ??
-            replica?.location?.name ??
-            replica?.name ??
-            String(rawId);
-
-          nextLocationsMap.set(mapKey, {
-            id: rawId,
-            name: String(name),
-            iso2,
-            region:
-              replica?.region ??
-              replica?.location_region ??
-              replica?.location?.region,
-            country:
-              replica?.country ??
-              replica?.location_country ??
-              replica?.location?.country,
-            code:
-              replica?.code ??
-              replica?.location_code ??
-              replica?.location?.code,
-            available: Number(replica?.available_count) || 0,
-          });
-        });
-
-        const normalizedLocations = Array.from(nextLocationsMap.values());
-        setLocations(normalizedLocations);
-        setLocationsTotalAvailable(
-          normalizedLocations.reduce(
-            (acc, item) => acc + (item.available || 0),
-            0,
-          ),
-        );
-        return normalizedLocations;
-      } else {
-        showError('获取部署位置失败: ' + response.data.message);
+  const fetchLocations = useCallback(
+    async (hardwareId: DeploymentResourceId | null, gpuCount = 1) => {
+      if (!hardwareId) {
+        setLocations([]);
         setLocationsTotalAvailable(0);
         return [];
       }
-    } catch (error) {
-      showError('获取部署位置失败: ' + error.message);
-      setLocationsTotalAvailable(0);
-      return [];
-    } finally {
-      setLoadingLocations(false);
-    }
-  }, []);
+
+      try {
+        setLoadingLocations(true);
+        const raw = await API.get(
+          `/api/deployments/available-replicas?hardware_id=${hardwareId}&gpu_count=${gpuCount}`,
+        );
+        const response = {
+          data: deploymentResponse(raw.data, isAvailableReplicas),
+        };
+        if (response.data.success) {
+          const replicas = response.data.data?.replicas || [];
+          const nextLocationsMap = new Map<string, DeploymentLocation>();
+          replicas.forEach((replica) => {
+            const rawId = replica?.location_id ?? replica?.location?.id;
+            if (rawId === null || rawId === undefined) return;
+
+            const mapKey = String(rawId);
+            if (nextLocationsMap.has(mapKey)) return;
+
+            const rawIso2 =
+              replica?.iso2 ??
+              replica?.location_iso2 ??
+              replica?.location?.iso2;
+            const iso2 = rawIso2 ? String(rawIso2).toUpperCase() : '';
+            const name =
+              replica?.location_name ??
+              replica?.location?.name ??
+              replica?.name ??
+              String(rawId);
+
+            nextLocationsMap.set(mapKey, {
+              id: rawId,
+              name: String(name),
+              iso2,
+              region:
+                replica?.region ??
+                replica?.location_region ??
+                replica?.location?.region,
+              country:
+                replica?.country ??
+                replica?.location_country ??
+                replica?.location?.country,
+              code:
+                replica?.code ??
+                replica?.location_code ??
+                replica?.location?.code,
+              available: Number(replica?.available_count) || 0,
+            });
+          });
+
+          const normalizedLocations = Array.from(nextLocationsMap.values());
+          setLocations(normalizedLocations);
+          setLocationsTotalAvailable(
+            normalizedLocations.reduce(
+              (acc, item) => acc + (item.available || 0),
+              0,
+            ),
+          );
+          return normalizedLocations;
+        } else {
+          showError('获取部署位置失败: ' + response.data.message);
+          setLocationsTotalAvailable(0);
+          return [];
+        }
+      } catch (error) {
+        showError('获取部署位置失败: ' + deploymentErrorMessage(error));
+        setLocationsTotalAvailable(0);
+        return [];
+      } finally {
+        setLoadingLocations(false);
+      }
+    },
+    [],
+  );
 
   const fetchAvailableReplicas = useCallback(
-    async (hardwareId, gpuCount = 1) => {
+    async (hardwareId: DeploymentResourceId | null, gpuCount = 1) => {
       if (!hardwareId) {
         setAvailableReplicas([]);
         return [];
@@ -173,9 +202,12 @@ export const useDeploymentResources = () => {
 
       try {
         setLoadingReplicas(true);
-        const response = await API.get(
+        const raw = await API.get(
           `/api/deployments/available-replicas?hardware_id=${hardwareId}&gpu_count=${gpuCount}`,
         );
+        const response = {
+          data: deploymentResponse(raw.data, isAvailableReplicas),
+        };
         if (response.data.success) {
           const replicas = response.data.data.replicas || [];
           setAvailableReplicas(replicas);
@@ -196,7 +228,7 @@ export const useDeploymentResources = () => {
     [],
   );
 
-  const calculatePrice = useCallback(async (params) => {
+  const calculatePrice = useCallback(async (params: DeploymentPriceParams) => {
     const {
       locationIds,
       hardwareId,
@@ -226,10 +258,13 @@ export const useDeploymentResources = () => {
         replica_count: replicaCount,
       };
 
-      const response = await API.post(
+      const raw = await API.post(
         '/api/deployments/price-estimation',
         requestData,
       );
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentPrice),
+      };
       if (response.data.success) {
         const estimation = response.data.data;
         setPriceEstimation(estimation);
@@ -248,13 +283,20 @@ export const useDeploymentResources = () => {
     }
   }, []);
 
-  const checkClusterNameAvailability = useCallback(async (name) => {
+  const checkClusterNameAvailability = useCallback(async (name: string) => {
     if (!name?.trim()) return false;
 
     try {
-      const response = await API.get(
+      const raw = await API.get(
         `/api/deployments/check-name?name=${encodeURIComponent(name.trim())}`,
       );
+      const response = {
+        data: deploymentResponse(
+          raw.data,
+          (value): value is { available: boolean } =>
+            isObject(value) && typeof value.available === 'boolean',
+        ),
+      };
       if (response.data.success) {
         return response.data.data.available;
       } else {
@@ -267,18 +309,24 @@ export const useDeploymentResources = () => {
     }
   }, []);
 
-  const createDeployment = useCallback(async (deploymentData) => {
-    try {
-      const response = await API.post('/api/deployments', deploymentData);
-      if (response.data.success) {
-        return response.data.data;
-      } else {
-        throw new Error(response.data.message || '创建部署失败');
+  const createDeployment = useCallback(
+    async (deploymentData: CreateDeploymentRequest) => {
+      try {
+        const raw = await API.post('/api/deployments', deploymentData);
+        const response = {
+          data: deploymentResponse(raw.data, isDeploymentMutation),
+        };
+        if (response.data.success) {
+          return response.data.data;
+        } else {
+          throw new Error(response.data.message || '创建部署失败');
+        }
+      } catch (error) {
+        throw error;
       }
-    } catch (error) {
-      throw error;
-    }
-  }, []);
+    },
+    [],
+  );
 
   return {
     // Data

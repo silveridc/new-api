@@ -18,16 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import {
-  Banner,
-  Button,
-  Col,
-  Form,
-  Row,
-  Modal,
-  Space,
-  Card,
-} from '@douyinfe/semi-ui';
+import { Banner, Button, Col, Form, Row, Space, Card } from '@douyinfe/semi-ui';
 import { API, showError, showSuccess, timestamp2string } from '../../helpers';
 import { useTranslation } from 'react-i18next';
 import { StatusContext } from '../../context/Status';
@@ -35,12 +26,19 @@ import SystemUpdateDialog from '../common/SystemUpdateDialog';
 import { useSystemUpdate } from '../../hooks/common/useSystemUpdate';
 import Text from '@douyinfe/semi-ui/lib/es/typography/text';
 
+import type { ChangeEvent, MouseEvent } from 'react';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { SettingsMutationResponse } from '../../types/settings-pages';
+import { getSettingsOptions } from './settingsData';
+
+type NoticeEditorComponent = typeof import('./NoticeVisualEditor').default;
+
 const LEGAL_USER_AGREEMENT_KEY = 'legal.user_agreement';
 const LEGAL_PRIVACY_POLICY_KEY = 'legal.privacy_policy';
 
 const OtherSetting = () => {
   const { t } = useTranslation();
-  let [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<Record<string, string>>({
     Notice: '',
     [LEGAL_USER_AGREEMENT_KEY]: '',
     [LEGAL_PRIVACY_POLICY_KEY]: '',
@@ -50,17 +48,22 @@ const OtherSetting = () => {
     About: '',
     HomePageContent: '',
   });
-  let [loading, setLoading] = useState(false);
+  const [, setLoading] = useState(false);
+  const [NoticeEditor, setNoticeEditor] =
+    useState<NoticeEditorComponent | null>(null);
+  const [showNoticeEditor, setShowNoticeEditor] = useState(false);
+  const [optionsLoaded, setOptionsLoaded] = useState(false);
+  const [loadingNoticeEditor, setLoadingNoticeEditor] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
-  const [statusState, statusDispatch] = useContext(StatusContext);
+  const [statusState] = useContext(StatusContext);
   // 检查更新走与顶栏按钮同一套逻辑：GitHub 发行版解析、按用户忽略、结果缓存都在 hook 里。
   // 旧实现是 fetch Calcium-Ion 仓库再拿字符串相等比较，既跟不上上游改名到 QuantumNous，
   // 也把「预发布 / 多位版本号 / 请求失败」一律当成无更新。
   const update = useSystemUpdate();
 
-  const updateOption = async (key, value) => {
+  const updateOption = async (key: string, value: string) => {
     setLoading(true);
-    const res = await API.put('/api/option/', {
+    const res = await API.put<SettingsMutationResponse>('/api/option/', {
       key,
       value,
     });
@@ -82,16 +85,37 @@ const OtherSetting = () => {
     HomePageContent: false,
     About: false,
     Footer: false,
-    FrontendTheme: false,
   });
-  const handleInputChange = async (value, e) => {
-    const name = e.target.id;
+  const handleInputChange = (
+    value: string,
+    e: ChangeEvent<HTMLInputElement> | MouseEvent<HTMLTextAreaElement>,
+  ) => {
+    const name = e.currentTarget.id;
     setInputs((inputs) => ({ ...inputs, [name]: value }));
   };
 
   // 通用设置
-  const formAPISettingGeneral = useRef();
+  const formAPISettingGeneral = useRef<FormApi<Record<string, string>> | null>(
+    null,
+  );
   // 通用设置 - Notice
+  const openNoticeEditor = async () => {
+    if (NoticeEditor) {
+      setShowNoticeEditor(true);
+      return;
+    }
+    setLoadingNoticeEditor(true);
+    try {
+      const { default: Editor } = await import('./NoticeVisualEditor');
+      setNoticeEditor(() => Editor);
+      setShowNoticeEditor(true);
+    } catch {
+      showError(t('操作失败'));
+    } finally {
+      setLoadingNoticeEditor(false);
+    }
+  };
+
   const submitNotice = async () => {
     try {
       setLoadingInput((loadingInput) => ({ ...loadingInput, Notice: true }));
@@ -149,7 +173,9 @@ const OtherSetting = () => {
     }
   };
   // 个性化设置
-  const formAPIPersonalization = useRef();
+  const formAPIPersonalization = useRef<FormApi<Record<string, string>> | null>(
+    null,
+  );
   //  个性化设置 - SystemName
   const submitSystemName = async () => {
     try {
@@ -184,7 +210,7 @@ const OtherSetting = () => {
     }
   };
   // 个性化设置 - 首页内容
-  const submitOption = async (key) => {
+  const submitOption = async (key: string) => {
     try {
       setLoadingInput((loadingInput) => ({
         ...loadingInput,
@@ -229,69 +255,31 @@ const OtherSetting = () => {
     }
   };
 
-  const switchToDefaultFrontend = () => {
-    Modal.confirm({
-      title: t('切换到新版前端'),
-      content: t('切换后页面会自动刷新，并进入新版前端。是否继续？'),
-      okText: t('确认切换'),
-      cancelText: t('取消'),
-      onOk: async () => {
-        try {
-          setLoadingInput((loadingInput) => ({
-            ...loadingInput,
-            FrontendTheme: true,
-          }));
-          const res = await API.put('/api/option/', {
-            key: 'theme.frontend',
-            value: 'default',
-          });
-          const { success, message } = res.data;
-          if (!success) {
-            showError(message);
-            return;
-          }
-          showSuccess(t('已切换到新版前端，正在刷新页面'));
-          setTimeout(() => {
-            window.location.reload();
-          }, 600);
-        } catch (error) {
-          console.error('切换新版前端失败', error);
-          showError(t('切换失败，请稍后重试'));
-        } finally {
-          setLoadingInput((loadingInput) => ({
-            ...loadingInput,
-            FrontendTheme: false,
-          }));
-        }
-      },
-    });
-  };
-
   const getOptions = async () => {
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {};
+      const newInputs: Record<string, string> = {};
       data.forEach((item) => {
         if (item.key in inputs) {
           newInputs[item.key] = item.value;
         }
       });
       setInputs(newInputs);
-      formAPISettingGeneral.current.setValues(newInputs);
-      formAPIPersonalization.current.setValues(newInputs);
+      formAPISettingGeneral.current?.setValues(newInputs);
+      formAPIPersonalization.current?.setValues(newInputs);
+      setOptionsLoaded(true);
     } else {
       showError(message);
     }
   };
 
   useEffect(() => {
-    getOptions();
+    void getOptions();
   }, []);
 
   const getStartTimeString = () => {
     const timestamp = statusState?.status?.start_time;
-    return statusState.status ? timestamp2string(timestamp) : '';
+    return timestamp !== undefined ? timestamp2string(timestamp) : '';
   };
 
   return (
@@ -323,12 +311,6 @@ const OtherSetting = () => {
                     >
                       {t('检查更新')}
                     </Button>
-                    <Button
-                      onClick={switchToDefaultFrontend}
-                      loading={loadingInput['FrontendTheme']}
-                    >
-                      {t('切换到新版前端')}
-                    </Button>
                   </Space>
                 </Col>
               </Row>
@@ -359,9 +341,25 @@ const OtherSetting = () => {
                 style={{ fontFamily: 'JetBrains Mono, Consolas' }}
                 autosize={{ minRows: 6, maxRows: 12 }}
               />
-              <Button onClick={submitNotice} loading={loadingInput['Notice']}>
-                {t('设置公告')}
-              </Button>
+              <Space wrap>
+                <Button
+                  onClick={() => {
+                    void openNoticeEditor();
+                  }}
+                  loading={loadingNoticeEditor}
+                  disabled={!optionsLoaded || loadingInput.Notice}
+                >
+                  {t('可视化编辑')}
+                </Button>
+                <Button
+                  onClick={() => {
+                    void submitNotice();
+                  }}
+                  loading={loadingInput['Notice']}
+                >
+                  {t('设置公告')}
+                </Button>
+              </Space>
               <Form.TextArea
                 label={t('用户协议')}
                 placeholder={t(
@@ -376,7 +374,9 @@ const OtherSetting = () => {
                 )}
               />
               <Button
-                onClick={submitUserAgreement}
+                onClick={() => {
+                  void submitUserAgreement();
+                }}
                 loading={loadingInput[LEGAL_USER_AGREEMENT_KEY]}
               >
                 {t('设置用户协议')}
@@ -395,7 +395,9 @@ const OtherSetting = () => {
                 )}
               />
               <Button
-                onClick={submitPrivacyPolicy}
+                onClick={() => {
+                  void submitPrivacyPolicy();
+                }}
                 loading={loadingInput[LEGAL_PRIVACY_POLICY_KEY]}
               >
                 {t('设置隐私政策')}
@@ -417,7 +419,9 @@ const OtherSetting = () => {
                 onChange={handleInputChange}
               />
               <Button
-                onClick={submitSystemName}
+                onClick={() => {
+                  void submitSystemName();
+                }}
                 loading={loadingInput['SystemName']}
               >
                 {t('设置系统名称')}
@@ -428,7 +432,12 @@ const OtherSetting = () => {
                 field={'Logo'}
                 onChange={handleInputChange}
               />
-              <Button onClick={submitLogo} loading={loadingInput['Logo']}>
+              <Button
+                onClick={() => {
+                  void submitLogo();
+                }}
+                loading={loadingInput['Logo']}
+              >
                 {t('设置 Logo')}
               </Button>
               <Form.TextArea
@@ -442,7 +451,9 @@ const OtherSetting = () => {
                 autosize={{ minRows: 6, maxRows: 12 }}
               />
               <Button
-                onClick={() => submitOption('HomePageContent')}
+                onClick={() => {
+                  void submitOption('HomePageContent');
+                }}
                 loading={loadingInput['HomePageContent']}
               >
                 {t('设置首页内容')}
@@ -457,7 +468,12 @@ const OtherSetting = () => {
                 style={{ fontFamily: 'JetBrains Mono, Consolas' }}
                 autosize={{ minRows: 6, maxRows: 12 }}
               />
-              <Button onClick={submitAbout} loading={loadingInput['About']}>
+              <Button
+                onClick={() => {
+                  void submitAbout();
+                }}
+                loading={loadingInput['About']}
+              >
                 {t('设置关于')}
               </Button>
               {/*  */}
@@ -478,13 +494,29 @@ const OtherSetting = () => {
                 field={'Footer'}
                 onChange={handleInputChange}
               />
-              <Button onClick={submitFooter} loading={loadingInput['Footer']}>
+              <Button
+                onClick={() => {
+                  void submitFooter();
+                }}
+                loading={loadingInput['Footer']}
+              >
                 {t('设置页脚')}
               </Button>
             </Form.Section>
           </Card>
         </Form>
       </Col>
+      {showNoticeEditor && NoticeEditor && (
+        <NoticeEditor
+          source={inputs.Notice ?? ''}
+          onCancel={() => setShowNoticeEditor(false)}
+          onApply={(value) => {
+            formAPISettingGeneral.current?.setValue('Notice', value);
+            setInputs((previous) => ({ ...previous, Notice: value }));
+            setShowNoticeEditor(false);
+          }}
+        />
+      )}
       <SystemUpdateDialog
         visible={showUpdateModal}
         onCancel={() => setShowUpdateModal(false)}

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "description": "Classic source is TypeScript-only. JavaScript configuration files outside src remain supported.",
+  "baselineProductionFiles": 471,
+  "baselineTestFiles": 48,
+  "baselineTestSupportFiles": 1,
+  "phase": "full-typescript",
+  "legacyFiles": []
+}

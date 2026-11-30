@@ -21,8 +21,15 @@ import React from 'react';
 import { Button, Badge } from '@douyinfe/semi-ui';
 import { Bell } from 'lucide-react';
 
-const NotificationButton = ({ unreadCount, onNoticeOpen, t }) => {
-  const buttonProps = {
+import type { ButtonProps } from '@douyinfe/semi-ui/lib/es/button';
+import type { NotificationButtonProps } from '../../../types/auth-layout';
+
+const NotificationButton = ({
+  unreadCount,
+  onNoticeOpen,
+  t,
+}: NotificationButtonProps): React.JSX.Element => {
+  const buttonProps: ButtonProps = {
     icon: <Bell size={18} />,
     'aria-label': t('系统公告'),
     onClick: onNoticeOpen,

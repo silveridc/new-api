@@ -22,10 +22,15 @@ import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import i18next from 'i18next';
 
-const toastError = vi.fn();
+interface ServerMessageTestError extends Error {
+  response?: { status: number; data: unknown };
+  message_key?: string;
+}
+
+const toastError = vi.fn<(...args: unknown[]) => void>();
 
 vi.mock('@douyinfe/semi-ui', () => ({
-  Toast: { error: (...args) => toastError(...args) },
+  Toast: { error: (...args: unknown[]) => toastError(...args) },
   Pagination: () => null,
 }));
 
@@ -34,10 +39,54 @@ vi.mock('react-toastify', () => ({
 }));
 
 import { getServerMessage, translateServerText } from '../serverMessage';
-import { showError } from '../utils';
+import { showError, verifyJSONPromise } from '../utils';
 
 const RATE_LIMIT_KEY =
   'Too many email requests. Please wait {{seconds}} seconds and try again.';
+
+describe('safe helper error contracts', () => {
+  it('keeps the exact string rejected by the Semi JSON validator', async () => {
+    await expect(verifyJSONPromise('{broken')).rejects.toBe(
+      '不是合法的 JSON 字符串',
+    );
+    await expect(
+      verifyJSONPromise('{"enabled":true}'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('does not log credentials from an Axios config while preserving the user-facing message', () => {
+    const diagnostic = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const canary = 'helper-password-secret-canary';
+    const error = Object.assign(
+      new Error('Request failed with status code 409'),
+      {
+        name: 'AxiosError',
+        config: {
+          headers: { Authorization: `Bearer ${canary}` },
+          data: JSON.stringify({ password: canary }),
+        },
+        request: { cookie: canary },
+        response: {
+          status: 409,
+          data: { message_key: 'Invalid authorization code' },
+        },
+      },
+    );
+    const originalLanguage = i18next.language;
+    i18next.language = 'zh';
+    try {
+      showError(error);
+      expect(toastError).toHaveBeenCalledWith('错误：授权码无效');
+      expect(diagnostic).toHaveBeenCalled();
+      expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(canary);
+    } finally {
+      i18next.language = originalLanguage;
+      diagnostic.mockRestore();
+    }
+  });
+});
 
 describe('server message translation for email rate limits', () => {
   const originalLanguage = i18next.language;
@@ -76,7 +125,9 @@ describe('server message translation for email rate limits', () => {
 
   it('shows the server message instead of the generic hint on HTTP 429', () => {
     i18next.language = 'zh';
-    const error = new Error('Request failed with status code 429');
+    const error: ServerMessageTestError = new Error(
+      'Request failed with status code 429',
+    );
     error.name = 'AxiosError';
     error.response = {
       status: 429,
@@ -96,7 +147,9 @@ describe('server message translation for email rate limits', () => {
 
   it('falls back to the generic hint on HTTP 429 without a known message key', () => {
     i18next.language = 'zh';
-    const error = new Error('Request failed with status code 429');
+    const error: ServerMessageTestError = new Error(
+      'Request failed with status code 429',
+    );
     error.name = 'AxiosError';
     error.response = { status: 429, data: { success: false } };
 
@@ -177,8 +230,12 @@ describe('showError status handling', () => {
   });
 
   // 断网、超时、DNS 失败的 axios 错误没有 response 属性，状态码无从读取。
-  const axiosError = (message, status, data) => {
-    const error = new Error(message);
+  const axiosError = (
+    message: string,
+    status?: number,
+    data?: unknown,
+  ): ServerMessageTestError => {
+    const error: ServerMessageTestError = new Error(message);
     error.name = 'AxiosError';
     if (status !== undefined) {
       error.response = { status, data };

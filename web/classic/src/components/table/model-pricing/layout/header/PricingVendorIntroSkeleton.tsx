@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { memo } from 'react';
+import { memo } from 'react';
+import type { CSSProperties, Key, ReactElement } from 'react';
 import { Card, Skeleton } from '@douyinfe/semi-ui';
 
 const THEME_COLORS = {
@@ -47,7 +48,9 @@ const SIZES = {
 };
 
 const SKELETON_STYLES = {
-  cover: (primaryColor) => ({
+  cover: (
+    primaryColor: string,
+  ): CSSProperties & { '--palette-primary-darkerChannel': string } => ({
     '--palette-primary-darkerChannel': primaryColor,
     backgroundImage: `linear-gradient(0deg, rgba(var(--palette-primary-darkerChannel) / 80%), rgba(var(--palette-primary-darkerChannel) / 80%)), url('/cover-4.webp')`,
     backgroundSize: 'cover',
@@ -70,7 +73,7 @@ const SKELETON_STYLES = {
     borderRadius: 4,
     backdropFilter: 'blur(4px)',
   },
-  avatar: (isAllVendors) => {
+  avatar: (isAllVendors: boolean): CSSProperties => {
     const colors = isAllVendors
       ? THEME_COLORS.allVendors
       : THEME_COLORS.specific;
@@ -92,12 +95,19 @@ const SKELETON_STYLES = {
   },
 };
 
-const createSkeletonRect = (style = {}, key = null) => (
-  <div key={key} className='animate-pulse' style={style} />
-);
+const createSkeletonRect = (
+  style: CSSProperties = {},
+  key: Key | null = null,
+): ReactElement => <div key={key} className='animate-pulse' style={style} />;
 
 const PricingVendorIntroSkeleton = memo(
-  ({ isAllVendors = false, isMobile = false }) => {
+  ({
+    isAllVendors = false,
+    isMobile = false,
+  }: {
+    isAllVendors?: boolean;
+    isMobile?: boolean;
+  }) => {
     const placeholder = (
       <Card
         className='!rounded-2xl shadow-sm border-0'

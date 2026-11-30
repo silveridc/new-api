@@ -34,6 +34,18 @@ import { Modal, Button, Input, Typography } from '@douyinfe/semi-ui';
  * @param {string} props.description - 验证描述文本
  * @param {string} props.placeholder - 输入框占位文本
  */
+export interface TwoFactorAuthModalProps {
+  visible: boolean;
+  code: string;
+  loading?: boolean;
+  onCodeChange: (code: string) => void;
+  onVerify: () => void;
+  onCancel: () => void;
+  title?: React.ReactNode;
+  description?: React.ReactNode;
+  placeholder?: string;
+}
+
 const TwoFactorAuthModal = ({
   visible,
   code,
@@ -44,10 +56,10 @@ const TwoFactorAuthModal = ({
   title,
   description,
   placeholder,
-}) => {
+}: TwoFactorAuthModalProps): React.ReactElement => {
   const { t } = useTranslation();
 
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && code && !loading) {
       onVerify();
     }

@@ -17,8 +17,22 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useMemo } from 'react';
-import { Modal, Button, Checkbox } from '@douyinfe/semi-ui';
+import { Button, Checkbox, Modal } from '@douyinfe/semi-ui';
+import type { TFunction } from 'i18next';
+import { useMemo } from 'react';
+import type {
+  DeploymentColumnKey,
+  DeploymentColumnKeys,
+  DeploymentVisibleColumns,
+} from '../../../../types/model-deployments';
+interface Props {
+  visible: boolean;
+  onCancel: () => void;
+  visibleColumns: DeploymentVisibleColumns;
+  onVisibleColumnsChange: (columns: DeploymentVisibleColumns) => void;
+  columnKeys: DeploymentColumnKeys;
+  t: TFunction;
+}
 
 const ColumnSelectorModal = ({
   visible,
@@ -27,7 +41,7 @@ const ColumnSelectorModal = ({
   onVisibleColumnsChange,
   columnKeys,
   t,
-}) => {
+}: Props) => {
   const columnOptions = useMemo(
     () => [
       { key: columnKeys.container_name, label: t('容器名称'), required: true },
@@ -40,7 +54,10 @@ const ColumnSelectorModal = ({
     [columnKeys, t],
   );
 
-  const handleColumnVisibilityChange = (key, checked) => {
+  const handleColumnVisibilityChange = (
+    key: DeploymentColumnKey,
+    checked: boolean | undefined,
+  ) => {
     const column = columnOptions.find((option) => option.key === key);
     if (column?.required) return;
     onVisibleColumnsChange({
@@ -49,7 +66,7 @@ const ColumnSelectorModal = ({
     });
   };
 
-  const handleSelectAll = (checked) => {
+  const handleSelectAll = (checked: boolean | undefined) => {
     const updated = { ...visibleColumns };
     columnOptions.forEach(({ key, required }) => {
       updated[key] = required ? true : checked;
@@ -58,10 +75,13 @@ const ColumnSelectorModal = ({
   };
 
   const handleReset = () => {
-    const defaults = columnOptions.reduce((acc, { key }) => {
-      acc[key] = true;
-      return acc;
-    }, {});
+    const defaults = columnOptions.reduce<DeploymentVisibleColumns>(
+      (acc, { key }) => {
+        acc[key] = true;
+        return acc;
+      },
+      {},
+    );
     onVisibleColumnsChange({
       ...visibleColumns,
       ...defaults,

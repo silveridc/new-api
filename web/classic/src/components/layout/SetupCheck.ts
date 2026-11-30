@@ -17,11 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useContext, useEffect } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { useContext, useEffect } from 'react';
+import type { ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { StatusContext } from '../../context/Status';
 
-const SetupCheck = ({ children }) => {
+const SetupCheck = ({ children }: { children?: ReactNode }): ReactNode => {
   const [statusState] = useContext(StatusContext);
   const location = useLocation();
 

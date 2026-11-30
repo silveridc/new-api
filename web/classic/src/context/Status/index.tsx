@@ -18,19 +18,29 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { Dispatch, ReactElement, ReactNode } from 'react';
 import { initialState, reducer } from './reducer';
+import type { StatusAction, StatusState } from './reducer';
 
-export const StatusContext = React.createContext({
-  state: initialState,
-  dispatch: () => null,
-});
+export type StatusContextValue = [
+  state: StatusState,
+  dispatch: Dispatch<StatusAction>,
+];
 
-export const StatusProvider = ({ children }) => {
+type StatusProviderProps = { children?: ReactNode };
+
+// All application consumers are nested under StatusProvider in src/index.jsx.
+export const StatusContext = React.createContext<StatusContextValue>([
+  initialState,
+  () => null,
+]);
+
+export const StatusProvider = (props: StatusProviderProps): ReactElement => {
   const [state, dispatch] = React.useReducer(reducer, initialState);
 
   return (
     <StatusContext.Provider value={[state, dispatch]}>
-      {children}
+      {props.children}
     </StatusContext.Provider>
   );
 };

@@ -17,19 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 
-const { API } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-    post: vi.fn(),
-  },
-}));
-
-vi.mock('../../helpers', () => ({
-  API,
-  translateServerText: (text) => `zh:${text}`,
-}));
+import { calls as API, transport } from './http';
+import type { VendorOperation } from '../vendors';
 
 import {
   VENDOR_ACTION,
@@ -50,7 +41,7 @@ const REFERENCED_BODY = {
   reference_counts: { 3: 2, 7: 5 },
 };
 
-const axiosError = (payload, status = 409) =>
+const axiosError = (payload: { message: string }, status = 409) =>
   Object.assign(new Error(payload.message), {
     name: 'AxiosError',
     response: { status, data: payload },
@@ -58,11 +49,11 @@ const axiosError = (payload, status = 409) =>
 
 describe('searchVendors', () => {
   beforeEach(() => {
-    API.get.mockReset();
+    transport.get.mockReset();
   });
 
   it('maps paging onto p / page_size and omits empty filters', async () => {
-    API.get.mockResolvedValue({
+    transport.get.mockResolvedValue({
       data: { success: true, data: { items: [{ id: 1 }], total: 1 } },
     });
 
@@ -76,7 +67,7 @@ describe('searchVendors', () => {
   });
 
   it('forwards keyword and association filters', async () => {
-    API.get.mockResolvedValue({
+    transport.get.mockResolvedValue({
       data: { success: true, data: { items: [], total: 0 } },
     });
 
@@ -97,12 +88,12 @@ describe('searchVendors', () => {
   });
 
   it('normalises a missing payload to an empty list', async () => {
-    API.get.mockResolvedValue({ data: { success: true } });
+    transport.get.mockResolvedValue({ data: { success: true } });
     await expect(searchVendors({})).resolves.toEqual({ items: [], total: 0 });
   });
 
   it('folds a failed payload into a coded error', async () => {
-    API.get.mockResolvedValue({
+    transport.get.mockResolvedValue({
       data: { success: false, message: 'vendor does not exist' },
     });
     await expect(searchVendors({ keyword: 'x' })).rejects.toMatchObject({
@@ -114,7 +105,7 @@ describe('searchVendors', () => {
 
 describe('vendor operations', () => {
   beforeEach(() => {
-    API.post.mockReset();
+    transport.post.mockReset();
   });
 
   it('posts preview and unwraps the returned version', async () => {
@@ -127,9 +118,11 @@ describe('vendor operations', () => {
       ],
       version: 'sha256-preview',
     };
-    API.post.mockResolvedValue({ data: { success: true, data: preview } });
+    transport.post.mockResolvedValue({
+      data: { success: true, data: preview },
+    });
 
-    const operation = {
+    const operation: VendorOperation = {
       action: VENDOR_ACTION.merge,
       vendor_ids: [3],
       model_ids: [],
@@ -143,14 +136,14 @@ describe('vendor operations', () => {
   });
 
   it('applies changes with the expected version', async () => {
-    API.post.mockResolvedValue({
+    transport.post.mockResolvedValue({
       data: {
         success: true,
         data: { updated_models: [11, 12], deleted_vendors: [3] },
       },
     });
 
-    const operation = {
+    const operation: VendorOperation = {
       action: VENDOR_ACTION.merge,
       vendor_ids: [3],
       model_ids: [],
@@ -165,7 +158,7 @@ describe('vendor operations', () => {
   });
 
   it('keeps 409 reference counts reachable for the caller', async () => {
-    API.post.mockRejectedValue(axiosError(REFERENCED_BODY));
+    transport.post.mockRejectedValue(axiosError(REFERENCED_BODY));
 
     await expect(
       applyVendorOperation({
@@ -180,18 +173,21 @@ describe('vendor operations', () => {
 
   it('rethrows transport errors without a response body', async () => {
     const networkError = new Error('Network Error');
-    API.post.mockRejectedValue(networkError);
+    transport.post.mockRejectedValue(networkError);
     await expect(previewVendorOperation({})).rejects.toBe(networkError);
   });
 });
 
 describe('getVendorErrorText', () => {
-  const t = (key, params) =>
+  const t = (key: string, params?: { count: number }) =>
     params === undefined ? key : `${key}${JSON.stringify(params)}`;
 
   // buildVendorError 的输出形态：code / referenceCounts 挂在 Error 上
-  const codedError = (code, message, referenceCounts = null) =>
-    Object.assign(new Error(message), { code, referenceCounts });
+  const codedError = (
+    code: string,
+    message: string,
+    referenceCounts: Record<string, number> | null = null,
+  ) => Object.assign(new Error(message), { code, referenceCounts });
 
   it('sums the model counts of every referenced vendor', () => {
     const error = codedError(
@@ -217,7 +213,7 @@ describe('getVendorErrorText', () => {
   it('translates plain server messages, then falls back', () => {
     expect(
       getVendorErrorText({ code: '', message: 'vendor name is required' }, t),
-    ).toBe('zh:vendor name is required');
+    ).toBe('vendor name is required');
     expect(getVendorErrorText({ code: '', message: '' }, t)).toBe('操作失败');
     expect(getVendorErrorText(undefined, t)).toBe('操作失败');
   });

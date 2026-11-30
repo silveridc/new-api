@@ -18,61 +18,32 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-  renderHookCompat as renderHook,
-  actAsync as act,
-  cleanupHookCompat,
-} from '@/hooks/channels/__tests__/renderHookCompat';
-
-const { API, showError, showSuccess } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-    post: vi.fn(),
-    put: vi.fn(),
-    delete: vi.fn(),
-  },
-  showError: vi.fn(),
-  showSuccess: vi.fn(),
-}));
-
-vi.mock('react-i18next', () => ({
-  // 保留 count，便于断言成功文案里的删除数取自后端 deleted_count
-  useTranslation: () => ({
-    t: (key, options) =>
-      options && options.count !== undefined ? `${key}:${options.count}` : key,
-  }),
-}));
-
-vi.mock('../../../helpers', () => ({
-  API,
-  showError,
-  showSuccess,
-}));
-
-vi.mock('../../../constants', () => ({
-  ITEMS_PER_PAGE: 10,
-}));
-
-vi.mock('../../common/useTableCompactMode', () => ({
-  useTableCompactMode: () => [false, vi.fn()],
-}));
+import { renderHook, act, cleanup } from '@testing-library/react';
+import { transport as API, calls } from '../../../services/__tests__/http';
+import * as helpers from '../../../helpers';
+import i18n from '../../../i18n/i18n';
+import type { ModelsData } from '../useModelsData';
+import type { ModelMetadataRow } from '../../../types/models-tokens';
 
 import { useModelsData } from '../useModelsData';
 
-const rows = [
-  { id: 3, model_name: 'gpt-4o', name_rule: 0 },
-  { id: 7, model_name: 'claude-3-5-sonnet', name_rule: 1 },
+const rows: ModelMetadataRow[] = [
+  { id: 3, key: 3, model_name: 'gpt-4o', name_rule: 0 },
+  { id: 7, key: 7, model_name: 'claude-3-5-sonnet', name_rule: 1 },
 ];
 
-const resp = (payload) =>
+const resp = (payload: unknown) =>
   Promise.resolve({ data: { success: true, data: payload } });
 
 const modelsListCalls = () =>
-  API.get.mock.calls.filter(([url]) => String(url).startsWith('/api/models/?'))
+  vi
+    .mocked(calls.get)
+    .mock.calls.filter(([url]) => String(url).startsWith('/api/models/?'))
     .length;
 
 const setup = () => {
-  API.get.mockImplementation((url) => {
+  API.get.mockImplementation((config) => {
+    const url = config.url;
     if (String(url).startsWith('/api/models/')) {
       return Promise.resolve({
         data: {
@@ -86,29 +57,30 @@ const setup = () => {
   return renderHook(() => useModelsData());
 };
 
-const selectRows = async (result, items = rows) => {
-  await act(async () => {
+const selectRows = (result: { current: ModelsData }, items = rows) => {
+  act(() => {
     result.current.setSelectedKeys(items);
   });
 };
 
 describe('useModelsData.batchDeleteModels 与专用批量删除端点契约', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('zh');
+    vi.spyOn(helpers, 'showError');
+    vi.spyOn(helpers, 'showSuccess');
     API.delete.mockClear();
     API.post.mockClear();
-    showError.mockClear();
-    showSuccess.mockClear();
   });
 
   afterEach(() => {
-    cleanupHookCompat();
+    cleanup();
   });
 
   it('改走 POST /api/models/delete 单事务端点，不再逐个 DELETE', async () => {
     const { result } = setup();
     await act(async () => {});
     API.post.mockReturnValue(resp({ deleted_count: 2, updated_channels: 1 }));
-    await selectRows(result);
+    selectRows(result);
 
     let success;
     await act(async () => {
@@ -119,13 +91,15 @@ describe('useModelsData.batchDeleteModels 与专用批量删除端点契约', ()
     });
 
     expect(success).toBe(true);
-    expect(API.post).toHaveBeenCalledWith('/api/models/delete', {
+    expect(calls.post).toHaveBeenCalledWith('/api/models/delete', {
       model_ids: [3, 7],
       remove_from_channels: true,
       remove_pricing: true,
     });
-    expect(API.delete).not.toHaveBeenCalled();
-    expect(showSuccess).toHaveBeenCalledWith('成功删除 {{count}} 个模型:2');
+    expect(calls.delete).not.toHaveBeenCalled();
+    expect(helpers.showSuccess).toHaveBeenCalledWith(
+      i18n.t('成功删除 {{count}} 个模型', { count: 2 }),
+    );
     expect(result.current.selectedKeys).toEqual([]);
   });
 
@@ -134,27 +108,29 @@ describe('useModelsData.batchDeleteModels 与专用批量删除端点契约', ()
     await act(async () => {});
     const before = modelsListCalls();
     API.post.mockReturnValue(resp({ deleted_count: 1, updated_channels: 0 }));
-    await selectRows(result);
+    selectRows(result);
 
     await act(async () => {
       await result.current.batchDeleteModels({});
     });
 
     expect(modelsListCalls()).toBeGreaterThan(before);
-    expect(showSuccess).toHaveBeenCalledWith('成功删除 {{count}} 个模型:1');
+    expect(helpers.showSuccess).toHaveBeenCalledWith(
+      i18n.t('成功删除 {{count}} 个模型', { count: 1 }),
+    );
   });
 
   it('未勾选清理项时两个开关都发 false', async () => {
     const { result } = setup();
     await act(async () => {});
     API.post.mockReturnValue(resp({ deleted_count: 1 }));
-    await selectRows(result, [rows[0]]);
+    selectRows(result, [rows[0]]);
 
     await act(async () => {
       await result.current.batchDeleteModels();
     });
 
-    expect(API.post).toHaveBeenCalledWith('/api/models/delete', {
+    expect(calls.post).toHaveBeenCalledWith('/api/models/delete', {
       model_ids: [3],
       remove_from_channels: false,
       remove_pricing: false,
@@ -173,7 +149,7 @@ describe('useModelsData.batchDeleteModels 与专用批量删除端点契约', ()
         },
       }),
     );
-    await selectRows(result);
+    selectRows(result);
 
     let success;
     await act(async () => {
@@ -183,10 +159,10 @@ describe('useModelsData.batchDeleteModels 与专用批量删除端点契约', ()
     });
 
     expect(success).toBe(false);
-    expect(showError).toHaveBeenCalledWith(
+    expect(helpers.showError).toHaveBeenCalledWith(
       'only exact-match models can be removed from channels',
     );
-    expect(showSuccess).not.toHaveBeenCalled();
+    expect(helpers.showSuccess).not.toHaveBeenCalled();
     expect(result.current.selectedKeys).toHaveLength(2);
     expect(modelsListCalls()).toBe(before);
   });
@@ -205,7 +181,7 @@ describe('useModelsData.batchDeleteModels 与专用批量删除端点契约', ()
         },
       },
     });
-    await selectRows(result);
+    selectRows(result);
 
     let success;
     await act(async () => {
@@ -213,10 +189,10 @@ describe('useModelsData.batchDeleteModels 与专用批量删除端点契约', ()
     });
 
     expect(success).toBe(false);
-    expect(showError).toHaveBeenCalledWith(
+    expect(helpers.showError).toHaveBeenCalledWith(
       'Model pricing is managed by a super administrator.',
     );
-    expect(showSuccess).not.toHaveBeenCalled();
+    expect(helpers.showSuccess).not.toHaveBeenCalled();
   });
 
   it('未选择模型时不发请求', async () => {
@@ -229,7 +205,7 @@ describe('useModelsData.batchDeleteModels 与专用批量删除端点契约', ()
     });
 
     expect(success).toBe(false);
-    expect(API.post).not.toHaveBeenCalled();
-    expect(showError).toHaveBeenCalledWith('请至少选择一个模型');
+    expect(calls.post).not.toHaveBeenCalled();
+    expect(helpers.showError).toHaveBeenCalledWith('请至少选择一个模型');
   });
 });

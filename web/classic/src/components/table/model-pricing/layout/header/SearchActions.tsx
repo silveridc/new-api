@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { memo, useCallback } from 'react';
+import { memo, useCallback } from 'react';
+import type { PricingSearchActionsProps } from '../../../../../types/model-pricing';
 import { Input, Button, Switch, Select, Divider } from '@douyinfe/semi-ui';
 import { IconSearch, IconCopy, IconFilter } from '@douyinfe/semi-icons';
 
@@ -43,12 +44,12 @@ const SearchActions = memo(
     tokenUnit,
     setTokenUnit,
     t,
-  }) => {
+  }: PricingSearchActionsProps) => {
     const supportsCurrencyDisplay = siteDisplayType !== 'TOKENS';
 
     const handleCopyClick = useCallback(() => {
       if (copyText && selectedRowKeys.length > 0) {
-        copyText(selectedRowKeys);
+        void copyText(selectedRowKeys);
       }
     }, [copyText, selectedRowKeys]);
 
@@ -96,7 +97,9 @@ const SearchActions = memo(
             {/* 充值价格显示开关 */}
             {supportsCurrencyDisplay && (
               <div className='flex items-center gap-2'>
-                <span className='text-sm text-gray-600'>{t('充值价格显示')}</span>
+                <span className='text-sm text-gray-600'>
+                  {t('充值价格显示')}
+                </span>
                 <Switch
                   checked={showWithRecharge}
                   onChange={setShowWithRecharge}
@@ -108,7 +111,10 @@ const SearchActions = memo(
             {supportsCurrencyDisplay && showWithRecharge && (
               <Select
                 value={currency}
-                onChange={setCurrency}
+                onChange={(value: unknown) => {
+                  if (value === 'USD' || value === 'CNY' || value === 'CUSTOM')
+                    setCurrency(value);
+                }}
                 optionList={[
                   { value: 'USD', label: 'USD' },
                   { value: 'CNY', label: 'CNY' },

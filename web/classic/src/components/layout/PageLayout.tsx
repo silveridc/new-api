@@ -45,6 +45,9 @@ import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 import { useLocation } from 'react-router-dom';
 import { normalizeLanguage } from '../../i18n/language';
+import type { Status } from '../../types/status';
+import { isRecord, readApiBody } from '../../types/auth-layout';
+
 const { Sider, Content, Header } = Layout;
 
 const PageLayout = () => {
@@ -59,6 +62,7 @@ const PageLayout = () => {
   const cardProPages = [
     '/console/channel',
     '/console/log',
+    '/console/audit',
     '/console/redemption',
     '/console/user',
     '/console/token',
@@ -101,28 +105,30 @@ const PageLayout = () => {
   const loadStatus = async () => {
     try {
       const res = await API.get('/api/status');
-      const { success, data } = res.data;
-      if (success) {
-        statusDispatch({ type: 'set', payload: data });
-        setStatusData(data);
+      const { success, data } = readApiBody(res.data);
+      if (success && isRecord(data)) {
+        const status: Status = data;
+        statusDispatch({ type: 'set', payload: status });
+        setStatusData(status);
       } else {
         showError('Unable to connect to server');
       }
-    } catch (error) {
+    } catch {
       showError('Failed to load status');
     }
   };
 
   useEffect(() => {
     void loadUser();
-    loadStatus().catch(console.error);
-    let systemName = getSystemName();
+    void loadStatus();
+    const systemName = getSystemName();
     if (systemName) {
       document.title = systemName;
     }
-    let logo = getLogo();
+    const logo = getLogo();
     if (logo) {
-      let linkElement = document.querySelector("link[rel~='icon']");
+      const linkElement =
+        document.querySelector<HTMLLinkElement>("link[rel~='icon']");
       if (linkElement) {
         linkElement.href = logo;
       }
@@ -132,11 +138,13 @@ const PageLayout = () => {
   useEffect(() => {
     let preferredLang;
 
-    if (userState?.user?.setting) {
+    if (typeof userState.user?.setting === 'string' && userState.user.setting) {
       try {
-        const settings = JSON.parse(userState.user.setting);
-        preferredLang = normalizeLanguage(settings.language);
-      } catch (e) {
+        const settings: unknown = JSON.parse(userState.user.setting);
+        if (isRecord(settings) && typeof settings.language === 'string') {
+          preferredLang = normalizeLanguage(settings.language);
+        }
+      } catch {
         // Ignore parse errors
       }
     }
@@ -151,19 +159,10 @@ const PageLayout = () => {
     if (preferredLang) {
       localStorage.setItem('i18nextLng', preferredLang);
       if (preferredLang !== i18n.language) {
-        i18n.changeLanguage(preferredLang);
+        void i18n.changeLanguage(preferredLang);
       }
     }
   }, [i18n, userState?.user?.setting]);
-
-  // zhaoyj add: 只在站点入口按生效界面分流，深层链接不动，避免把正在旧版子页面工作的用户半路拽走。
-  // 只认服务端算好的生效值（user.ui_variant 已包含系统默认与产物可用性判定）；未登录不跳，
-  // 否则两版入口判定会在用户还没加载完的空档里互相甩。
-  useEffect(() => {
-    if (location.pathname === '/' && userState?.user?.ui_variant === 'next') {
-      window.location.replace('/next/');
-    }
-  }, [location.pathname, userState?.user?.ui_variant]);
 
   return (
     <Layout

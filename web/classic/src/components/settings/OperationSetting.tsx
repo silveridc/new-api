@@ -27,10 +27,13 @@ import SettingsLog from '../../pages/Setting/Operation/SettingsLog';
 import SettingsMonitoring from '../../pages/Setting/Operation/SettingsMonitoring';
 import SettingsCreditLimit from '../../pages/Setting/Operation/SettingsCreditLimit';
 import SettingsCheckin from '../../pages/Setting/Operation/SettingsCheckin';
-import { API, showError, toBoolean } from '../../helpers';
+import { showError, toBoolean } from '../../helpers';
+
+import { getSettingsOptions } from './settingsData';
+import type { SettingsOptionMap } from '../../types/settings-pages';
 
 const OperationSetting = () => {
-  let [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<SettingsOptionMap>({
     /* 额度相关 */
     QuotaForNewUser: 0,
     PreConsumedQuota: 0,
@@ -47,7 +50,6 @@ const OperationSetting = () => {
     'general_setting.quota_display_type': 'USD',
     DisplayTokenStatEnabled: false,
     DefaultCollapseSidebar: false,
-    DefaultUiVariant: 'classic',
     DemoSiteEnabled: false,
     SelfUseModeEnabled: false,
 
@@ -65,6 +67,7 @@ const OperationSetting = () => {
     /* 日志设置 */
     LogConsumeEnabled: false,
     RecordIpLogEnabled: false,
+    SentryChannelErrorsEnabled: false,
 
     /* 监控设置 */
     ChannelDisableThreshold: 0,
@@ -85,13 +88,14 @@ const OperationSetting = () => {
     'token_setting.max_user_tokens': 1000,
   });
 
-  let [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const getOptions = async () => {
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {};
+      const newInputs: SettingsOptionMap = {
+        SentryChannelErrorsEnabled: false,
+      };
       data.forEach((item) => {
         if (typeof inputs[item.key] === 'boolean') {
           newInputs[item.key] = toBoolean(item.value);
@@ -110,7 +114,7 @@ const OperationSetting = () => {
       setLoading(true);
       await getOptions();
       // showSuccess('刷新成功');
-    } catch (error) {
+    } catch {
       showError('刷新失败');
     } finally {
       setLoading(false);
@@ -118,7 +122,7 @@ const OperationSetting = () => {
   }
 
   useEffect(() => {
-    onRefresh();
+    void onRefresh();
   }, []);
 
   return (

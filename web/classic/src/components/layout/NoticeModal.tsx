@@ -36,13 +36,25 @@ import {
 import { StatusContext } from '../../context/Status';
 import { Bell, Megaphone } from 'lucide-react';
 
+import type { TimelineItemProps } from '@douyinfe/semi-ui/lib/es/timeline/item';
+import type { StatusAnnouncement } from '../../types/status';
+import { readApiBody, responseErrorMessage } from '../../types/auth-layout';
+
+interface NoticeModalProps {
+  visible: boolean;
+  onClose: () => void;
+  isMobile: boolean;
+  defaultTab?: string;
+  unreadKeys?: string[];
+}
+
 const NoticeModal = ({
   visible,
   onClose,
   isMobile,
   defaultTab = 'inApp',
   unreadKeys = [],
-}) => {
+}: NoticeModalProps): React.JSX.Element => {
   const { t } = useTranslation();
   const [noticeContent, setNoticeContent] = useState('');
   const [loading, setLoading] = useState(false);
@@ -54,7 +66,7 @@ const NoticeModal = ({
 
   const unreadSet = useMemo(() => new Set(unreadKeys), [unreadKeys]);
 
-  const getKeyForItem = (item) =>
+  const getKeyForItem = (item: StatusAnnouncement): string =>
     `${item?.publishDate || ''}-${(item?.content || '').slice(0, 30)}`;
 
   const processedAnnouncements = useMemo(() => {
@@ -64,13 +76,14 @@ const NoticeModal = ({
         pubDate && !isNaN(pubDate.getTime())
           ? `${pubDate.getFullYear()}-${String(pubDate.getMonth() + 1).padStart(2, '0')}-${String(pubDate.getDate()).padStart(2, '0')} ${String(pubDate.getHours()).padStart(2, '0')}:${String(pubDate.getMinutes()).padStart(2, '0')}`
           : item?.publishDate || '';
+      const relative: unknown = getRelativeTime(item.publishDate);
       return {
         key: getKeyForItem(item),
-        type: item.type || 'default',
+        type: typeof item.type === 'string' ? item.type : 'default',
         time: absoluteTime,
         content: item.content,
-        extra: item.extra,
-        relative: getRelativeTime(item.publishDate),
+        extra: typeof item.extra === 'string' ? item.extra : '',
+        relative: typeof relative === 'string' ? relative : '',
         isUnread: unreadSet.has(getKeyForItem(item)),
       };
     });
@@ -86,8 +99,8 @@ const NoticeModal = ({
     setLoading(true);
     try {
       const res = await API.get('/api/notice');
-      const { success, message, data } = res.data;
-      if (success) {
+      const { success, message, data } = readApiBody(res.data);
+      if (success && typeof data === 'string') {
         if (data !== '') {
           const htmlNotice = marked.parse(data);
           setNoticeContent(htmlNotice);
@@ -98,7 +111,7 @@ const NoticeModal = ({
         showError(message);
       }
     } catch (error) {
-      showError(error.message);
+      showError(responseErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -106,7 +119,7 @@ const NoticeModal = ({
 
   useEffect(() => {
     if (visible) {
-      displayNotice();
+      void displayNotice();
     }
   }, [visible]);
 
@@ -172,10 +185,17 @@ const NoticeModal = ({
           {processedAnnouncements.map((item, idx) => {
             const htmlContent = marked.parse(item.content || '');
             const htmlExtra = item.extra ? marked.parse(item.extra) : '';
+            const timelineType: TimelineItemProps['type'] =
+              item.type === 'ongoing' ||
+              item.type === 'success' ||
+              item.type === 'warning' ||
+              item.type === 'error'
+                ? item.type
+                : 'default';
             return (
               <Timeline.Item
                 key={idx}
-                type={item.type}
+                type={timelineType}
                 time={`${item.relative ? item.relative + ' ' : ''}${item.time}`}
                 extra={
                   item.extra ? (

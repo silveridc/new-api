@@ -26,13 +26,15 @@ import { TABLE_COMPACT_MODES_KEY } from '../../constants';
  * 返回 [compactMode, setCompactMode]。
  * 内部使用 localStorage 保存状态，并监听 storage 事件保持多标签页同步。
  */
-export function useTableCompactMode(tableKey = 'global') {
-  const [compactMode, setCompactModeState] = useState(() =>
+export function useTableCompactMode(
+  tableKey = 'global',
+): [boolean, (value: boolean) => void] {
+  const [compactMode, setCompactModeState] = useState<boolean>(() =>
     getTableCompactMode(tableKey),
   );
 
   const setCompactMode = useCallback(
-    (value) => {
+    (value: boolean) => {
       setCompactModeState(value);
       setTableCompactMode(value, tableKey);
     },
@@ -40,11 +42,15 @@ export function useTableCompactMode(tableKey = 'global') {
   );
 
   useEffect(() => {
-    const handleStorage = (e) => {
+    const handleStorage = (e: StorageEvent) => {
       if (e.key === TABLE_COMPACT_MODES_KEY) {
         try {
-          const modes = JSON.parse(e.newValue || '{}');
-          setCompactModeState(!!modes[tableKey]);
+          const modes: unknown = JSON.parse(e.newValue || '{}');
+          const value =
+            modes !== null && typeof modes === 'object'
+              ? (Reflect.get(modes, tableKey) as unknown)
+              : undefined;
+          setCompactModeState(Boolean(value));
         } catch {
           // ignore parse error
         }

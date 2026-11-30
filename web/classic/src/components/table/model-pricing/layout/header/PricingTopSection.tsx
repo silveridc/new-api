@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, memo } from 'react';
+import { useState, memo } from 'react';
+import type { PricingContentProps } from '../../../../../types/model-pricing';
 import PricingFilterModal from '../../modal/PricingFilterModal';
 import PricingVendorIntroWithSkeleton from './PricingVendorIntroWithSkeleton';
 import SearchActions from './SearchActions';
@@ -48,7 +49,7 @@ const PricingTopSection = memo(
     tokenUnit,
     setTokenUnit,
     t,
-  }) => {
+  }: PricingContentProps) => {
     const [showFilterModal, setShowFilterModal] = useState(false);
 
     return (

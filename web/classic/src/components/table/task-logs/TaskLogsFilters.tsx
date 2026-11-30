@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { TaskLogsData } from '../../../hooks/task-logs/useTaskLogsData';
+import type { TaskLogFormValues } from '../../../types/logs';
 import { Button, Form } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
 
@@ -32,12 +34,24 @@ const TaskLogsFilters = ({
   loading,
   isAdminUser,
   t,
-}) => {
+}: Pick<
+  TaskLogsData,
+  | 'formInitValues'
+  | 'setFormApi'
+  | 'refresh'
+  | 'setShowColumnSelector'
+  | 'formApi'
+  | 'loading'
+  | 'isAdminUser'
+  | 't'
+>) => {
   return (
-    <Form
+    <Form<TaskLogFormValues>
       initValues={formInitValues}
       getFormApi={(api) => setFormApi(api)}
-      onSubmit={refresh}
+      onSubmit={() => {
+        void refresh();
+      }}
       allowEmpty={true}
       autoComplete='off'
       layout='vertical'
@@ -106,7 +120,7 @@ const TaskLogsFilters = ({
                   formApi.reset();
                   // 重置后立即查询，使用setTimeout确保表单重置完成
                   setTimeout(() => {
-                    refresh();
+                    void refresh();
                   }, 100);
                 }
               }}

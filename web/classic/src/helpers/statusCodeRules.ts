@@ -16,7 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-export function parseHttpStatusCodeRules(input) {
+export interface HttpStatusRange {
+  start: number;
+  end: number;
+}
+export interface HttpStatusCodeRules {
+  ok: boolean;
+  ranges: HttpStatusRange[];
+  tokens: string[];
+  normalized: string;
+  invalidTokens: string[];
+}
+
+export function parseHttpStatusCodeRules(
+  input: string | number | null | undefined,
+): HttpStatusCodeRules {
   const raw = (input ?? '').toString().trim();
   if (raw.length === 0) {
     return {
@@ -67,7 +81,7 @@ export function parseHttpStatusCodeRules(input) {
   };
 }
 
-function parseToken(token) {
+function parseToken(token: string): HttpStatusRange | null {
   const cleaned = (token ?? '').toString().trim().replaceAll(' ', '');
   if (!cleaned) return null;
 
@@ -91,11 +105,11 @@ function parseToken(token) {
   return { start: code, end: code };
 }
 
-function isNumber(s) {
+function isNumber(s: unknown): s is string {
   return typeof s === 'string' && /^\d+$/.test(s);
 }
 
-function mergeRanges(ranges) {
+function mergeRanges(ranges: HttpStatusRange[]): HttpStatusRange[] {
   if (!Array.isArray(ranges) || ranges.length === 0) return [];
 
   const sorted = [...ranges].sort((a, b) =>

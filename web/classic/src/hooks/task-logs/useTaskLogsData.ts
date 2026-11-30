@@ -23,13 +23,32 @@ import { Modal } from '@douyinfe/semi-ui';
 import {
   API,
   copy,
-  isAdmin,
   showError,
   showSuccess,
   timestamp2string,
 } from '../../helpers';
 import { ITEMS_PER_PAGE } from '../../constants';
 import { useTableCompactMode } from '../common/useTableCompactMode';
+import { useAdminCapabilities } from '../common/useAdminCapabilities';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form/interface';
+import type {
+  TaskLogDTO,
+  TaskLogRow,
+  TaskLogFormValues,
+  LogPage,
+  LogUserProfile,
+  AudioClip,
+} from '../../types/logs';
+import {
+  readColumnVisibility,
+  readLogResponse,
+  isLogPage,
+  isTaskLogDTO,
+  readLogUserProfile,
+} from '../../types/logs';
+import { isObject } from '../../services/dto';
+
+export type TaskLogsData = ReturnType<typeof useTaskLogsData>;
 
 export const useTaskLogsData = () => {
   const { t } = useTranslation();
@@ -52,14 +71,15 @@ export const useTaskLogsData = () => {
   };
 
   // Basic state
-  const [logs, setLogs] = useState([]);
+  const [logs, setLogs] = useState<TaskLogRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [activePage, setActivePage] = useState(1);
   const [logCount, setLogCount] = useState(0);
   const [pageSize, setPageSize] = useState(ITEMS_PER_PAGE);
 
   // User and admin
-  const isAdminUser = isAdmin();
+  const { can } = useAdminCapabilities();
+  const isAdminUser = can('log', 'read');
   // Role-specific storage key to prevent different roles from overwriting each other
   const STORAGE_KEY = isAdminUser
     ? 'task-logs-table-columns-admin'
@@ -75,7 +95,7 @@ export const useTaskLogsData = () => {
 
   // Audio preview modal state
   const [isAudioModalOpen, setIsAudioModalOpen] = useState(false);
-  const [audioClips, setAudioClips] = useState([]);
+  const [audioClips, setAudioClips] = useState<AudioClip[]>([]);
 
   // 任务产物（/api/task/:task_id/artifacts）弹窗状态
   const [isArtifactsModalOpen, setIsArtifactsModalOpen] = useState(false);
@@ -83,12 +103,14 @@ export const useTaskLogsData = () => {
 
   // User info modal state
   const [showUserInfo, setShowUserInfoModal] = useState(false);
-  const [userInfoData, setUserInfoData] = useState(null);
+  const [userInfoData, setUserInfoData] = useState<LogUserProfile | null>(null);
 
   // Form state
-  const [formApi, setFormApi] = useState(null);
-  let now = new Date();
-  let zeroNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const [formApi, setFormApi] = useState<FormApi<TaskLogFormValues> | null>(
+    null,
+  );
+  const now = new Date();
+  const zeroNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
   const formInitValues = {
     channel_id: '',
@@ -100,7 +122,9 @@ export const useTaskLogsData = () => {
   };
 
   // Column visibility state
-  const [visibleColumns, setVisibleColumns] = useState({});
+  const [visibleColumns, setVisibleColumns] = useState<Record<string, boolean>>(
+    {},
+  );
   const [showColumnSelector, setShowColumnSelector] = useState(false);
 
   // Compact mode
@@ -111,9 +135,9 @@ export const useTaskLogsData = () => {
     const savedColumns = localStorage.getItem(STORAGE_KEY);
     if (savedColumns) {
       try {
-        const parsed = JSON.parse(savedColumns);
+        const parsed: unknown = JSON.parse(savedColumns);
         const defaults = getDefaultColumnVisibility();
-        const merged = { ...defaults, ...parsed };
+        const merged = { ...defaults, ...readColumnVisibility(parsed) };
 
         // For non-admin users, force-hide admin-only columns (does not touch admin settings)
         if (!isAdminUser) {
@@ -131,7 +155,7 @@ export const useTaskLogsData = () => {
   }, []);
 
   // Get default column visibility based on user role
-  const getDefaultColumnVisibility = () => {
+  const getDefaultColumnVisibility = (): Record<string, boolean> => {
     return {
       [COLUMN_KEYS.SUBMIT_TIME]: true,
       [COLUMN_KEYS.FINISH_TIME]: true,
@@ -157,15 +181,18 @@ export const useTaskLogsData = () => {
   };
 
   // Handle column visibility change
-  const handleColumnVisibilityChange = (columnKey, checked) => {
+  const handleColumnVisibilityChange = (
+    columnKey: string,
+    checked: boolean,
+  ) => {
     const updatedColumns = { ...visibleColumns, [columnKey]: checked };
     setVisibleColumns(updatedColumns);
   };
 
   // Handle "Select All" checkbox
-  const handleSelectAll = (checked) => {
-    const allKeys = Object.keys(COLUMN_KEYS).map((key) => COLUMN_KEYS[key]);
-    const updatedColumns = {};
+  const handleSelectAll = (checked: boolean) => {
+    const allKeys = Object.values(COLUMN_KEYS);
+    const updatedColumns: Record<string, boolean> = {};
 
     allKeys.forEach((key) => {
       if (
@@ -190,7 +217,7 @@ export const useTaskLogsData = () => {
 
   // Get form values helper function
   const getFormValues = () => {
-    const formValues = formApi ? formApi.getValues() : {};
+    const formValues: TaskLogFormValues = formApi ? formApi.getValues() : {};
 
     // 处理时间范围
     let start_timestamp = timestamp2string(zeroNow.getTime() / 1000);
@@ -214,7 +241,7 @@ export const useTaskLogsData = () => {
   };
 
   // Enrich logs data
-  const enrichLogs = (items) => {
+  const enrichLogs = (items: TaskLogDTO[]): TaskLogRow[] => {
     return items.map((log) => ({
       ...log,
       timestamp2string: timestamp2string(log.created_at),
@@ -223,7 +250,7 @@ export const useTaskLogsData = () => {
   };
 
   // Sync page data
-  const syncPageData = (payload) => {
+  const syncPageData = (payload: LogPage<TaskLogDTO>) => {
     const items = enrichLogs(payload.items || []);
     setLogs(items);
     setLogCount(payload.total || 0);
@@ -236,14 +263,17 @@ export const useTaskLogsData = () => {
     setLoading(true);
     const { channel_id, task_id, start_timestamp, end_timestamp } =
       getFormValues();
-    let localStartTimestamp = parseInt(Date.parse(start_timestamp) / 1000);
-    let localEndTimestamp = parseInt(Date.parse(end_timestamp) / 1000);
-    let url = isAdminUser
+    const localStartTimestamp = Math.trunc(Date.parse(start_timestamp) / 1000);
+    const localEndTimestamp = Math.trunc(Date.parse(end_timestamp) / 1000);
+    const url = isAdminUser
       ? `/api/task/?p=${page}&page_size=${size}&channel_id=${channel_id}&task_id=${task_id}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}`
       : `/api/task/self?p=${page}&page_size=${size}&task_id=${task_id}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}`;
     const res = await API.get(url);
-    const { success, message, data } = res.data;
-    if (success) {
+    const { success, message, data } = readLogResponse(
+      res.data,
+      (value): value is LogPage<TaskLogDTO> => isLogPage(value, isTaskLogDTO),
+    );
+    if (success && data) {
       syncPageData(data);
     } else {
       showError(message);
@@ -252,11 +282,11 @@ export const useTaskLogsData = () => {
   };
 
   // Page handlers
-  const handlePageChange = (page) => {
-    loadLogs(page, pageSize).then();
+  const handlePageChange = (page: number) => {
+    void loadLogs(page, pageSize);
   };
 
-  const handlePageSizeChange = async (size) => {
+  const handlePageSizeChange = async (size: number) => {
     localStorage.setItem('task-page-size', size + '');
     await loadLogs(1, size);
   };
@@ -267,7 +297,8 @@ export const useTaskLogsData = () => {
   };
 
   // Copy text function
-  const copyText = async (text) => {
+  const copyText = async (text: string | number) => {
+    text = String(text);
     if (await copy(text)) {
       showSuccess(t('已复制：') + text);
     } else {
@@ -276,49 +307,50 @@ export const useTaskLogsData = () => {
   };
 
   // Modal handlers
-  const openContentModal = (content) => {
+  const openContentModal = (content: string) => {
     setModalContent(content);
     setIsModalOpen(true);
   };
 
   // 新增：打开视频预览弹窗
-  const openVideoModal = (url) => {
+  const openVideoModal = (url: string) => {
     setVideoUrl(url);
     setIsVideoModalOpen(true);
   };
 
-  const openAudioModal = (clips) => {
+  const openAudioModal = (clips: AudioClip[]) => {
     setAudioClips(clips);
     setIsAudioModalOpen(true);
   };
 
   // 任务产物弹窗：SUCCESS 且结果未丢弃的任务才可查看
-  const openArtifactsModal = (taskId) => {
+  const openArtifactsModal = (taskId: string) => {
     setArtifactsTaskId(taskId);
     setIsArtifactsModalOpen(true);
   };
 
   // User info function
-  const showUserInfoFunc = async (userId) => {
+  const showUserInfoFunc = async (userId: number | undefined) => {
     if (!isAdminUser) {
       return;
     }
     const res = await API.get(`/api/user/${userId}`);
-    const { success, message, data } = res.data;
-    if (success) {
-      setUserInfoData(data);
+    const payload = isObject(res.data) ? res.data : {};
+    const profile = readLogUserProfile(payload.data);
+    if (payload.success && profile) {
+      setUserInfoData(profile);
       setShowUserInfoModal(true);
     } else {
-      showError(message);
+      showError(payload.message);
     }
   };
 
   // Initialize data
   useEffect(() => {
     const localPageSize =
-      parseInt(localStorage.getItem('task-page-size')) || ITEMS_PER_PAGE;
+      parseInt(localStorage.getItem('task-page-size') || '') || ITEMS_PER_PAGE;
     setPageSize(localPageSize);
-    loadLogs(1, localPageSize).then();
+    void loadLogs(1, localPageSize);
   }, []);
 
   return {

@@ -20,6 +20,15 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useEffect, useState } from 'react';
 import { Button, Modal, Switch, Typography } from '@douyinfe/semi-ui';
 
+import type { TFunction } from 'i18next';
+interface ResetQuotaModalProps {
+  visible: boolean;
+  description: React.ReactNode;
+  onConfirm: (advanceResetTime: boolean) => Promise<void>;
+  onCancel: () => void;
+  t: TFunction;
+}
+
 const { Text } = Typography;
 
 /**
@@ -29,7 +38,13 @@ const { Text } = Typography;
  * 关闭时机由调用方决定（onConfirm 成功才关），所以这里用自定义 footer，
  * 不依赖 Semi 对 onOk 返回 Promise 的处理方式。
  */
-const ResetQuotaModal = ({ visible, description, onConfirm, onCancel, t }) => {
+const ResetQuotaModal = ({
+  visible,
+  description,
+  onConfirm,
+  onCancel,
+  t,
+}: ResetQuotaModalProps) => {
   const [advanceResetTime, setAdvanceResetTime] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -64,7 +79,9 @@ const ResetQuotaModal = ({ visible, description, onConfirm, onCancel, t }) => {
             theme='solid'
             type='danger'
             loading={submitting}
-            onClick={handleConfirm}
+            onClick={() => {
+              void handleConfirm();
+            }}
           >
             {t('确认重置')}
           </Button>

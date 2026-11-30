@@ -17,6 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type { ModelUsageData, BillingPluginVariant } from './usageSchema';
+
+export interface BillingModeModel extends ModelUsageData {
+  billing_expr?: string;
+  quota_type?: number;
+  billing_plugin_variants?: BillingPluginVariant[] | null;
+}
+export interface BillingModeTag {
+  mode: 'task' | 'dynamic' | 'token' | 'per_request';
+  text: string;
+  color: 'blue' | 'amber' | 'violet' | 'teal';
+}
+
 /**
  * 模型计费模式判定。契约来源：
  * - 新版前端 web/src/features/pricing/lib/billing-mode.ts（优先级）
@@ -27,12 +40,16 @@ For commercial licensing, please contact support@quantumnous.com
  * 优先级：任务计费 > 动态计费 > 按量计费 > 按次计费。
  */
 
-const hasTaskUsageSchema = (model) => {
+const hasTaskUsageSchema = (
+  model: BillingModeModel | null | undefined,
+): boolean => {
   const schema = model?.billing_usage_schema;
-  return Boolean(schema) && Object.keys(schema).length > 0;
+  return Boolean(schema && Object.keys(schema).length > 0);
 };
 
-const isDynamicPricingModel = (model) => {
+const isDynamicPricingModel = (
+  model: BillingModeModel | null | undefined,
+): boolean => {
   const variants = Array.isArray(model?.billing_plugin_variants)
     ? model.billing_plugin_variants
     : [];
@@ -48,7 +65,10 @@ const isDynamicPricingModel = (model) => {
 /**
  * 返回 { mode, text, color }；quota_type 缺失或异常时返回 null，由调用方展示 '-'。
  */
-export function getBillingModeTag(model, t) {
+export function getBillingModeTag(
+  model: BillingModeModel | null | undefined,
+  t: (key: string) => string,
+): BillingModeTag | null {
   if (hasTaskUsageSchema(model)) {
     return { mode: 'task', text: t('任务计费'), color: 'blue' };
   }

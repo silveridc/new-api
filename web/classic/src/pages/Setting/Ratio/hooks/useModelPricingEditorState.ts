@@ -16,8 +16,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useMemo, useState, useRef } from 'react';
+import type { TFunction } from 'i18next';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { API, showError, showInfo, showSuccess } from '../../../../helpers';
+import { isObject, serviceText } from '../../../../services/dto';
+import { responseErrorMessage } from '../../../../types/auth-layout';
+import type {
+  SettingsDataResponse,
+  SettingsOptionValue,
+} from '../../../../types/settings-pages';
+import type {
+  ModelBillingMode,
+  ModelPricingSourceMaps,
+  NumericPriceField,
+  NumericPriceKey,
+  OptionalPriceField,
+  OptionalPriceToggles,
+  PricingChange,
+  PricingEditorHookProps,
+  PricingEditorModel,
+  PricingKey,
+  PricingReview,
+  PricingSnapshot,
+  PricingSnapshotEntry,
+  PricingValues,
+} from '../../../../types/settings-pricing';
 import {
   combineBillingExpr,
   splitBillingExprAndRequestRules,
@@ -25,12 +48,12 @@ import {
 
 export const PAGE_SIZE = 10;
 export const PRICE_SUFFIX = '$/1M tokens';
-const EMPTY_CANDIDATE_MODEL_NAMES = [];
+const EMPTY_CANDIDATE_MODEL_NAMES: string[] = [];
 
 // 新版后端 model_pricing 契约支持的定价键。提交时只把这些键的变更
 // 以 PATCH /api/option/model_pricing 的形式发给后端，其它管理员配置
 // 与插件 override 通过在服务端配置快照上做合并来保留。
-const MODEL_PRICING_KEYS = [
+const MODEL_PRICING_KEYS: PricingKey[] = [
   'ModelPrice',
   'ModelRatio',
   'CompletionRatio',
@@ -43,7 +66,7 @@ const MODEL_PRICING_KEYS = [
   'billing_setting.billing_expr',
 ];
 
-const EMPTY_MODEL = {
+const EMPTY_MODEL: PricingEditorModel = {
   name: '',
   billingMode: 'per-token',
   fixedPrice: '',
@@ -72,10 +95,10 @@ const EMPTY_MODEL = {
 
 const NUMERIC_INPUT_REGEX = /^(\d+(\.\d*)?|\.\d*)?$/;
 
-export const hasValue = (value) =>
+export const hasValue = (value: unknown) =>
   value !== '' && value !== null && value !== undefined && value !== false;
 
-const toNumericString = (value) => {
+const toNumericString = (value: unknown) => {
   if (!hasValue(value) && value !== 0) {
     return '';
   }
@@ -83,7 +106,7 @@ const toNumericString = (value) => {
   return Number.isFinite(num) ? String(num) : '';
 };
 
-const toNumberOrNull = (value) => {
+const toNumberOrNull = (value: unknown) => {
   if (!hasValue(value) && value !== 0) {
     return null;
   }
@@ -91,7 +114,7 @@ const toNumberOrNull = (value) => {
   return Number.isFinite(num) ? num : null;
 };
 
-const formatNumber = (value) => {
+const formatNumber = (value: unknown) => {
   const num = toNumberOrNull(value);
   if (num === null) {
     return '';
@@ -99,32 +122,34 @@ const formatNumber = (value) => {
   return parseFloat(num.toFixed(12)).toString();
 };
 
-const toNormalizedNumber = (value) => {
+const toNormalizedNumber = (value: unknown) => {
   const formatted = formatNumber(value);
   return formatted === '' ? null : Number(formatted);
 };
 
-const parseOptionJSON = (rawValue) => {
-  if (!rawValue || rawValue.trim() === '') {
+const parseOptionJSON = (
+  rawValue: SettingsOptionValue | undefined,
+): Record<string, unknown> => {
+  if (!rawValue || String(rawValue).trim() === '') {
     return {};
   }
   try {
-    const parsed = JSON.parse(rawValue);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const parsed: unknown = JSON.parse(String(rawValue));
+    return isObject(parsed) ? parsed : {};
   } catch (error) {
     console.error('JSON解析错误:', error);
     return {};
   }
 };
 
-const ratioToBasePrice = (ratio) => {
+const ratioToBasePrice = (ratio: unknown) => {
   const num = toNumberOrNull(ratio);
   if (num === null) return '';
   return formatNumber(num * 2);
 };
 
-const normalizeCompletionRatioMeta = (rawMeta) => {
-  if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) {
+const normalizeCompletionRatioMeta = (rawMeta: unknown) => {
+  if (!isObject(rawMeta)) {
     return {
       locked: false,
       ratio: '',
@@ -137,10 +162,14 @@ const normalizeCompletionRatioMeta = (rawMeta) => {
   };
 };
 
-const buildModelState = (name, sourceMaps) => {
+const buildModelState = (
+  name: string,
+  sourceMaps: ModelPricingSourceMaps,
+): PricingEditorModel => {
   const billingMode = sourceMaps.ModelBillingMode?.[name];
   if (billingMode === 'tiered_expr') {
-    const fullBillingExpr = sourceMaps.ModelBillingExpr?.[name] || '';
+    const rawExpr = sourceMaps.ModelBillingExpr?.[name];
+    const fullBillingExpr = serviceText(rawExpr || '');
     const { billingExpr, requestRuleExpr } =
       splitBillingExprAndRequestRules(fullBillingExpr);
     return {
@@ -239,11 +268,15 @@ const buildModelState = (name, sourceMaps) => {
   };
 };
 
-export const isBasePricingUnset = (model) =>
+export const isBasePricingUnset = (model: PricingEditorModel) =>
   model.billingMode !== 'tiered_expr' &&
-  !hasValue(model.fixedPrice) && !hasValue(model.inputPrice);
+  !hasValue(model.fixedPrice) &&
+  !hasValue(model.inputPrice);
 
-export const getModelWarnings = (model, t) => {
+export const getModelWarnings = (
+  model: PricingEditorModel | null,
+  t: TFunction,
+) => {
   if (!model) {
     return [];
   }
@@ -304,11 +337,11 @@ export const getModelWarnings = (model, t) => {
   return warnings;
 };
 
-export const buildSummaryText = (model, t) => {
+export const buildSummaryText = (model: PricingEditorModel, t: TFunction) => {
   const requestRuleSuffix =
     model.billingMode === 'tiered_expr' && model.requestRuleExpr
-    ? `，${t('请求规则')}`
-    : '';
+      ? `，${t('请求规则')}`
+      : '';
   if (model.billingMode === 'tiered_expr') {
     const expr = model.billingExpr;
     if (!expr) return `${t('表达式计费')}${requestRuleSuffix}`;
@@ -340,7 +373,7 @@ export const buildSummaryText = (model, t) => {
   return `${t('未设置价格')}${requestRuleSuffix}`;
 };
 
-export const buildOptionalFieldToggles = (model) => ({
+export const buildOptionalFieldToggles = (model: PricingEditorModel) => ({
   completionPrice:
     model.completionRatioLocked || hasValue(model.completionPrice),
   cachePrice: hasValue(model.cachePrice),
@@ -352,8 +385,11 @@ export const buildOptionalFieldToggles = (model) => ({
 
 // 把单个模型序列化为定价键值对（仅包含非空值）。tiered_expr 模型同时
 // 记录 billing_mode / billing_expr；倍率值仍会序列化以兜底多实例同步延迟。
-const buildModelSerializedValues = (model, t) => {
-  const values = {};
+const buildModelSerializedValues = (
+  model: PricingEditorModel,
+  t: TFunction,
+): PricingValues => {
+  const values: PricingValues = {};
   if (model.billingMode === 'tiered_expr') {
     const finalBillingExpr = combineBillingExpr(
       model.billingExpr,
@@ -366,7 +402,9 @@ const buildModelSerializedValues = (model, t) => {
   }
   try {
     const serialized = serializeModel(model, t);
-    Object.entries(serialized).forEach(([key, value]) => {
+    Object.entries(serialized).forEach(([rawKey, value]) => {
+      const key = MODEL_PRICING_KEYS.find((known) => known === rawKey);
+      if (!key) return;
       if (value !== null) {
         values[key] = value;
       }
@@ -380,14 +418,19 @@ const buildModelSerializedValues = (model, t) => {
 };
 
 // 比较初始值与新值，返回发生变化的定价键（missing 与 undefined 等价）
-export const diffPricingValues = (oldValues, newValues) => {
-  const dirtyKeys = [];
+export const diffPricingValues = (
+  oldValues: PricingValues,
+  newValues: PricingValues,
+): PricingKey[] => {
+  const dirtyKeys: PricingKey[] = [];
   const keys = new Set([
     ...Object.keys(oldValues || {}),
     ...Object.keys(newValues || {}),
   ]);
-  keys.forEach((key) => {
-    if (!MODEL_PRICING_KEYS.includes(key)) {
+  keys.forEach((rawKey) => {
+    const key = MODEL_PRICING_KEYS.find((known) => known === rawKey);
+    if (!key) return;
+    if (!MODEL_PRICING_KEYS.some((known) => known === key)) {
       return;
     }
     const oldValue = oldValues?.[key];
@@ -401,8 +444,11 @@ export const diffPricingValues = (oldValues, newValues) => {
   return dirtyKeys;
 };
 
-const serializeModel = (model, t) => {
-  const result = {
+const serializeModel = (
+  model: PricingEditorModel,
+  t: TFunction,
+): Record<NumericPriceKey, number | null> => {
+  const result: Record<NumericPriceKey, number | null> = {
     ModelPrice: null,
     ModelRatio: null,
     CompletionRatio: null,
@@ -519,7 +565,10 @@ const serializeModel = (model, t) => {
   return result;
 };
 
-export const buildPreviewRows = (model, t) => {
+export const buildPreviewRows = (
+  model: PricingEditorModel | null,
+  t: TFunction,
+) => {
   if (!model) return [];
   const finalBillingExpr = combineBillingExpr(
     model.billingExpr,
@@ -691,29 +740,35 @@ export function useModelPricingEditorState({
   t,
   candidateModelNames = EMPTY_CANDIDATE_MODEL_NAMES,
   filterMode = 'all',
-}) {
-  const [models, setModels] = useState([]);
-  const [initialVisibleModelNames, setInitialVisibleModelNames] = useState([]);
+}: PricingEditorHookProps) {
+  const [models, setModels] = useState<PricingEditorModel[]>([]);
+  const [initialVisibleModelNames, setInitialVisibleModelNames] = useState<
+    string[]
+  >([]);
   const [selectedModelName, setSelectedModelName] = useState('');
-  const [selectedModelNames, setSelectedModelNames] = useState([]);
+  const [selectedModelNames, setSelectedModelNames] = useState<string[]>([]);
   const [searchText, setSearchText] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [conflictOnly, setConflictOnly] = useState(false);
-  const [optionalFieldToggles, setOptionalFieldToggles] = useState({});
+  const [optionalFieldToggles, setOptionalFieldToggles] = useState<
+    Record<string, OptionalPriceToggles>
+  >({});
 
   // 新版 model_pricing 契约：进入编辑器时拉取服务端快照（版本 + 已配置值），
   // 提交时只对 dirty 模型发 PATCH，避免覆盖全量 option。
-  const pricingSnapshotRef = useRef({});
+  const pricingSnapshotRef = useRef<Record<string, PricingSnapshotEntry>>({});
   const snapshotEmptyVersionRef = useRef('');
-  const initialSerializedRef = useRef({});
+  const initialSerializedRef = useRef<Record<string, PricingValues>>({});
 
   const fetchPricingSnapshot = async () => {
     try {
-      const res = await API.get('/api/option/model_pricing');
+      const res = await API.get<SettingsDataResponse<PricingSnapshot>>(
+        '/api/option/model_pricing',
+      );
       const payload = res?.data?.data;
       if (res?.data?.success && payload) {
-        const entriesByName = {};
+        const entriesByName: Record<string, PricingSnapshotEntry> = {};
         (payload.entries || []).forEach((entry) => {
           if (entry?.model_name) {
             entriesByName[entry.model_name] = entry;
@@ -728,7 +783,7 @@ export function useModelPricingEditorState({
   };
 
   useEffect(() => {
-    fetchPricingSnapshot();
+    void fetchPricingSnapshot();
     // 仅在进入编辑器（挂载）时拉取一次快照
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -744,8 +799,12 @@ export function useModelPricingEditorState({
       ImageRatio: parseOptionJSON(options.ImageRatio),
       AudioRatio: parseOptionJSON(options.AudioRatio),
       AudioCompletionRatio: parseOptionJSON(options.AudioCompletionRatio),
-      ModelBillingMode: parseOptionJSON(options['billing_setting.billing_mode']),
-      ModelBillingExpr: parseOptionJSON(options['billing_setting.billing_expr']),
+      ModelBillingMode: parseOptionJSON(
+        options['billing_setting.billing_mode'],
+      ),
+      ModelBillingExpr: parseOptionJSON(
+        options['billing_setting.billing_expr'],
+      ),
     };
 
     const names = new Set([
@@ -768,11 +827,11 @@ export function useModelPricingEditorState({
       .sort((a, b) => a.name.localeCompare(b.name));
 
     // 记录每个模型进入编辑器时的初始序列化值，作为 dirty 判断的基线
-    const initialSerialized = {};
+    const initialSerialized: Record<string, PricingValues> = {};
     nextModels.forEach((model) => {
       try {
         initialSerialized[model.name] = buildModelSerializedValues(model, t);
-      } catch (error) {
+      } catch (_error) {
         initialSerialized[model.name] = {};
       }
     });
@@ -787,7 +846,7 @@ export function useModelPricingEditorState({
         : nextModels.map((model) => model.name),
     );
     setOptionalFieldToggles(
-      nextModels.reduce((acc, model) => {
+      nextModels.reduce<Record<string, OptionalPriceToggles>>((acc, model) => {
         acc[model.name] = buildOptionalFieldToggles(model);
         return acc;
       }, {}),
@@ -864,7 +923,11 @@ export function useModelPricingEditorState({
     }
   }, [selectedModelName, visibleModels]);
 
-  const upsertModel = (name, updater) => {
+  const upsertModel = (
+    name: string,
+    updater:
+      PricingEditorModel | ((model: PricingEditorModel) => PricingEditorModel),
+  ) => {
     setModels((previous) =>
       previous.map((model) => {
         if (model.name !== name) return model;
@@ -873,7 +936,10 @@ export function useModelPricingEditorState({
     );
   };
 
-  const isOptionalFieldEnabled = (model, field) => {
+  const isOptionalFieldEnabled = (
+    model: PricingEditorModel | null,
+    field: OptionalPriceField,
+  ) => {
     if (!model) return false;
     const modelToggles = optionalFieldToggles[model.name];
     if (modelToggles && typeof modelToggles[field] === 'boolean') {
@@ -882,7 +948,11 @@ export function useModelPricingEditorState({
     return buildOptionalFieldToggles(model)[field];
   };
 
-  const updateOptionalFieldToggle = (modelName, field, checked) => {
+  const updateOptionalFieldToggle = (
+    modelName: string,
+    field: OptionalPriceField,
+    checked: boolean,
+  ) => {
     setOptionalFieldToggles((prev) => ({
       ...prev,
       [modelName]: {
@@ -892,7 +962,10 @@ export function useModelPricingEditorState({
     }));
   };
 
-  const handleOptionalFieldToggle = (field, checked) => {
+  const handleOptionalFieldToggle = (
+    field: OptionalPriceField,
+    checked: boolean,
+  ) => {
     if (!selectedModel) return;
 
     updateOptionalFieldToggle(selectedModel.name, field, checked);
@@ -920,7 +993,10 @@ export function useModelPricingEditorState({
     });
   };
 
-  const fillDerivedPricesFromBase = (model, nextInputPrice) => {
+  const fillDerivedPricesFromBase = (
+    model: PricingEditorModel,
+    nextInputPrice: string,
+  ): PricingEditorModel => {
     const baseNumber = toNumberOrNull(nextInputPrice);
     if (baseNumber === null) {
       return model;
@@ -965,7 +1041,10 @@ export function useModelPricingEditorState({
     };
   };
 
-  const handleNumericFieldChange = (field, value) => {
+  const handleNumericFieldChange = (
+    field: NumericPriceField,
+    value: string,
+  ) => {
     if (!selectedModel || !NUMERIC_INPUT_REGEX.test(value)) {
       return;
     }
@@ -981,7 +1060,7 @@ export function useModelPricingEditorState({
     });
   };
 
-  const handleBillingModeChange = (value) => {
+  const handleBillingModeChange = (value: ModelBillingMode) => {
     if (!selectedModel) return;
     upsertModel(selectedModel.name, (model) => {
       const next = { ...model, billingMode: value };
@@ -992,7 +1071,7 @@ export function useModelPricingEditorState({
     });
   };
 
-  const handleBillingExprChange = (newExpr) => {
+  const handleBillingExprChange = (newExpr: string) => {
     if (!selectedModel) return;
     upsertModel(selectedModel.name, (model) => ({
       ...model,
@@ -1000,7 +1079,7 @@ export function useModelPricingEditorState({
     }));
   };
 
-  const handleRequestRuleExprChange = (newExpr) => {
+  const handleRequestRuleExprChange = (newExpr: string) => {
     if (!selectedModel) return;
     upsertModel(selectedModel.name, (model) => ({
       ...model,
@@ -1008,7 +1087,7 @@ export function useModelPricingEditorState({
     }));
   };
 
-  const addModel = (modelName) => {
+  const addModel = (modelName: string) => {
     const trimmedName = modelName.trim();
     if (!trimmedName) {
       showError(t('请输入模型名称'));
@@ -1035,7 +1114,7 @@ export function useModelPricingEditorState({
     return true;
   };
 
-  const deleteModel = (name) => {
+  const deleteModel = (name: string) => {
     const nextModels = models.filter((model) => model.name !== name);
     setModels(nextModels);
     setOptionalFieldToggles((prev) => {
@@ -1129,20 +1208,24 @@ export function useModelPricingEditorState({
     return true;
   };
 
-  const [priceReview, setPriceReview] = useState(null);
+  const [priceReview, setPriceReview] = useState<PricingReview[] | null>(null);
 
-  const formatReviewValue = (value) => {
+  const formatReviewValue = (value: unknown) => {
     if (value === undefined || value === null || value === '') return t('空');
     if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
+    return typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean'
+      ? String(value)
+      : '';
   };
 
   const collectPricingChanges = () => {
     // 与服务端快照对比，只提交 dirty 模型；未编辑的模型配置
     // （含插件 override）保留在服务端，不再全量覆盖 option。
     const snapshotEntries = pricingSnapshotRef.current;
-    const changes = [];
-    const review = [];
+    const changes: PricingChange[] = [];
+    const review: PricingReview[] = [];
 
     for (const model of models) {
       const newValues = buildModelSerializedValues(model, t);
@@ -1202,14 +1285,13 @@ export function useModelPricingEditorState({
     try {
       let res;
       try {
-        res = await API.patch('/api/option/model_pricing', { changes });
+        res = await API.patch<SettingsDataResponse<PricingSnapshot>>(
+          '/api/option/model_pricing',
+          { changes },
+        );
       } catch (error) {
         // 版本冲突（409）等场景：保留用户草稿，不刷新、不重建模型
-        throw new Error(
-          error?.response?.data?.message ||
-            error?.message ||
-            t('保存失败，请重试'),
-        );
+        throw new Error(responseErrorMessage(error) || t('保存失败，请重试'));
       }
       if (!res?.data?.success) {
         throw new Error(res?.data?.message || t('保存失败，请重试'));
@@ -1219,10 +1301,12 @@ export function useModelPricingEditorState({
       setPriceReview(null);
       // 保存成功后同步服务端新版本，并刷新 option 数据重建基线
       await fetchPricingSnapshot();
-      await refresh();
+      await refresh?.();
     } catch (error) {
       console.error('保存失败:', error);
-      showError(error.message || t('保存失败，请重试'));
+      showError(
+        (error instanceof Error ? error.message : '') || t('保存失败，请重试'),
+      );
     } finally {
       setLoading(false);
     }

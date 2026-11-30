@@ -17,11 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Card, Button, Typography } from '@douyinfe/semi-ui';
+import { Button, Card, Typography } from '@douyinfe/semi-ui';
+import { AlertCircle, Server, Settings, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Settings, Server, AlertCircle, WifiOff } from 'lucide-react';
+
+import type { DeploymentAccessGuardProps } from '../../types/model-deployments';
 
 const { Title, Text } = Typography;
 
@@ -33,7 +34,7 @@ const DeploymentAccessGuard = ({
   connectionOk,
   connectionError,
   onRetry,
-}) => {
+}: DeploymentAccessGuardProps) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
 

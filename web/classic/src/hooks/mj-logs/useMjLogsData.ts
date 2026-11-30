@@ -23,13 +23,28 @@ import { Modal } from '@douyinfe/semi-ui';
 import {
   API,
   copy,
-  isAdmin,
   showError,
   showSuccess,
   timestamp2string,
 } from '../../helpers';
 import { ITEMS_PER_PAGE } from '../../constants';
 import { useTableCompactMode } from '../common/useTableCompactMode';
+import { useAdminCapabilities } from '../common/useAdminCapabilities';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form/interface';
+import type {
+  MjLogDTO,
+  MjLogRow,
+  MjLogFormValues,
+  LogPage,
+} from '../../types/logs';
+import {
+  readColumnVisibility,
+  readLogResponse,
+  isLogPage,
+  isMjLogDTO,
+} from '../../types/logs';
+
+export type MjLogsData = ReturnType<typeof useMjLogsData>;
 
 export const useMjLogsData = () => {
   const { t } = useTranslation();
@@ -51,7 +66,7 @@ export const useMjLogsData = () => {
   };
 
   // Basic state
-  const [logs, setLogs] = useState([]);
+  const [logs, setLogs] = useState<MjLogRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [activePage, setActivePage] = useState(1);
   const [logCount, setLogCount] = useState(0);
@@ -59,7 +74,8 @@ export const useMjLogsData = () => {
   const [showBanner, setShowBanner] = useState(false);
 
   // User and admin
-  const isAdminUser = isAdmin();
+  const { can } = useAdminCapabilities();
+  const isAdminUser = can('log', 'read');
   // Role-specific storage key to prevent different roles from overwriting each other
   const STORAGE_KEY = isAdminUser
     ? 'mj-logs-table-columns-admin'
@@ -72,8 +88,8 @@ export const useMjLogsData = () => {
   const [modalImageUrl, setModalImageUrl] = useState('');
 
   // Form state
-  const [formApi, setFormApi] = useState(null);
-  let now = new Date();
+  const [formApi, setFormApi] = useState<FormApi<MjLogFormValues> | null>(null);
+  const now = new Date();
   const formInitValues = {
     channel_id: '',
     mj_id: '',
@@ -84,7 +100,9 @@ export const useMjLogsData = () => {
   };
 
   // Column visibility state
-  const [visibleColumns, setVisibleColumns] = useState({});
+  const [visibleColumns, setVisibleColumns] = useState<Record<string, boolean>>(
+    {},
+  );
   const [showColumnSelector, setShowColumnSelector] = useState(false);
 
   // Compact mode
@@ -95,9 +113,9 @@ export const useMjLogsData = () => {
     const savedColumns = localStorage.getItem(STORAGE_KEY);
     if (savedColumns) {
       try {
-        const parsed = JSON.parse(savedColumns);
+        const parsed: unknown = JSON.parse(savedColumns);
         const defaults = getDefaultColumnVisibility();
-        const merged = { ...defaults, ...parsed };
+        const merged = { ...defaults, ...readColumnVisibility(parsed) };
 
         // For non-admin users, force-hide admin-only columns (does not touch admin settings)
         if (!isAdminUser) {
@@ -123,7 +141,7 @@ export const useMjLogsData = () => {
   }, []);
 
   // Get default column visibility based on user role
-  const getDefaultColumnVisibility = () => {
+  const getDefaultColumnVisibility = (): Record<string, boolean> => {
     return {
       [COLUMN_KEYS.SUBMIT_TIME]: true,
       [COLUMN_KEYS.DURATION]: true,
@@ -148,15 +166,18 @@ export const useMjLogsData = () => {
   };
 
   // Handle column visibility change
-  const handleColumnVisibilityChange = (columnKey, checked) => {
+  const handleColumnVisibilityChange = (
+    columnKey: string,
+    checked: boolean,
+  ) => {
     const updatedColumns = { ...visibleColumns, [columnKey]: checked };
     setVisibleColumns(updatedColumns);
   };
 
   // Handle "Select All" checkbox
-  const handleSelectAll = (checked) => {
-    const allKeys = Object.keys(COLUMN_KEYS).map((key) => COLUMN_KEYS[key]);
-    const updatedColumns = {};
+  const handleSelectAll = (checked: boolean) => {
+    const allKeys = Object.values(COLUMN_KEYS);
+    const updatedColumns: Record<string, boolean> = {};
 
     allKeys.forEach((key) => {
       if (
@@ -181,7 +202,7 @@ export const useMjLogsData = () => {
 
   // Get form values helper function
   const getFormValues = () => {
-    const formValues = formApi ? formApi.getValues() : {};
+    const formValues: MjLogFormValues = formApi ? formApi.getValues() : {};
 
     let start_timestamp = timestamp2string(now.getTime() / 1000 - 2592000);
     let end_timestamp = timestamp2string(now.getTime() / 1000 + 3600);
@@ -204,16 +225,16 @@ export const useMjLogsData = () => {
   };
 
   // Enrich logs data
-  const enrichLogs = (items) => {
+  const enrichLogs = (items: MjLogDTO[]): MjLogRow[] => {
     return items.map((log) => ({
       ...log,
-      timestamp2string: timestamp2string(log.created_at),
+      timestamp2string: timestamp2string(log.created_at ?? Number.NaN),
       key: '' + log.id,
     }));
   };
 
   // Sync page data
-  const syncPageData = (payload) => {
+  const syncPageData = (payload: LogPage<MjLogDTO>) => {
     const items = enrichLogs(payload.items || []);
     setLogs(items);
     setLogCount(payload.total || 0);
@@ -226,14 +247,17 @@ export const useMjLogsData = () => {
     setLoading(true);
     const { channel_id, mj_id, start_timestamp, end_timestamp } =
       getFormValues();
-    let localStartTimestamp = Date.parse(start_timestamp);
-    let localEndTimestamp = Date.parse(end_timestamp);
+    const localStartTimestamp = Date.parse(start_timestamp);
+    const localEndTimestamp = Date.parse(end_timestamp);
     const url = isAdminUser
       ? `/api/mj/?p=${page}&page_size=${size}&channel_id=${channel_id}&mj_id=${mj_id}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}`
       : `/api/mj/self/?p=${page}&page_size=${size}&mj_id=${mj_id}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}`;
     const res = await API.get(url);
-    const { success, message, data } = res.data;
-    if (success) {
+    const { success, message, data } = readLogResponse(
+      res.data,
+      (value): value is LogPage<MjLogDTO> => isLogPage(value, isMjLogDTO),
+    );
+    if (success && data) {
       syncPageData(data);
     } else {
       showError(message);
@@ -242,11 +266,11 @@ export const useMjLogsData = () => {
   };
 
   // Page handlers
-  const handlePageChange = (page) => {
-    loadLogs(page, pageSize).then();
+  const handlePageChange = (page: number) => {
+    void loadLogs(page, pageSize);
   };
 
-  const handlePageSizeChange = async (size) => {
+  const handlePageSizeChange = async (size: number) => {
     localStorage.setItem('mj-page-size', size + '');
     await loadLogs(1, size);
   };
@@ -257,7 +281,8 @@ export const useMjLogsData = () => {
   };
 
   // Copy text function
-  const copyText = async (text) => {
+  const copyText = async (text: string | number) => {
+    text = String(text);
     if (await copy(text)) {
       showSuccess(t('已复制：') + text);
     } else {
@@ -266,12 +291,12 @@ export const useMjLogsData = () => {
   };
 
   // Modal handlers
-  const openContentModal = (content) => {
+  const openContentModal = (content: string) => {
     setModalContent(content);
     setIsModalOpen(true);
   };
 
-  const openImageModal = (imageUrl) => {
+  const openImageModal = (imageUrl: string) => {
     setModalImageUrl(imageUrl);
     setIsModalOpenurl(true);
   };
@@ -279,9 +304,9 @@ export const useMjLogsData = () => {
   // Initialize data
   useEffect(() => {
     const localPageSize =
-      parseInt(localStorage.getItem('mj-page-size')) || ITEMS_PER_PAGE;
+      parseInt(localStorage.getItem('mj-page-size') || '') || ITEMS_PER_PAGE;
     setPageSize(localPageSize);
-    loadLogs(1, localPageSize).then();
+    void loadLogs(1, localPageSize);
   }, []);
 
   return {

@@ -20,7 +20,23 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Form, Tag, Typography } from '@douyinfe/semi-ui';
 
-export default function HttpStatusCodeRulesInput(props) {
+import type { CommonFieldProps } from '@douyinfe/semi-ui/lib/es/form';
+import type { InputProps } from '@douyinfe/semi-ui/lib/es/input';
+import type { HttpStatusCodeRules } from '../../helpers/statusCodeRules';
+
+type HttpStatusCodeRulesInputProps = Pick<
+  CommonFieldProps,
+  'label' | 'field' | 'extraText'
+> & {
+  placeholder?: string;
+  onChange?: InputProps['onChange'];
+  parsed?: HttpStatusCodeRules;
+  invalidText?: React.ReactNode;
+};
+
+export default function HttpStatusCodeRulesInput(
+  props: HttpStatusCodeRulesInputProps,
+) {
   const { Text } = Typography;
   const {
     label,

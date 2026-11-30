@@ -21,13 +21,19 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { API, showError, showSuccess } from '../../helpers';
 import { useTableCompactMode } from '../common/useTableCompactMode';
+import type { SubscriptionPlanRow } from '../../types/users-payments';
+import {
+  isSubscriptionPlanRow,
+  readDomainList,
+} from '../../types/users-payments';
+import { readDomainResponse, isDomainRecord } from '../../types/models-tokens';
 
 export const useSubscriptionsData = () => {
   const { t } = useTranslation();
   const [compactMode, setCompactMode] = useTableCompactMode('subscriptions');
 
   // State management
-  const [allPlans, setAllPlans] = useState([]);
+  const [allPlans, setAllPlans] = useState<SubscriptionPlanRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Pagination (client-side for now)
@@ -36,25 +42,30 @@ export const useSubscriptionsData = () => {
 
   // Drawer states
   const [showEdit, setShowEdit] = useState(false);
-  const [editingPlan, setEditingPlan] = useState(null);
-  const [sheetPlacement, setSheetPlacement] = useState('left'); // 'left' | 'right'
+  const [editingPlan, setEditingPlan] = useState<SubscriptionPlanRow | null>(
+    null,
+  );
+  const [sheetPlacement, setSheetPlacement] = useState<'left' | 'right'>(
+    'left',
+  ); // 'left' | 'right'
 
   // Load subscription plans
   const loadPlans = async () => {
     setLoading(true);
     try {
       const res = await API.get('/api/subscription/admin/plans');
-      if (res.data?.success) {
-        const next = res.data.data || [];
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const next = readDomainList(body.data, isSubscriptionPlanRow);
         setAllPlans(next);
 
         // Keep page in range after data changes
         const totalPages = Math.max(1, Math.ceil(next.length / pageSize));
         setActivePage((p) => Math.min(p || 1, totalPages));
       } else {
-        showError(res.data?.message || t('加载失败'));
+        showError(body.message || t('加载失败'));
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
     } finally {
       setLoading(false);
@@ -66,17 +77,20 @@ export const useSubscriptionsData = () => {
     await loadPlans();
   };
 
-  const handlePageChange = (page) => {
+  const handlePageChange = (page: number) => {
     setActivePage(page);
   };
 
-  const handlePageSizeChange = (size) => {
+  const handlePageSizeChange = (size: number) => {
     setPageSize(size);
     setActivePage(1);
   };
 
   // Update plan enabled status (single endpoint)
-  const setPlanEnabled = async (planRecordOrId, enabled) => {
+  const setPlanEnabled = async (
+    planRecordOrId: SubscriptionPlanRow | number,
+    enabled: boolean,
+  ) => {
     const planId =
       typeof planRecordOrId === 'number'
         ? planRecordOrId
@@ -87,13 +101,14 @@ export const useSubscriptionsData = () => {
       const res = await API.patch(`/api/subscription/admin/plans/${planId}`, {
         enabled: !!enabled,
       });
-      if (res.data?.success) {
+      const body = readDomainResponse(res.data);
+      if (body.success) {
         showSuccess(enabled ? t('已启用') : t('已禁用'));
         await loadPlans();
       } else {
-        showError(res.data?.message || t('操作失败'));
+        showError(body.message || t('操作失败'));
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
     } finally {
       setLoading(false);
@@ -103,7 +118,10 @@ export const useSubscriptionsData = () => {
   // 批量重置套餐下所有生效中订阅的已用额度。
   // 契约：POST /api/subscription/admin/plans/:id/subscriptions/reset（controller/subscription.go:487-515），
   // body 里的 plan_id 服务端忽略，只认 URL 上的 :id；advance_reset_time 缺省时后端按 true 处理。
-  const resetPlanQuota = async (planRecordOrId, advanceResetTime = true) => {
+  const resetPlanQuota = async (
+    planRecordOrId: SubscriptionPlanRow | number,
+    advanceResetTime = true,
+  ) => {
     const planId =
       typeof planRecordOrId === 'number'
         ? planRecordOrId
@@ -115,18 +133,21 @@ export const useSubscriptionsData = () => {
         `/api/subscription/admin/plans/${planId}/subscriptions/reset`,
         { advance_reset_time: !!advanceResetTime },
       );
-      if (res.data?.success) {
+      const body = readDomainResponse(res.data);
+      if (body.success) {
         showSuccess(
           t('已重置 {{num}} 个生效中的订阅', {
-            num: Number(res.data?.data?.reset_count || 0),
+            num: Number(
+              isDomainRecord(body.data) ? body.data.reset_count || 0 : 0,
+            ),
           }),
         );
         await loadPlans();
         return true;
       }
-      showError(res.data?.message || t('操作失败'));
+      showError(body.message || t('操作失败'));
       return false;
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
       return false;
     } finally {
@@ -146,7 +167,7 @@ export const useSubscriptionsData = () => {
     setShowEdit(true);
   };
 
-  const openEdit = (planRecord) => {
+  const openEdit = (planRecord: SubscriptionPlanRow) => {
     setSheetPlacement('right');
     setEditingPlan(planRecord);
     setShowEdit(true);
@@ -154,7 +175,7 @@ export const useSubscriptionsData = () => {
 
   // Initialize data on component mount
   useEffect(() => {
-    loadPlans();
+    void loadPlans();
   }, []);
 
   const planCount = allPlans.length;
@@ -199,3 +220,5 @@ export const useSubscriptionsData = () => {
     t,
   };
 };
+
+export type SubscriptionsData = ReturnType<typeof useSubscriptionsData>;

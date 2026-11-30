@@ -19,15 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { API } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-    post: vi.fn(),
-    delete: vi.fn(),
-  },
-}));
-
-vi.mock('../../helpers', () => ({ API }));
+import { calls as API, transport } from './http';
 
 import {
   PERF_HOURS_OPTIONS,
@@ -84,7 +76,7 @@ describe('performance service contract', () => {
         },
       ],
     };
-    API.get.mockResolvedValue({ data: { success: true, data: payload } });
+    transport.get.mockResolvedValue({ data: { success: true, data: payload } });
 
     const data = await getPerfSummary(6);
 
@@ -92,11 +84,13 @@ describe('performance service contract', () => {
       params: { hours: 6 },
     });
     expect(data).toEqual(payload);
-    expect(data.summary.avg_latency_ms).toBe(812);
+    expect(data?.summary?.avg_latency_ms).toBe(812);
   });
 
   it('surfaces backend errors from perf summary', async () => {
-    API.get.mockResolvedValue({ data: { success: false, message: 'boom' } });
+    transport.get.mockResolvedValue({
+      data: { success: false, message: 'boom' },
+    });
     await expect(getPerfSummary(24)).rejects.toThrow('boom');
   });
 
@@ -130,7 +124,7 @@ describe('performance service contract', () => {
         monitor_disk_threshold: 90,
       },
     };
-    API.get.mockResolvedValue({ data: { success: true, data: stats } });
+    transport.get.mockResolvedValue({ data: { success: true, data: stats } });
 
     await expect(getPerformanceStats()).resolves.toEqual(stats);
     expect(API.get).toHaveBeenCalledWith('/api/performance/stats');
@@ -138,10 +132,12 @@ describe('performance service contract', () => {
 
   it('issues Root maintenance actions to the /api/performance group', async () => {
     // router/api-router.go:248-253
-    API.delete.mockResolvedValue({
+    transport.delete.mockResolvedValue({
       data: { success: true, message: '不活跃的磁盘缓存已清理' },
     });
-    API.post.mockResolvedValue({ data: { success: true, message: 'GC 已执行' } });
+    transport.post.mockResolvedValue({
+      data: { success: true, message: 'GC 已执行' },
+    });
 
     await expect(clearDiskCache()).resolves.toBe('不活跃的磁盘缓存已清理');
     expect(API.delete).toHaveBeenCalledWith('/api/performance/disk_cache');
@@ -152,7 +148,9 @@ describe('performance service contract', () => {
     await forceGC();
     expect(API.post).toHaveBeenCalledWith('/api/performance/gc');
 
-    API.post.mockResolvedValue({ data: { success: false, message: 'no' } });
+    transport.post.mockResolvedValue({
+      data: { success: false, message: 'no' },
+    });
     await expect(forceGC()).rejects.toThrow('no');
   });
 
@@ -198,7 +196,7 @@ describe('performance service contract', () => {
       series: [{ ts: 1, success_rate: 99.01 }],
       groups: [],
     };
-    API.get.mockResolvedValue({ data: { success: true, data: payload } });
+    transport.get.mockResolvedValue({ data: { success: true, data: payload } });
 
     await expect(getPerfMetrics('gpt-4o')).resolves.toEqual(payload);
     expect(API.get).toHaveBeenCalledWith('/api/perf-metrics', {
@@ -215,7 +213,9 @@ describe('performance service contract', () => {
       params: { hours: 6, model: 'gpt-4o', group: 'vip' },
     });
 
-    API.get.mockResolvedValue({ data: { success: false, message: 'boom' } });
+    transport.get.mockResolvedValue({
+      data: { success: false, message: 'boom' },
+    });
     await expect(getPerfMetrics('gpt-4o')).rejects.toThrow('boom');
   });
 
@@ -243,7 +243,7 @@ describe('performance service contract', () => {
   });
 
   it('formats perf bucket times as local HH:mm', () => {
-    const localTs = (hour, minute) =>
+    const localTs = (hour: number, minute: number) =>
       new Date(2026, 9, 20, hour, minute, 0).getTime() / 1000;
     expect(formatPerfTimeLabel(localTs(9, 5))).toBe('09:05');
     expect(formatPerfTimeLabel(localTs(14, 0))).toBe('14:00');
@@ -251,7 +251,8 @@ describe('performance service contract', () => {
   });
 
   it('keeps only buckets with a first-token latency, oldest first', () => {
-    const at = (hour) => new Date(2026, 9, 20, hour, 0, 0).getTime() / 1000;
+    const at = (hour: number) =>
+      new Date(2026, 9, 20, hour, 0, 0).getTime() / 1000;
     expect(
       buildLatencyPoints([
         { ts: at(13), avg_ttft_ms: 30 },

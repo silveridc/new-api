@@ -18,71 +18,63 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderHook, act, cleanup } from '@testing-library/react';
+import { transport as API, calls } from '../../../services/__tests__/http';
+import * as helpers from '../../../helpers';
 import {
-  renderHookCompat as renderHook,
-  actAsync as act,
-  cleanupHookCompat,
-} from '../../channels/__tests__/renderHookCompat';
-
-const { API, showError, showSuccess, requestVerification } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-    post: vi.fn(),
-    put: vi.fn(),
-    delete: vi.fn(),
-  },
-  showError: vi.fn(),
-  showSuccess: vi.fn(),
-  requestVerification: vi.fn(),
-}));
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (s) => s }),
-}));
-
-vi.mock('../../../helpers', () => ({
-  API,
-  showError,
-  showSuccess,
-  requestVerification,
-}));
-
-vi.mock('../../../constants', () => ({
-  ITEMS_PER_PAGE: 10,
-}));
-
-vi.mock('../../common/useTableCompactMode', () => ({
-  useTableCompactMode: () => [false, vi.fn()],
-}));
+  registerRequestVerificationHandler,
+  unregisterRequestVerificationHandler,
+} from '../../../helpers/secureApiCall';
+import type { RequestVerificationHandler } from '../../../helpers/secureApiCall';
+import type { VerifiedProof } from '../../../services/secureVerification';
+const requestVerification = vi.fn<RequestVerificationHandler>();
 
 import { useUsersData } from '../useUsersData';
 
-const resp = (data) => Promise.resolve({ data: { success: true, data } });
-const proofOf = (token) => ({ proof_token: token });
+const resp = (data: unknown) => ({ data: { success: true, data } });
+const proofOf = (token: string): VerifiedProof => ({
+  proof_token: token,
+  method: 'password',
+  scope: 'admin.user.manage',
+  expires_at: Math.floor(Date.now() / 1000) + 60,
+});
 
-const proofConfig = (call) => call[2];
+const proofConfig = (call: readonly unknown[]) => {
+  const config = call[2];
+  const headers =
+    config && typeof config === 'object' && 'headers' in config
+      ? config.headers
+      : undefined;
+  return { headers: headers && typeof headers === 'object' ? headers : {} };
+};
 
 describe('useUsersData 敏感操作 proof 契约', () => {
   beforeEach(() => {
-    API.get.mockImplementation((url) => {
+    vi.spyOn(helpers, 'showError');
+    vi.spyOn(helpers, 'showSuccess');
+    requestVerification.mockReset();
+    registerRequestVerificationHandler(requestVerification);
+    API.get.mockImplementation((config) => {
+      const url = config.url;
       if (String(url).startsWith('/api/user/?')) {
-        return resp({ items: [], page: 1, total: 0 });
+        return Promise.resolve(resp({ items: [], page: 1, total: 0 }));
       }
       if (String(url).startsWith('/api/group/')) {
-        return resp(['default']);
+        return Promise.resolve(resp(['default']));
       }
-      return resp(null);
+      return Promise.resolve(resp(null));
     });
   });
 
   afterEach(() => {
-    cleanupHookCompat();
+    cleanup();
+    unregisterRequestVerificationHandler(requestVerification);
   });
 
   const setup = async () => {
     const rendered = renderHook(() => useUsersData());
     await act(async () => {});
-    API.get.mockClear();
+    vi.mocked(calls.get).mockClear();
     return rendered;
   };
 
@@ -106,17 +98,17 @@ describe('useUsersData 敏感操作 proof 契约', () => {
         context: { user_id: 5 },
       }),
     );
-    expect(API.post).toHaveBeenCalledTimes(1);
-    expect(API.post).toHaveBeenCalledWith(
+    expect(calls.post).toHaveBeenCalledTimes(1);
+    expect(calls.post).toHaveBeenCalledWith(
       '/api/user/manage',
       { id: 5, action: 'delete' },
       expect.objectContaining({
-        headers: expect.objectContaining({ 'X-Security-Proof': 'proof-delete-1' }),
+        headers: { 'X-Security-Proof': 'proof-delete-1' },
         singleUseAuthorization: true,
       }),
     );
     expect(ok).toBe(true);
-    expect(showError).not.toHaveBeenCalled();
+    expect(helpers.showError).not.toHaveBeenCalled();
   });
 
   it('禁用/启用等管理动作：scope admin.user.manage，context 带 user_id 与 action', async () => {
@@ -134,11 +126,11 @@ describe('useUsersData 敏感操作 proof 契约', () => {
         context: { user_id: 7, action: 'disable' },
       }),
     );
-    expect(API.post).toHaveBeenCalledWith(
+    expect(calls.post).toHaveBeenCalledWith(
       '/api/user/manage',
       { id: 7, action: 'disable' },
       expect.objectContaining({
-        headers: expect.objectContaining({ 'X-Security-Proof': 'proof-manage-1' }),
+        headers: { 'X-Security-Proof': 'proof-manage-1' },
         singleUseAuthorization: true,
       }),
     );
@@ -171,8 +163,8 @@ describe('useUsersData 敏感操作 proof 契约', () => {
     });
 
     expect(ok).toBe(false);
-    expect(API.post).not.toHaveBeenCalled();
-    expect(showError).not.toHaveBeenCalled();
+    expect(calls.post).not.toHaveBeenCalled();
+    expect(helpers.showError).not.toHaveBeenCalled();
     expect(rendered.result.current.loading).toBe(false);
   });
 
@@ -191,8 +183,18 @@ describe('useUsersData 敏感操作 proof 契约', () => {
     });
 
     expect(requestVerification).toHaveBeenCalledTimes(2);
-    expect(proofConfig(API.post.mock.calls[0]).headers['X-Security-Proof']).toBe('p1');
-    expect(proofConfig(API.post.mock.calls[1]).headers['X-Security-Proof']).toBe('p2');
+    expect(
+      Reflect.get(
+        proofConfig(vi.mocked(calls.post).mock.calls[0]).headers,
+        'X-Security-Proof',
+      ),
+    ).toBe('p1');
+    expect(
+      Reflect.get(
+        proofConfig(vi.mocked(calls.post).mock.calls[1]).headers,
+        'X-Security-Proof',
+      ),
+    ).toBe('p2');
   });
 
   it('重置 Passkey：scope admin.user.passkey.reset，DELETE 带 proof 头', async () => {
@@ -202,7 +204,10 @@ describe('useUsersData 敏感操作 proof 契约', () => {
 
     let ok;
     await act(async () => {
-      ok = await rendered.result.current.resetUserPasskey({ id: 11, username: 'carl' });
+      ok = await rendered.result.current.resetUserPasskey({
+        id: 11,
+        username: 'carl',
+      });
     });
 
     expect(requestVerification).toHaveBeenCalledWith(
@@ -211,10 +216,10 @@ describe('useUsersData 敏感操作 proof 契约', () => {
         context: { user_id: 11 },
       }),
     );
-    expect(API.delete).toHaveBeenCalledWith(
+    expect(calls.delete).toHaveBeenCalledWith(
       '/api/user/11/reset_passkey',
       expect.objectContaining({
-        headers: expect.objectContaining({ 'X-Security-Proof': 'proof-passkey-1' }),
+        headers: { 'X-Security-Proof': 'proof-passkey-1' },
         singleUseAuthorization: true,
       }),
     );
@@ -228,7 +233,10 @@ describe('useUsersData 敏感操作 proof 契约', () => {
 
     let ok;
     await act(async () => {
-      ok = await rendered.result.current.resetUserTwoFA({ id: 12 });
+      ok = await rendered.result.current.resetUserTwoFA({
+        id: 12,
+        username: 'user-12',
+      });
     });
 
     expect(requestVerification).toHaveBeenCalledWith(
@@ -237,10 +245,10 @@ describe('useUsersData 敏感操作 proof 契约', () => {
         context: { user_id: 12 },
       }),
     );
-    expect(API.delete).toHaveBeenCalledWith(
+    expect(calls.delete).toHaveBeenCalledWith(
       '/api/user/12/2fa',
       expect.objectContaining({
-        headers: expect.objectContaining({ 'X-Security-Proof': 'proof-2fa-1' }),
+        headers: { 'X-Security-Proof': 'proof-2fa-1' },
         singleUseAuthorization: true,
       }),
     );
@@ -253,20 +261,23 @@ describe('useUsersData 敏感操作 proof 契约', () => {
 
     let ok;
     await act(async () => {
-      ok = await rendered.result.current.resetUserPasskey({ id: 13 });
+      ok = await rendered.result.current.resetUserPasskey({
+        id: 13,
+        username: 'user-13',
+      });
     });
 
     expect(ok).toBe(false);
-    expect(API.delete).not.toHaveBeenCalled();
-    expect(showError).not.toHaveBeenCalled();
+    expect(calls.delete).not.toHaveBeenCalled();
+    expect(helpers.showError).not.toHaveBeenCalled();
   });
 
   it('接口失败：展示后端 message 并返回 false', async () => {
     const rendered = await setup();
     requestVerification.mockResolvedValueOnce(proofOf('proof-fail-1'));
-    API.post.mockResolvedValueOnce(
-      Promise.resolve({ data: { success: false, message: 'boom' } }),
-    );
+    API.post.mockResolvedValueOnce({
+      data: { success: false, message: 'boom' },
+    });
 
     let ok;
     await act(async () => {
@@ -274,7 +285,7 @@ describe('useUsersData 敏感操作 proof 契约', () => {
     });
 
     expect(ok).toBe(false);
-    expect(showError).toHaveBeenCalledWith('boom');
+    expect(helpers.showError).toHaveBeenCalledWith('boom');
     expect(rendered.result.current.loading).toBe(false);
   });
 });

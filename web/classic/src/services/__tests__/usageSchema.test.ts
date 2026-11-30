@@ -30,8 +30,12 @@ import {
 // 与 model/pricing.go Pricing.BillingUsageSchema。
 describe('usageSchema display service contract', () => {
   it('resolves localized text with lang fallback chain', () => {
-    expect(pickLocalizedText({ zh: '输入', en: 'Input' }, 'zh-CN')).toBe('输入');
-    expect(pickLocalizedText({ zh: '输入', en: 'Input' }, 'en-US')).toBe('Input');
+    expect(pickLocalizedText({ zh: '输入', en: 'Input' }, 'zh-CN')).toBe(
+      '输入',
+    );
+    expect(pickLocalizedText({ zh: '输入', en: 'Input' }, 'en-US')).toBe(
+      'Input',
+    );
     expect(pickLocalizedText({ en: 'Input' }, 'zh-CN')).toBe('Input');
     expect(pickLocalizedText('plain', 'zh')).toBe('plain');
     expect(pickLocalizedText({}, 'zh')).toBe('');
@@ -102,7 +106,9 @@ describe('usageSchema display service contract', () => {
       billing_usage_schema: {
         input_tokens: { type: 'integer', unit: 'tokens' },
       },
-      billing_usage_examples: [{ label: '标准请求', facts: { input_tokens: 100 } }],
+      billing_usage_examples: [
+        { label: '标准请求', facts: { input_tokens: 100 } },
+      ],
       billing_plugin_variants: [
         {
           plugin_key: 'web_search',

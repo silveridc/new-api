@@ -17,14 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
 import { Card, Skeleton } from '@douyinfe/semi-ui';
 
 const PricingCardSkeleton = ({
   skeletonCount = 100,
   rowSelection = false,
   showRatio = false,
-}) => {
+}: {
+  skeletonCount?: number;
+  rowSelection?: boolean;
+  showRatio?: boolean;
+} = {}): ReactElement => {
   const placeholder = (
     <div className='px-2 pt-2'>
       <div className='grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-4'>
@@ -68,13 +72,11 @@ const PricingCardSkeleton = ({
               <div className='flex items-center space-x-2 ml-3'>
                 {/* 复制按钮骨架 */}
                 <Skeleton.Button
-                  size='small'
                   style={{ width: 16, height: 16, borderRadius: 4 }}
                 />
                 {/* 勾选框骨架 */}
                 {rowSelection && (
                   <Skeleton.Button
-                    size='small'
                     style={{ width: 16, height: 16, borderRadius: 2 }}
                   />
                 )}
@@ -83,11 +85,7 @@ const PricingCardSkeleton = ({
 
             {/* 模型描述骨架 */}
             <div className='mb-4'>
-              <Skeleton.Paragraph
-                rows={2}
-                style={{ marginBottom: 0 }}
-                title={false}
-              />
+              <Skeleton.Paragraph rows={2} style={{ marginBottom: 0 }} />
             </div>
 
             {/* 标签区域骨架 */}
@@ -95,7 +93,6 @@ const PricingCardSkeleton = ({
               {Array.from({ length: 2 + (index % 3) }).map((_, tagIndex) => (
                 <Skeleton.Button
                   key={tagIndex}
-                  size='small'
                   style={{
                     width: 64,
                     height: 18,
@@ -113,7 +110,6 @@ const PricingCardSkeleton = ({
                     style={{ width: 60, height: 12, marginBottom: 0 }}
                   />
                   <Skeleton.Button
-                    size='small'
                     style={{ width: 14, height: 14, borderRadius: 7 }}
                   />
                 </div>

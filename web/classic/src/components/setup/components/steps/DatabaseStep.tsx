@@ -24,10 +24,20 @@ import { Banner } from '@douyinfe/semi-ui';
  * 数据库检查步骤组件
  * 显示当前数据库类型和相关警告信息
  */
-const DatabaseStep = ({ setupStatus, renderNavigationButtons, t }) => {
-  // 检测是否在 Electron 环境中运行
-  const isElectron =
-    typeof window !== 'undefined' && window.electron?.isElectron;
+import type { SetupStatusStepProps } from '../../../../types/auth-layout';
+
+import { isRecord } from '../../../../types/auth-layout';
+
+const DatabaseStep = ({
+  setupStatus,
+  renderNavigationButtons,
+  t,
+}: SetupStatusStepProps): React.JSX.Element => {
+  // The optional Electron bridge is not present in an ordinary browser.
+  const bridge = 'electron' in window ? window.electron : undefined;
+  const electron = isRecord(bridge) ? bridge : undefined;
+  const isElectron = Boolean(electron?.isElectron);
+  const dataDir = typeof electron?.dataDir === 'string' ? electron.dataDir : '';
 
   return (
     <>
@@ -45,12 +55,12 @@ const DatabaseStep = ({ setupStatus, renderNavigationButtons, t }) => {
                     '您的数据将安全地存储在本地计算机上。所有配置、用户信息和使用记录都会自动保存，关闭应用后不会丢失。',
                   )}
                 </p>
-                {window.electron?.dataDir && (
+                {dataDir && (
                   <p className='mt-2 text-sm opacity-80'>
                     <strong>{t('数据存储位置：')}</strong>
                     <br />
                     <code className='bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded'>
-                      {window.electron.dataDir}
+                      {dataDir}
                     </code>
                   </p>
                 )}

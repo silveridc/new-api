@@ -21,6 +21,17 @@ import React from 'react';
 import { Button } from '@douyinfe/semi-ui';
 import { IconClose, IconMenu } from '@douyinfe/semi-icons';
 
+import type { TFunction } from 'i18next';
+
+interface MobileMenuButtonProps {
+  isConsoleRoute: boolean;
+  isMobile: boolean;
+  drawerOpen: boolean;
+  collapsed: boolean;
+  onToggle: () => void;
+  t: TFunction;
+}
+
 const MobileMenuButton = ({
   isConsoleRoute,
   isMobile,
@@ -28,7 +39,7 @@ const MobileMenuButton = ({
   collapsed,
   onToggle,
   t,
-}) => {
+}: MobileMenuButtonProps): React.JSX.Element | null => {
   if (!isConsoleRoute || !isMobile) {
     return null;
   }

@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useEffect, useState } from 'react';
 import { Banner, Button, Card, Spin, Tabs } from '@douyinfe/semi-ui';
 import SettingsGeneralPayment from '../../pages/Setting/Payment/SettingsGeneralPayment';
+import SettingsAlipayOfficial from '../../pages/Setting/Payment/SettingsAlipayOfficial';
 import SettingsPaymentGateway from '../../pages/Setting/Payment/SettingsPaymentGateway';
 import SettingsPaymentGatewayStripe from '../../pages/Setting/Payment/SettingsPaymentGatewayStripe';
 import SettingsPaymentGatewayCreem from '../../pages/Setting/Payment/SettingsPaymentGatewayCreem';
@@ -28,11 +29,18 @@ import { API, showError, showSuccess, toBoolean } from '../../helpers';
 import { useTranslation } from 'react-i18next';
 import RiskAcknowledgementModal from '../common/modals/RiskAcknowledgementModal';
 
+import { getSettingsOptions } from './settingsData';
+import type {
+  SettingsOptionMap,
+  SettingsMutationResponse,
+} from '../../types/settings-pages';
+import type { RiskAcknowledgementModalProps } from '../common/modals/RiskAcknowledgementModal';
+
 const CURRENT_COMPLIANCE_TERMS_VERSION = 'v1';
 
 const PaymentSetting = () => {
   const { t } = useTranslation();
-  let [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<SettingsOptionMap>({
     ServerAddress: '',
     PayAddress: '',
     EpayId: '',
@@ -58,7 +66,7 @@ const PaymentSetting = () => {
     'payment_setting.compliance_confirmed_by': 0,
   });
 
-  let [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [complianceVisible, setComplianceVisible] = useState(false);
 
   const complianceStatements = [
@@ -80,37 +88,37 @@ const PaymentSetting = () => {
   const requiredComplianceText = t(
     '我已阅读并理解上述合规提醒，知悉相关法律风险，并确认自行承担部署、运营和收费行为产生的法律责任',
   );
-  const requiredComplianceTextParts = [
-    {
-      type: 'input',
-      text: t('我已阅读并理解上述合规提醒'),
-    },
-    { type: 'static', text: t('，') },
-    {
-      type: 'input',
-      text: t('知悉相关法律风险'),
-    },
-    { type: 'static', text: t('，') },
-    {
-      type: 'input',
-      text: t('并确认自行承担部署'),
-    },
-    { type: 'static', text: t('、') },
-    {
-      type: 'input',
-      text: t('运营和收费行为产生的法律责任'),
-    },
-  ];
+  const requiredComplianceTextParts: RiskAcknowledgementModalProps['requiredTextParts'] =
+    [
+      {
+        type: 'input',
+        text: t('我已阅读并理解上述合规提醒'),
+      },
+      { type: 'static', text: t('，') },
+      {
+        type: 'input',
+        text: t('知悉相关法律风险'),
+      },
+      { type: 'static', text: t('，') },
+      {
+        type: 'input',
+        text: t('并确认自行承担部署'),
+      },
+      { type: 'static', text: t('、') },
+      {
+        type: 'input',
+        text: t('运营和收费行为产生的法律责任'),
+      },
+    ];
   const complianceConfirmed =
     inputs['payment_setting.compliance_confirmed'] &&
     inputs['payment_setting.compliance_terms_version'] ===
       CURRENT_COMPLIANCE_TERMS_VERSION;
 
   const getOptions = async () => {
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {};
+      const newInputs: SettingsOptionMap = {};
       data.forEach((item) => {
         switch (item.key) {
           case 'TopupGroupRatio':
@@ -120,7 +128,7 @@ const PaymentSetting = () => {
                 null,
                 2,
               );
-            } catch (error) {
+            } catch {
               newInputs[item.key] = item.value;
             }
             break;
@@ -131,7 +139,7 @@ const PaymentSetting = () => {
                 null,
                 2,
               );
-            } catch (error) {
+            } catch {
               newInputs['AmountOptions'] = item.value;
             }
             break;
@@ -142,7 +150,7 @@ const PaymentSetting = () => {
                 null,
                 2,
               );
-            } catch (error) {
+            } catch {
               newInputs['AmountDiscount'] = item.value;
             }
             break;
@@ -174,7 +182,7 @@ const PaymentSetting = () => {
 
       setInputs((prev) => ({ ...prev, ...newInputs }));
     } else {
-      showError(t(message));
+      showError(typeof message === 'string' ? t(message) : message);
     }
   };
 
@@ -182,7 +190,7 @@ const PaymentSetting = () => {
     try {
       setLoading(true);
       await getOptions();
-    } catch (error) {
+    } catch {
       showError(t('刷新失败'));
     } finally {
       setLoading(false);
@@ -190,14 +198,17 @@ const PaymentSetting = () => {
   }
 
   useEffect(() => {
-    onRefresh();
+    void onRefresh();
   }, []);
 
   const confirmCompliance = async () => {
     try {
-      const res = await API.post('/api/option/payment_compliance', {
-        confirmed: true,
-      });
+      const res = await API.post<SettingsMutationResponse>(
+        '/api/option/payment_compliance',
+        {
+          confirmed: true,
+        },
+      );
       if (res.data.success) {
         showSuccess(t('合规声明确认成功'));
         setComplianceVisible(false);
@@ -205,7 +216,7 @@ const PaymentSetting = () => {
       } else {
         showError(res.data.message || t('确认失败'));
       }
-    } catch (error) {
+    } catch {
       showError(t('确认失败'));
     }
   };
@@ -245,7 +256,9 @@ const PaymentSetting = () => {
               description={t('确认时间：{{time}}，确认用户：#{{userId}}', {
                 time: inputs['payment_setting.compliance_confirmed_at']
                   ? new Date(
-                      inputs['payment_setting.compliance_confirmed_at'] * 1000,
+                      Number(
+                        inputs['payment_setting.compliance_confirmed_at'],
+                      ) * 1000,
                     ).toLocaleString()
                   : '-',
                 userId:
@@ -281,6 +294,12 @@ const PaymentSetting = () => {
                   refresh={onRefresh}
                   hideSectionTitle
                 />
+              </Tabs.TabPane>
+              <Tabs.TabPane
+                tab={t('Official Alipay')}
+                itemKey='alipay-official'
+              >
+                <SettingsAlipayOfficial disabled={!complianceConfirmed} />
               </Tabs.TabPane>
               <Tabs.TabPane tab={t('Stripe 设置')} itemKey='stripe'>
                 <SettingsPaymentGatewayStripe
@@ -321,7 +340,9 @@ const PaymentSetting = () => {
           cancelText={t('取消')}
           confirmText={t('确认并启用')}
           onCancel={() => setComplianceVisible(false)}
-          onConfirm={confirmCompliance}
+          onConfirm={() => {
+            void confirmCompliance();
+          }}
         />
       </Spin>
     </>

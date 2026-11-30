@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { MjLogsData } from '../../../hooks/mj-logs/useMjLogsData';
+import type { MjLogFormValues } from '../../../types/logs';
 import { Button, Form } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
 
@@ -32,12 +34,24 @@ const MjLogsFilters = ({
   loading,
   isAdminUser,
   t,
-}) => {
+}: Pick<
+  MjLogsData,
+  | 'formInitValues'
+  | 'setFormApi'
+  | 'refresh'
+  | 'setShowColumnSelector'
+  | 'formApi'
+  | 'loading'
+  | 'isAdminUser'
+  | 't'
+>) => {
   return (
-    <Form
+    <Form<MjLogFormValues>
       initValues={formInitValues}
       getFormApi={(api) => setFormApi(api)}
-      onSubmit={refresh}
+      onSubmit={() => {
+        void refresh();
+      }}
       allowEmpty={true}
       autoComplete='off'
       layout='vertical'
@@ -105,7 +119,7 @@ const MjLogsFilters = ({
                 if (formApi) {
                   formApi.reset();
                   setTimeout(() => {
-                    refresh();
+                    void refresh();
                   }, 100);
                 }
               }}

@@ -20,14 +20,24 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Button } from '@douyinfe/semi-ui';
 
+import type { RedemptionsData } from '../../../hooks/redemptions/useRedemptionsData';
+
 const RedemptionsActions = ({
-  selectedKeys,
+  selectedKeys: _selectedKeys,
   setEditingRedemption,
   setShowEdit,
   batchCopyRedemptions,
   batchDeleteRedemptions,
   t,
-}) => {
+}: Pick<
+  RedemptionsData,
+  | 'selectedKeys'
+  | 'setEditingRedemption'
+  | 'setShowEdit'
+  | 'batchCopyRedemptions'
+  | 'batchDeleteRedemptions'
+  | 't'
+>) => {
   // Add new redemption code
   const handleAddRedemption = () => {
     setEditingRedemption({
@@ -50,7 +60,9 @@ const RedemptionsActions = ({
       <Button
         type='tertiary'
         className='flex-1 md:flex-initial'
-        onClick={batchCopyRedemptions}
+        onClick={() => {
+          void batchCopyRedemptions();
+        }}
         size='small'
       >
         {t('复制所选兑换码到剪贴板')}
@@ -59,7 +71,9 @@ const RedemptionsActions = ({
       <Button
         type='danger'
         className='w-full md:w-auto'
-        onClick={batchDeleteRedemptions}
+        onClick={() => {
+          void batchDeleteRedemptions();
+        }}
         size='small'
       >
         {t('清除失效兑换码')}

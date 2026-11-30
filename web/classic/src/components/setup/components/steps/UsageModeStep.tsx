@@ -24,12 +24,23 @@ import { RadioGroup, Radio } from '@douyinfe/semi-ui';
  * 使用模式选择步骤组件
  * 提供系统使用模式的选择界面
  */
+import type { RadioChangeEvent } from '@douyinfe/semi-ui/lib/es/radio';
+import type {
+  SetupFormData,
+  SetupStepProps,
+} from '../../../../types/auth-layout';
+
+interface UsageModeStepProps extends SetupStepProps {
+  formData: SetupFormData;
+  handleUsageModeChange: (event: RadioChangeEvent) => void;
+}
+
 const UsageModeStep = ({
   formData,
   handleUsageModeChange,
   renderNavigationButtons,
   t,
-}) => {
+}: UsageModeStepProps): React.JSX.Element => {
   return (
     <>
       <RadioGroup

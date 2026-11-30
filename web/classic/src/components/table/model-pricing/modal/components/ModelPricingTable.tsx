@@ -17,13 +17,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import { Fragment } from 'react';
+import type { ReactElement } from 'react';
+import type {
+  PricingModelPriceTableProps,
+  PricingColumn,
+} from '../../../../../types/model-pricing';
+import type { BillingModeTag } from '../../../../../services/billingMode';
+import type { ModelPriceItem } from '../../../../../types/pricing-display';
 import { Avatar, Typography, Table, Tag } from '@douyinfe/semi-ui';
 import { IconCoinMoneyStroked } from '@douyinfe/semi-icons';
-import { calculateModelPrice, getModelPriceItems } from '../../../../../helpers';
+import {
+  calculateModelPrice,
+  getModelPriceItems,
+} from '../../../../../helpers';
 import { getBillingModeTag } from '../../../../../services/billingMode';
 
 const { Text } = Typography;
+
+interface GroupPriceRow {
+  key: string;
+  group: string;
+  ratio: number;
+  billingTag: BillingModeTag | null;
+  priceItems: ModelPriceItem[];
+}
 
 const ModelPricingTable = ({
   modelData,
@@ -36,7 +54,7 @@ const ModelPricingTable = ({
   usableGroup,
   autoGroups = [],
   t,
-}) => {
+}: PricingModelPriceTableProps): ReactElement => {
   const modelEnableGroups = Array.isArray(modelData?.enable_groups)
     ? modelData.enable_groups
     : [];
@@ -54,17 +72,15 @@ const ModelPricingTable = ({
 
     // 准备表格数据
     const tableData = availableGroups.map((group) => {
-      const priceData = modelData
-        ? calculateModelPrice({
-            record: modelData,
-            selectedGroup: group,
-            groupRatio,
-            tokenUnit,
-            displayPrice,
-            currency,
-            quotaDisplayType: siteDisplayType,
-          })
-        : { inputPrice: '-', outputPrice: '-', price: '-' };
+      const priceData = calculateModelPrice({
+        record: modelData,
+        selectedGroup: group,
+        groupRatio,
+        tokenUnit,
+        displayPrice,
+        currency,
+        quotaDisplayType: siteDisplayType,
+      });
 
       // 获取分组倍率
       const groupRatioValue =
@@ -80,13 +96,13 @@ const ModelPricingTable = ({
     });
 
     // 定义表格列
-    const columns = [
+    const columns: PricingColumn<GroupPriceRow>[] = [
       {
         title: t('分组'),
         dataIndex: 'group',
-        render: (text) => (
+        render: (_text, record) => (
           <Tag color='white' size='small' shape='circle'>
-            {text}
+            {record.group}
             {t('分组')}
           </Tag>
         ),
@@ -100,9 +116,9 @@ const ModelPricingTable = ({
       columns.push({
         title: t('分组倍率'),
         dataIndex: 'ratio',
-        render: (text) => (
+        render: (_text, record) => (
           <Tag color='blue' size='small' shape='circle'>
-            {text}x
+            {record.ratio}x
           </Tag>
         ),
       });
@@ -111,10 +127,10 @@ const ModelPricingTable = ({
     columns.push({
       title: t('计费类型'),
       dataIndex: 'billingTag',
-      render: (tag) =>
-        tag ? (
-          <Tag color={tag.color} size='small' shape='circle'>
-            {tag.text}
+      render: (_value, record) =>
+        record.billingTag ? (
+          <Tag color={record.billingTag.color} size='small' shape='circle'>
+            {record.billingTag.text}
           </Tag>
         ) : (
           '-'
@@ -124,7 +140,8 @@ const ModelPricingTable = ({
     columns.push({
       title: siteDisplayType === 'TOKENS' ? t('计费摘要') : t('价格摘要'),
       dataIndex: 'priceItems',
-      render: (items) => {
+      render: (_value, record) => {
+        const items = record.priceItems;
         if (items.length === 1 && items[0].isDynamic) {
           return (
             <Text type='tertiary' size='small'>
@@ -163,7 +180,7 @@ const ModelPricingTable = ({
     <div>
       <div className='flex items-center mb-4'>
         <Avatar size='small' color='orange' className='mr-2 shadow-md'>
-          <IconCoinMoneyStroked size={16} />
+          <IconCoinMoneyStroked size='inherit' />
         </Avatar>
         <div>
           <Text className='text-lg font-medium'>{t('分组价格')}</Text>
@@ -177,13 +194,13 @@ const ModelPricingTable = ({
           <span className='text-sm text-gray-600'>{t('auto分组调用链路')}</span>
           <span className='text-sm'>→</span>
           {autoChain.map((g, idx) => (
-            <React.Fragment key={g}>
+            <Fragment key={g}>
               <Tag color='white' size='small' shape='circle'>
                 {g}
                 {t('分组')}
               </Tag>
               {idx < autoChain.length - 1 && <span className='text-sm'>→</span>}
-            </React.Fragment>
+            </Fragment>
           ))}
         </div>
       )}

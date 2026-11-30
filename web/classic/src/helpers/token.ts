@@ -19,51 +19,117 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { API } from './api';
 
-/**
- * 按需获取单个令牌的真实 key
- * @param {number|string} tokenId
- * @returns {Promise<string>} 返回不带 sk- 前缀的真实 token key
- */
-export async function fetchTokenKey(tokenId) {
+/** Returns the real key without the sk- prefix. */
+export async function fetchTokenKey(tokenId: number | string): Promise<string> {
   const response = await API.post(`/api/token/${tokenId}/key`);
-  const { success, data, message } = response.data || {};
-  if (!success || !data?.key) {
+  const body = response.data;
+  const data =
+    body && typeof body === 'object' && 'data' in body ? body.data : undefined;
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    !('success' in body) ||
+    !body.success ||
+    !data ||
+    typeof data !== 'object' ||
+    !('key' in data) ||
+    typeof data.key !== 'string' ||
+    !data.key
+  ) {
+    const message =
+      body &&
+      typeof body === 'object' &&
+      'message' in body &&
+      typeof body.message === 'string'
+        ? body.message
+        : '';
     throw new Error(message || 'Failed to fetch token key');
   }
   return data.key;
 }
 
-/**
- * 批量获取多个令牌的真实 key
- * @param {number[]} tokenIds
- * @returns {Promise<Record<number, string>>} 返回 {id: key} map，key 不带 sk- 前缀
- */
-export async function fetchTokenKeysBatch(tokenIds) {
+function isTokenKeyMap(value: unknown): value is Record<number, string> {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.values(value).every((key: unknown) => typeof key === 'string')
+  );
+}
+/** Returns a map from token id to the real key without the sk- prefix. */
+export async function fetchTokenKeysBatch(
+  tokenIds: number[],
+): Promise<Record<number, string>> {
   const response = await API.post('/api/token/batch/keys', { ids: tokenIds });
-  const { success, data, message } = response.data || {};
-  if (!success || !data?.keys) {
+  const body = response.data;
+  const data =
+    body && typeof body === 'object' && 'data' in body ? body.data : undefined;
+  const keys =
+    data && typeof data === 'object' && 'keys' in data ? data.keys : undefined;
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    !('success' in body) ||
+    !body.success ||
+    !isTokenKeyMap(keys)
+  ) {
+    const message =
+      body &&
+      typeof body === 'object' &&
+      'message' in body &&
+      typeof body.message === 'string'
+        ? body.message
+        : '';
     throw new Error(message || 'Failed to fetch token keys');
   }
-  return data.keys;
+  return keys;
 }
 
-/**
- * 获取可用的 token keys
- * @returns {Promise<string[]>} 返回 active 状态的不带 sk- 前缀的真实 token key 数组
- */
-export async function fetchTokenKeys() {
+interface TokenKeyListItem {
+  id: string | number;
+  status: number;
+}
+function isTokenKeyListItem(value: unknown): value is TokenKeyListItem {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'id' in value &&
+    (typeof value.id === 'number' || typeof value.id === 'string') &&
+    'status' in value &&
+    typeof value.status === 'number'
+  );
+}
+export async function fetchTokenKeys(): Promise<string[]> {
   try {
     const response = await API.get('/api/token/?p=1&size=10');
-    const { success, data } = response.data;
-    if (!success) throw new Error('Failed to fetch token keys');
-
-    const tokenItems = Array.isArray(data) ? data : data.items || [];
-    const activeTokens = tokenItems.filter((token) => token.status === 1);
+    const body = response.data;
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      !('success' in body) ||
+      !body.success ||
+      !('data' in body)
+    )
+      throw new Error('Failed to fetch token keys');
+    const data = body.data;
+    const items: unknown = Array.isArray(data)
+      ? data
+      : data && typeof data === 'object' && 'items' in data
+        ? data.items || []
+        : [];
+    if (!Array.isArray(items) || !items.every(isTokenKeyListItem))
+      throw new Error('Failed to fetch token keys');
+    const activeTokens = items.filter(
+      (token: TokenKeyListItem) => token.status === 1,
+    );
     const keyResults = await Promise.allSettled(
       activeTokens.map((token) => fetchTokenKey(token.id)),
     );
     return keyResults
-      .filter((result) => result.status === 'fulfilled' && result.value)
+      .filter(
+        (result): result is PromiseFulfilledResult<string> =>
+          result.status === 'fulfilled' && Boolean(result.value),
+      )
       .map((result) => result.value);
   } catch (error) {
     console.error('Error fetching token keys:', error);
@@ -71,64 +137,54 @@ export async function fetchTokenKeys() {
   }
 }
 
-/**
- * 获取服务器地址
- * @returns {string} 服务器地址
- */
-export function getServerAddress() {
-  let status = localStorage.getItem('status');
+export function getServerAddress(): string {
+  const rawStatus = localStorage.getItem('status');
   let serverAddress = '';
-
-  if (status) {
+  if (rawStatus) {
     try {
-      status = JSON.parse(status);
-      serverAddress = status.server_address || '';
+      const status: unknown = JSON.parse(rawStatus);
+      if (
+        status &&
+        typeof status === 'object' &&
+        'server_address' in status &&
+        typeof status.server_address === 'string'
+      )
+        serverAddress = status.server_address || '';
     } catch (error) {
       console.error('Failed to parse status from localStorage:', error);
     }
   }
-
-  if (!serverAddress) {
-    serverAddress = window.location.origin;
-  }
-
+  if (!serverAddress) serverAddress = window.location.origin;
   return serverAddress;
 }
 
 export const CHANNEL_CONN_CLIPBOARD_TYPE = 'newapi_channel_conn';
-
-/**
- * @param {string} key - 完整的 API key（含 sk- 前缀）
- * @param {string} url - 服务器地址
- * @returns {string} JSON 格式的连接字符串
- */
-export function encodeChannelConnectionString(key, url) {
-  return JSON.stringify({
-    _type: CHANNEL_CONN_CLIPBOARD_TYPE,
-    key,
-    url,
-  });
+export function encodeChannelConnectionString(
+  key: string,
+  url: string,
+): string {
+  return JSON.stringify({ _type: CHANNEL_CONN_CLIPBOARD_TYPE, key, url });
 }
-
-/**
- * @param {string} text - 剪贴板文本
- * @returns {{ key: string, url: string } | null}
- */
-export function parseChannelConnectionString(text) {
+export function parseChannelConnectionString(
+  text: unknown,
+): { key: string; url: string } | null {
   if (!text || typeof text !== 'string') return null;
   try {
-    const parsed = JSON.parse(text.trim());
+    const parsed: unknown = JSON.parse(text.trim());
     if (
       parsed &&
       typeof parsed === 'object' &&
+      '_type' in parsed &&
       parsed._type === CHANNEL_CONN_CLIPBOARD_TYPE &&
+      'key' in parsed &&
       typeof parsed.key === 'string' &&
+      'url' in parsed &&
       typeof parsed.url === 'string'
     ) {
       return { key: parsed.key, url: parsed.url };
     }
   } catch {
-    // not valid JSON
+    /* Not a JSON connection string. */
   }
   return null;
 }

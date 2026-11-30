@@ -17,9 +17,24 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useRef } from 'react';
-import { Form, Button } from '@douyinfe/semi-ui';
-import { IconSearch, IconRefresh } from '@douyinfe/semi-icons';
+import { IconRefresh, IconSearch } from '@douyinfe/semi-icons';
+import { Button, Form } from '@douyinfe/semi-ui';
+import { useRef } from 'react';
+
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { useDeploymentsData } from '../../../hooks/model-deployments/useDeploymentsData';
+import type { DeploymentSearchValues } from '../../../types/model-deployments';
+
+type Props = Pick<
+  ReturnType<typeof useDeploymentsData>,
+  | 'formInitValues'
+  | 'setFormApi'
+  | 'searchDeployments'
+  | 'loading'
+  | 'searching'
+  | 'setShowColumnSelector'
+  | 't'
+>;
 
 const DeploymentsFilters = ({
   formInitValues,
@@ -29,18 +44,18 @@ const DeploymentsFilters = ({
   searching,
   setShowColumnSelector,
   t,
-}) => {
-  const formApiRef = useRef(null);
+}: Props) => {
+  const formApiRef = useRef<FormApi<DeploymentSearchValues> | null>(null);
 
-  const handleSubmit = (values) => {
-    searchDeployments(values);
+  const handleSubmit = (values: DeploymentSearchValues) => {
+    void searchDeployments(values);
   };
 
   const handleReset = () => {
     if (!formApiRef.current) return;
     formApiRef.current.reset();
     setTimeout(() => {
-      formApiRef.current.submitForm();
+      formApiRef.current?.submitForm();
     }, 0);
   };
 
@@ -55,7 +70,7 @@ const DeploymentsFilters = ({
   ];
 
   return (
-    <Form
+    <Form<DeploymentSearchValues>
       layout='horizontal'
       onSubmit={handleSubmit}
       initValues={formInitValues}

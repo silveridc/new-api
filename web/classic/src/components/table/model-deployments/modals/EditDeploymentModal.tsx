@@ -17,27 +17,35 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useRef } from 'react';
 import {
-  SideSheet,
-  Form,
   Button,
+  Card,
+  Col,
+  Form,
+  Row,
+  SideSheet,
   Space,
   Spin,
-  Typography,
-  Card,
-  InputNumber,
-  Select,
-  Input,
-  Row,
-  Col,
-  Divider,
   Tag,
+  Typography,
 } from '@douyinfe/semi-ui';
-import { Save, X, Server } from 'lucide-react';
-import { API, showError, showSuccess } from '../../../../helpers';
+import { Save, Server, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { API, showError, showSuccess } from '../../../../helpers';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
+import { isList, isNumber, isObject, isString } from '../../../../services/dto';
+import type { EditingDeployment } from '../../../../types/model-deployments';
+import {
+  deploymentResponse,
+  isDeploymentMutation,
+} from '../../../../types/model-deployments';
+interface Props {
+  refresh: () => void;
+  editingDeployment: EditingDeployment;
+  visible: boolean;
+  handleClose: () => void;
+}
 
 const { Text, Title } = Typography;
 
@@ -46,19 +54,21 @@ const EditDeploymentModal = ({
   editingDeployment,
   visible,
   handleClose,
-}) => {
+}: Props) => {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const [loading, setLoading] = useState(false);
-  const [models, setModels] = useState([]);
-  const [loadingModels, setLoadingModels] = useState(false);
-  const formRef = useRef();
+  const [_models, setModels] = useState<
+    { label: string; value: string; model_id: number }[]
+  >([]);
+  const [_loadingModels, setLoadingModels] = useState(false);
+  const formRef = useRef<Form<{ deployment_name: string }> | null>(null);
 
   const isEdit = Boolean(editingDeployment?.id);
   const title = t('重命名部署');
 
   // Resource configuration options
-  const cpuOptions = [
+  const _cpuOptions = [
     { label: '0.5 Core', value: '0.5' },
     { label: '1 Core', value: '1' },
     { label: '2 Cores', value: '2' },
@@ -66,7 +76,7 @@ const EditDeploymentModal = ({
     { label: '8 Cores', value: '8' },
   ];
 
-  const memoryOptions = [
+  const _memoryOptions = [
     { label: '1GB', value: '1Gi' },
     { label: '2GB', value: '2Gi' },
     { label: '4GB', value: '4Gi' },
@@ -75,7 +85,7 @@ const EditDeploymentModal = ({
     { label: '32GB', value: '32Gi' },
   ];
 
-  const gpuOptions = [
+  const _gpuOptions = [
     { label: t('无GPU'), value: '' },
     { label: '1 GPU', value: '1' },
     { label: '2 GPUs', value: '2' },
@@ -86,9 +96,51 @@ const EditDeploymentModal = ({
   const loadModels = async () => {
     setLoadingModels(true);
     try {
-      const res = await API.get('/api/models/?page_size=1000');
+      const raw = await API.get('/api/models/?page_size=1000');
+      const res = {
+        data: deploymentResponse(
+          raw.data,
+          (
+            value,
+          ): value is
+            | {
+                items?: {
+                  id: number;
+                  model_name: string;
+                  vendor?: { name?: string };
+                }[];
+              }
+            | {
+                id: number;
+                model_name: string;
+                vendor?: { name?: string };
+              }[] => {
+            const items = isObject(value) ? value.items : value;
+            return isList(
+              items,
+              (
+                item,
+              ): item is {
+                id: number;
+                model_name: string;
+                vendor?: { name?: string };
+              } =>
+                isObject(item) &&
+                isNumber(item.id) &&
+                isString(item.model_name) &&
+                (item.vendor === undefined ||
+                  (isObject(item.vendor) &&
+                    (item.vendor.name === undefined ||
+                      isString(item.vendor.name)))),
+            );
+          },
+        ),
+      };
       if (res.data.success) {
-        const items = res.data.data.items || res.data.data || [];
+        const items =
+          (Array.isArray(res.data.data)
+            ? res.data.data
+            : res.data.data.items) || [];
         const modelOptions = items.map((model) => ({
           label: `${model.model_name} (${model.vendor?.name || 'Unknown'})`,
           value: model.model_name,
@@ -104,7 +156,7 @@ const EditDeploymentModal = ({
   };
 
   // Form submission
-  const handleSubmit = async (values) => {
+  const handleSubmit = async (values: { deployment_name: string }) => {
     if (!isEdit || !editingDeployment?.id) {
       showError(t('无效的部署信息'));
       return;
@@ -113,13 +165,14 @@ const EditDeploymentModal = ({
     setLoading(true);
     try {
       // Only handle name update for now
-      const res = await API.put(
+      const raw = await API.put(
         `/api/deployments/${editingDeployment.id}/name`,
         {
           name: values.deployment_name,
         },
       );
 
+      const res = { data: deploymentResponse(raw.data, isDeploymentMutation) };
       if (res.data.success) {
         showSuccess(t('部署名称更新成功'));
         handleClose();
@@ -137,14 +190,14 @@ const EditDeploymentModal = ({
   // Load models when modal opens
   useEffect(() => {
     if (visible) {
-      loadModels();
+      void loadModels();
     }
   }, [visible]);
 
   // Set form values when editing
   useEffect(() => {
     if (formRef.current && editingDeployment && visible && isEdit) {
-      formRef.current.setValues({
+      formRef.current.formApi.setValues({
         deployment_name: editingDeployment.deployment_name || '',
       });
     }
@@ -167,9 +220,11 @@ const EditDeploymentModal = ({
     >
       <div className='p-6 h-full overflow-auto'>
         <Spin spinning={loading} style={{ width: '100%' }}>
-          <Form
+          <Form<{ deployment_name: string }>
             ref={formRef}
-            onSubmit={handleSubmit}
+            onSubmit={(values) => {
+              void handleSubmit(values);
+            }}
             labelPosition='top'
             style={{ width: '100%' }}
           >
@@ -227,7 +282,7 @@ const EditDeploymentModal = ({
             theme='solid'
             type='primary'
             loading={loading}
-            onClick={() => formRef.current?.submitForm()}
+            onClick={() => formRef.current?.formApi.submitForm()}
           >
             <Save size={16} className='mr-1' />
             {isEdit ? t('更新') : t('创建')}

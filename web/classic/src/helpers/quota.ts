@@ -23,7 +23,9 @@ export const getQuotaPerUnit = () => {
   return Number.isFinite(raw) && raw > 0 ? raw : 1;
 };
 
-export const quotaToDisplayAmount = (quota) => {
+export const quotaToDisplayAmount = (
+  quota: number | string | null | undefined,
+): number => {
   const q = Number(quota || 0);
   if (!Number.isFinite(q) || q === 0) return 0;
   const sign = Math.sign(q);
@@ -35,7 +37,9 @@ export const quotaToDisplayAmount = (quota) => {
   return sign * usd * (rate || 1);
 };
 
-export const displayAmountToQuota = (amount) => {
+export const displayAmountToQuota = (
+  amount: number | string | null | undefined,
+): number => {
   const val = Number(amount || 0);
   if (!Number.isFinite(val) || val === 0) return 0;
   const sign = Math.sign(val);

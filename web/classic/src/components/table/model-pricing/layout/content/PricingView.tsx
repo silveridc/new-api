@@ -17,11 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type {
+  PricingViewProps,
+  PricingViewMode,
+} from '../../../../../types/model-pricing';
 import PricingTable from '../../view/table/PricingTable';
 import PricingCardView from '../../view/card/PricingCardView';
 
-const PricingView = ({ viewMode = 'table', ...props }) => {
+const PricingView = ({
+  viewMode = 'table',
+  ...props
+}: PricingViewProps & { viewMode?: PricingViewMode }): ReactElement => {
   return viewMode === 'card' ? (
     <PricingCardView {...props} />
   ) : (

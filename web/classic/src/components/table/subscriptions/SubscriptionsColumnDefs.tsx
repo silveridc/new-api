@@ -32,15 +32,31 @@ import {
 import { renderQuota } from '../../../helpers';
 import { convertUSDToCurrency } from '../../../helpers/render';
 
+import type { SubscriptionsData } from '../../../hooks/subscriptions/useSubscriptionsData';
+import type {
+  SubscriptionPlanDTO,
+  SubscriptionPlanRow,
+} from '../../../types/users-payments';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { TFunction } from 'i18next';
+export interface SubscriptionColumnOptions extends Pick<
+  SubscriptionsData,
+  't' | 'openEdit' | 'setPlanEnabled'
+> {
+  openReset: (plan: SubscriptionPlanRow) => void;
+  enableEpay: boolean;
+  complianceConfirmed?: boolean;
+}
+
 const { Text } = Typography;
 
-function formatDuration(plan, t) {
+function formatDuration(plan: SubscriptionPlanDTO | undefined, t: TFunction) {
   if (!plan) return '';
   const u = plan.duration_unit || 'month';
   if (u === 'custom') {
     return `${t('自定义')} ${plan.custom_seconds || 0}s`;
   }
-  const unitMap = {
+  const unitMap: Record<string, string> = {
     year: t('年'),
     month: t('月'),
     day: t('日'),
@@ -49,7 +65,10 @@ function formatDuration(plan, t) {
   return `${plan.duration_value || 0}${unitMap[u] || u}`;
 }
 
-function formatResetPeriod(plan, t) {
+function formatResetPeriod(
+  plan: SubscriptionPlanDTO | undefined,
+  t: TFunction,
+) {
   const period = plan?.quota_reset_period || 'never';
   if (period === 'daily') return t('每天');
   if (period === 'weekly') return t('每周');
@@ -64,12 +83,18 @@ function formatResetPeriod(plan, t) {
   return t('不重置');
 }
 
-const renderPlanTitle = (text, record, t) => {
+const renderPlanTitle = (
+  text: unknown,
+  record: SubscriptionPlanRow,
+  t: TFunction,
+) => {
   const subtitle = record?.plan?.subtitle;
   const plan = record?.plan;
   const popoverContent = (
     <div style={{ width: 260 }}>
-      <Text strong>{text}</Text>
+      <Text strong>
+        {typeof text === 'string' || typeof text === 'number' ? text : ''}
+      </Text>
       {subtitle && (
         <Text type='tertiary' style={{ display: 'block', marginTop: 4 }}>
           {subtitle}
@@ -82,9 +107,9 @@ const renderPlanTitle = (text, record, t) => {
           {convertUSDToCurrency(Number(plan?.price_amount || 0), 2)}
         </Text>
         <Text type='tertiary'>{t('总额度')}</Text>
-        {plan?.total_amount > 0 ? (
+        {(plan?.total_amount ?? 0) > 0 ? (
           <Tooltip content={`${t('原生额度')}：${plan.total_amount}`}>
-            <Text>{renderQuota(plan.total_amount)}</Text>
+            <Text>{renderQuota(plan.total_amount ?? 0)}</Text>
           </Tooltip>
         ) : (
           <Text>{t('不限')}</Text>
@@ -93,7 +118,7 @@ const renderPlanTitle = (text, record, t) => {
         <Text>{plan?.upgrade_group ? plan.upgrade_group : t('不升级')}</Text>
         <Text type='tertiary'>{t('购买上限')}</Text>
         <Text>
-          {plan?.max_purchase_per_user > 0
+          {(plan?.max_purchase_per_user ?? 0) > 0
             ? plan.max_purchase_per_user
             : t('不限')}
         </Text>
@@ -109,7 +134,7 @@ const renderPlanTitle = (text, record, t) => {
     <Popover content={popoverContent} position='rightTop' showArrow>
       <div style={{ cursor: 'pointer', maxWidth: 180 }}>
         <Text strong ellipsis={{ showTooltip: false }}>
-          {text}
+          {typeof text === 'string' || typeof text === 'number' ? text : ''}
         </Text>
         {subtitle && (
           <Text
@@ -125,7 +150,7 @@ const renderPlanTitle = (text, record, t) => {
   );
 };
 
-const renderPrice = (text) => {
+const renderPrice = (text: unknown) => {
   return (
     <Text strong style={{ color: 'var(--semi-color-success)' }}>
       {convertUSDToCurrency(Number(text || 0), 2)}
@@ -133,7 +158,11 @@ const renderPrice = (text) => {
   );
 };
 
-const renderPurchaseLimit = (text, record, t) => {
+const renderPurchaseLimit = (
+  text: unknown,
+  record: SubscriptionPlanRow,
+  t: TFunction,
+) => {
   const limit = Number(record?.plan?.max_purchase_per_user || 0);
   return (
     <Text type={limit > 0 ? 'secondary' : 'tertiary'}>
@@ -142,11 +171,19 @@ const renderPurchaseLimit = (text, record, t) => {
   );
 };
 
-const renderDuration = (text, record, t) => {
+const renderDuration = (
+  text: unknown,
+  record: SubscriptionPlanRow,
+  t: TFunction,
+) => {
   return <Text type='secondary'>{formatDuration(record?.plan, t)}</Text>;
 };
 
-const renderEnabled = (text, record, t) => {
+const renderEnabled = (
+  text: unknown,
+  record: SubscriptionPlanRow,
+  t: TFunction,
+) => {
   return text ? (
     <Tag
       color='white'
@@ -168,7 +205,11 @@ const renderEnabled = (text, record, t) => {
   );
 };
 
-const renderTotalAmount = (text, record, t) => {
+const renderTotalAmount = (
+  text: unknown,
+  record: SubscriptionPlanRow,
+  t: TFunction,
+) => {
   const total = Number(record?.plan?.total_amount || 0);
   return (
     <Text type={total > 0 ? 'secondary' : 'tertiary'}>
@@ -183,7 +224,11 @@ const renderTotalAmount = (text, record, t) => {
   );
 };
 
-const renderUpgradeGroup = (text, record, t) => {
+const renderUpgradeGroup = (
+  text: unknown,
+  record: SubscriptionPlanRow,
+  t: TFunction,
+) => {
   const group = record?.plan?.upgrade_group || '';
   return (
     <Text type={group ? 'secondary' : 'tertiary'}>
@@ -192,7 +237,11 @@ const renderUpgradeGroup = (text, record, t) => {
   );
 };
 
-const renderResetPeriod = (text, record, t) => {
+const renderResetPeriod = (
+  text: unknown,
+  record: SubscriptionPlanRow,
+  t: TFunction,
+) => {
   const period = record?.plan?.quota_reset_period || 'never';
   const isNever = period === 'never';
   return (
@@ -202,7 +251,12 @@ const renderResetPeriod = (text, record, t) => {
   );
 };
 
-const renderPaymentConfig = (text, record, t, enableEpay) => {
+const renderPaymentConfig = (
+  _text: unknown,
+  record: SubscriptionPlanRow,
+  t: TFunction,
+  enableEpay: boolean,
+) => {
   const hasStripe = !!record?.plan?.stripe_price_id;
   const hasCreem = !!record?.plan?.creem_product_id;
   const hasEpay = !!enableEpay;
@@ -229,9 +283,15 @@ const renderPaymentConfig = (text, record, t, enableEpay) => {
 };
 
 const renderOperations = (
-  text,
-  record,
-  { openEdit, setPlanEnabled, openReset, t, complianceConfirmed },
+  _text: unknown,
+  record: SubscriptionPlanRow,
+  {
+    openEdit,
+    setPlanEnabled,
+    openReset,
+    t,
+    complianceConfirmed,
+  }: Omit<SubscriptionColumnOptions, 'enableEpay'>,
 ) => {
   const isEnabled = record?.plan?.enabled;
 
@@ -305,23 +365,27 @@ export const getSubscriptionsColumns = ({
   openReset,
   enableEpay,
   complianceConfirmed = true,
-}) => {
+}: SubscriptionColumnOptions): SemiColumnProps<SubscriptionPlanRow>[] => {
   return [
     {
       title: 'ID',
-      dataIndex: ['plan', 'id'],
+      dataIndex: 'plan.id',
       width: 60,
-      render: (text) => <Text type='tertiary'>#{text}</Text>,
+      render: (text) => (
+        <Text type='tertiary'>
+          #{typeof text === 'string' || typeof text === 'number' ? text : ''}
+        </Text>
+      ),
     },
     {
       title: t('套餐'),
-      dataIndex: ['plan', 'title'],
+      dataIndex: 'plan.title',
       width: 200,
       render: (text, record) => renderPlanTitle(text, record, t),
     },
     {
       title: t('价格'),
-      dataIndex: ['plan', 'price_amount'],
+      dataIndex: 'plan.price_amount',
       width: 100,
       render: (text) => renderPrice(text),
     },
@@ -332,7 +396,7 @@ export const getSubscriptionsColumns = ({
     },
     {
       title: t('优先级'),
-      dataIndex: ['plan', 'sort_order'],
+      dataIndex: 'plan.sort_order',
       width: 80,
       render: (text) => <Text type='tertiary'>{Number(text || 0)}</Text>,
     },
@@ -348,7 +412,7 @@ export const getSubscriptionsColumns = ({
     },
     {
       title: t('状态'),
-      dataIndex: ['plan', 'enabled'],
+      dataIndex: 'plan.enabled',
       width: 80,
       render: (text, record) => renderEnabled(text, record, t),
     },

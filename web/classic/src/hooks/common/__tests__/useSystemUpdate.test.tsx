@@ -18,7 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import * as React from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderHook } from '@testing-library/react';
+import type { PropsWithChildren } from 'react';
+import type { SystemRelease } from '../../../services/systemUpdate';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { API, statusDispatch, userDispatch } = vi.hoisted(() => ({
@@ -40,14 +42,13 @@ import {
 } from '../../../helpers/systemUpdateStore';
 import { useSystemUpdate } from '../useSystemUpdate';
 
-if (typeof globalThis.IS_REACT_ACT_ENVIRONMENT === 'undefined') {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-}
-
 const ROLE_ADMIN = 10;
 const ROLE_USER = 1;
 
-const releaseOf = (tag_name, extra = {}) => ({
+const releaseOf = (
+  tag_name: string,
+  extra: Partial<SystemRelease> = {},
+): SystemRelease => ({
   tag_name,
   name: tag_name,
   body: 'notes',
@@ -57,43 +58,23 @@ const releaseOf = (tag_name, extra = {}) => ({
   ...extra,
 });
 
-const roots = [];
-
-/**
- * classic 自带 React 18，而父级 node_modules 的 @testing-library 跑在 React 19 上，
- * 混用会让 hooks 拿到 null dispatcher —— 这里沿用 hooks/channels 里那套
- * renderHookCompat 的思路（本测试还需要包两层 Provider，所以直接建 root）。
- */
 function renderUpdate({
   role = ROLE_ADMIN,
   userId = 1,
   version = 'v1.0.0',
-} = {}) {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  roots.push(root);
-  const result = { current: undefined };
-
-  const TestComponent = () => {
-    result.current = useSystemUpdate();
-    return null;
-  };
-
-  React.act(() => {
-    root.render(
-      React.createElement(
-        StatusContext.Provider,
-        { value: [{ status: { version } }, statusDispatch] },
-        React.createElement(
-          UserContext.Provider,
-          { value: [{ user: { id: userId, role } }, userDispatch] },
-          React.createElement(TestComponent),
-        ),
-      ),
+}: { role?: number; userId?: number; version?: string } = {}) {
+  function Wrapper({ children }: PropsWithChildren): React.ReactElement {
+    return (
+      <StatusContext.Provider value={[{ status: { version } }, statusDispatch]}>
+        <UserContext.Provider
+          value={[{ user: { id: userId, role } }, userDispatch]}
+        >
+          {children}
+        </UserContext.Provider>
+      </StatusContext.Provider>
     );
-  });
-  return result;
+  }
+  return renderHook(useSystemUpdate, { wrapper: Wrapper }).result;
 }
 
 // 把挂起的微任务/宏任务都在 act 作用域内跑完：runCheck 是 fetch + setState 的
@@ -105,7 +86,7 @@ const flush = () =>
 
 // 轮询到条件成立为止。全量并跑时 CPU 繁忙，一趟检查可能跨好几个宏任务才落地，
 // 只 flush 一次的测试会偶发读到中间态。
-const settle = async (predicate, rounds = 20) => {
+const settle = async (predicate: () => boolean, rounds = 20) => {
   for (let i = 0; i < rounds; i++) {
     if (predicate()) return;
     await flush();
@@ -113,12 +94,14 @@ const settle = async (predicate, rounds = 20) => {
   throw new Error('settle 超时：等待的条件始终未满足');
 };
 
-const stubReleases = (payload, { status = 200 } = {}) => {
-  const fetchMock = vi.fn(async () => ({
-    status,
-    ok: status >= 200 && status < 300,
-    json: async () => payload,
-  }));
+const stubReleases = (payload: unknown, { status = 200 } = {}) => {
+  const fetchMock = vi.fn(() =>
+    Promise.resolve({
+      status,
+      ok: status >= 200 && status < 300,
+      json: () => Promise.resolve(payload),
+    }),
+  );
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 };
@@ -135,18 +118,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // 卸载也是状态更新，必须包在 act 里，否则 React 会刷一片
-  // "An update to Root inside a test was not wrapped in act" 的噪音。
-  React.act(() => {
-    while (roots.length) {
-      const root = roots.pop();
-      try {
-        root.unmount();
-      } catch {
-        /* 已卸载的 root 忽略 */
-      }
-    }
-  });
   vi.unstubAllGlobals();
 });
 
@@ -164,10 +135,10 @@ describe('useSystemUpdate 的调用门槛', () => {
     const result = renderUpdate();
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(result.current.release.tag_name).toBe('v1.2.3');
+    expect(result.current.release?.tag_name).toBe('v1.2.3');
     expect(result.current.hasUpdate).toBe(true);
     expect(result.current.shouldNotify).toBe(true);
-    expect(getSnapshot().error).toBeNull();
+    expect(getSnapshot()?.error).toBeNull();
   });
 
   it('顺手刷新 /api/status，让长期开着的标签页也能发现服务端升级', async () => {
@@ -192,7 +163,7 @@ describe('useSystemUpdate 的调用门槛', () => {
     const result = renderUpdate();
     await flush();
     expect(fresh).not.toHaveBeenCalled();
-    expect(result.current.release.tag_name).toBe('v1.9.0');
+    expect(result.current.release?.tag_name).toBe('v1.9.0');
 
     // 此时上面的实例还在订阅，写入也要包 act。
     React.act(() => {
@@ -206,19 +177,23 @@ describe('useSystemUpdate 的调用门槛', () => {
     const staleResult = renderUpdate();
     await flush();
     expect(fresh).toHaveBeenCalledTimes(1);
-    expect(staleResult.current.release.tag_name).toBe('v2.0.0');
+    expect(staleResult.current.release?.tag_name).toBe('v2.0.0');
   });
 
   it('两个实例同时挂载只发一次请求（模块级单飞，替代上游的查询缓存去重）', async () => {
-    let resolveBody;
+    let resolveBody: (() => void) | undefined;
     const fetchMock = vi.fn(
       () =>
-        new Promise((resolve) => {
+        new Promise<{
+          status: number;
+          ok: boolean;
+          json: () => Promise<SystemRelease[]>;
+        }>((resolve) => {
           resolveBody = () =>
             resolve({
               status: 200,
               ok: true,
-              json: async () => [releaseOf('v1.2.3')],
+              json: () => Promise.resolve([releaseOf('v1.2.3')]),
             });
         }),
     );
@@ -229,10 +204,11 @@ describe('useSystemUpdate 的调用门槛', () => {
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     React.act(() => {
+      if (!resolveBody) throw new Error('The release request has not started');
       resolveBody();
     });
     await flush();
-    expect(getSnapshot().release.tag_name).toBe('v1.2.3');
+    expect(getSnapshot()?.release?.tag_name).toBe('v1.2.3');
   });
 
   it('离线时不发请求', async () => {
@@ -265,11 +241,13 @@ describe('useSystemUpdate 的失败与忽略', () => {
     await flush();
 
     const snapshot = getSnapshot();
+    if (!snapshot)
+      throw new Error('The failed check did not retain its snapshot');
     expect(snapshot.error).toBe('rate-limit');
-    expect(snapshot.release.tag_name).toBe('v1.2.3');
+    expect(snapshot.release?.tag_name).toBe('v1.2.3');
     expect(snapshot.lastAttemptAt).toBeGreaterThan(stale.lastAttemptAt);
     expect(snapshot.lastCheckedAt).toBe(stale.lastCheckedAt);
-    expect(result.current.snapshot.error).toBe('rate-limit');
+    expect(result.current.snapshot?.error).toBe('rate-limit');
     // 缓存里的结论继续生效：失败只是「这次没查到」，不该抹掉已有提醒（对齐上游）。
     expect(result.current.shouldNotify).toBe(true);
   });
@@ -359,6 +337,6 @@ describe('useSystemUpdate 的失败与忽略', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(result.current.release.tag_name).toBe('v3.0.0');
+    expect(result.current.release?.tag_name).toBe('v3.0.0');
   });
 });

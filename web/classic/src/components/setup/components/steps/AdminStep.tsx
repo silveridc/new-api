@@ -25,6 +25,8 @@ import { IconUser, IconLock } from '@douyinfe/semi-icons';
  * 管理员账号设置步骤组件
  * 提供管理员用户名和密码的设置界面
  */
+import type { AdminStepProps } from '../../../../types/auth-layout';
+
 const AdminStep = ({
   setupStatus,
   formData,
@@ -32,7 +34,7 @@ const AdminStep = ({
   formRef,
   renderNavigationButtons,
   t,
-}) => {
+}: AdminStepProps): React.JSX.Element => {
   return (
     <>
       {setupStatus.root_init ? (
@@ -94,11 +96,13 @@ const AdminStep = ({
             rules={[
               { required: true, message: t('请确认管理员密码') },
               {
-                validator: (rule, value) => {
+                asyncValidator: (_rule, value: unknown) => {
                   if (value && formRef.current) {
                     const password = formRef.current.getValue('password');
                     if (value !== password) {
-                      return Promise.reject(t('两次输入的密码不一致'));
+                      return Promise.reject(
+                        new Error(t('两次输入的密码不一致')),
+                      );
                     }
                   }
                   return Promise.resolve();

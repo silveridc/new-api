@@ -22,28 +22,33 @@ import { useTokenKeys } from '../../hooks/chat/useTokenKeys';
 import { Spin } from '@douyinfe/semi-ui';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { isPlaygroundRecord } from '../../types/playground-pages';
 
 const ChatPage = () => {
   const { t } = useTranslation();
   const { id } = useParams();
   const { keys, serverAddress, isLoading } = useTokenKeys(id);
 
-  const comLink = (key) => {
+  const comLink = (key: string) => {
     // console.log('chatLink:', chatLink);
     if (!serverAddress || !key) return '';
     let link = '';
     if (id) {
-      let chats = localStorage.getItem('chats');
-      if (chats) {
-        chats = JSON.parse(chats);
+      const storedChats = localStorage.getItem('chats');
+      if (storedChats) {
+        const chats: unknown = JSON.parse(storedChats);
         if (Array.isArray(chats) && chats.length > 0) {
-          for (let k in chats[id]) {
-            link = chats[id][k];
-            link = link.replaceAll(
-              '{address}',
-              encodeURIComponent(serverAddress),
-            );
-            link = link.replaceAll('{key}', 'sk-' + key);
+          const entry: unknown = chats[Number(id)];
+          if (isPlaygroundRecord(entry) || Array.isArray(entry)) {
+            const links: unknown[] = Object.values(entry);
+            for (const value of links) {
+              if (typeof value !== 'string') continue;
+              link = value.replaceAll(
+                '{address}',
+                encodeURIComponent(serverAddress),
+              );
+              link = link.replaceAll('{key}', 'sk-' + key);
+            }
           }
         }
       }

@@ -18,16 +18,27 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useEffect } from 'react';
+import type { Dispatch, ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { reducer, initialState } from './reducer';
+import type { UserAction, UserState } from './reducer';
 import { normalizeLanguage } from '../../i18n/language';
 
-export const UserContext = React.createContext({
-  state: initialState,
-  dispatch: () => null,
-});
+export type UserContextValue = [
+  state: UserState,
+  dispatch: Dispatch<UserAction>,
+];
 
-export const UserProvider = ({ children }) => {
+type UserProviderProps = { children?: ReactNode };
+
+// All application consumers are nested under UserProvider in src/index.jsx.
+// Keep the default dispatch inert, but match the tuple exposed by the Provider.
+export const UserContext = React.createContext<UserContextValue>([
+  initialState,
+  () => null,
+]);
+
+export const UserProvider = (props: UserProviderProps): ReactElement => {
   const [state, dispatch] = React.useReducer(reducer, initialState);
   const { i18n } = useTranslation();
 
@@ -35,15 +46,29 @@ export const UserProvider = ({ children }) => {
   useEffect(() => {
     if (state.user?.setting) {
       try {
-        const settings = JSON.parse(state.user.setting);
-        const normalizedLanguage = normalizeLanguage(settings.language);
-        if (normalizedLanguage && normalizedLanguage !== i18n.language) {
-          i18n.changeLanguage(normalizedLanguage);
+        // The assertion only admits JSON.parse's existing runtime coercion;
+        // neither the legacy setting nor the parsed data is trusted as a DTO.
+        const settings: unknown = JSON.parse(state.user.setting as string);
+        if (
+          settings === null ||
+          typeof settings !== 'object' ||
+          !('language' in settings)
+        ) {
+          return;
         }
-        if (normalizedLanguage) {
-          localStorage.setItem('i18nextLng', normalizedLanguage);
+        const language = settings.language;
+        // Falsy legacy settings were returned unchanged by normalizeLanguage;
+        // truthy non-strings threw and were ignored by this surrounding catch.
+        if (typeof language !== 'string') return;
+        const normalizedLanguage = normalizeLanguage(language);
+        if (typeof normalizedLanguage !== 'string' || !normalizedLanguage) {
+          return;
         }
-      } catch (e) {
+        if (normalizedLanguage !== i18n.language) {
+          void i18n.changeLanguage(normalizedLanguage);
+        }
+        localStorage.setItem('i18nextLng', normalizedLanguage);
+      } catch {
         // Ignore parse errors
       }
     }
@@ -51,7 +76,7 @@ export const UserProvider = ({ children }) => {
 
   return (
     <UserContext.Provider value={[state, dispatch]}>
-      {children}
+      {props.children}
     </UserContext.Provider>
   );
 };

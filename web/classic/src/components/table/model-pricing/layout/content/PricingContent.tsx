@@ -17,11 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingContentProps } from '../../../../../types/model-pricing';
 import PricingTopSection from '../header/PricingTopSection';
 import PricingView from './PricingView';
 
-const PricingContent = ({ isMobile, sidebarProps, ...props }) => {
+const PricingContent = ({
+  isMobile,
+  sidebarProps,
+  ...props
+}: PricingContentProps): ReactElement => {
   return (
     <div
       className={isMobile ? 'pricing-content-mobile' : 'pricing-scroll-hide'}

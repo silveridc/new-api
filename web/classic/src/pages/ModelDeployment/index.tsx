@@ -39,7 +39,9 @@ const ModelDeploymentPage = () => {
       connectionLoading={connectionLoading}
       connectionOk={connectionOk}
       connectionError={connectionError}
-      onRetry={() => testConnection()}
+      onRetry={() => {
+        void testConnection();
+      }}
     >
       <div className='mt-[60px] px-2'>
         <DeploymentsTable />

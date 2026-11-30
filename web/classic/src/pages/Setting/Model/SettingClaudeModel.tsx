@@ -17,18 +17,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import { Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import Text from '@douyinfe/semi-ui/lib/es/typography/text';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
   verifyJSON,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
-import Text from '@douyinfe/semi-ui/lib/es/typography/text';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const CLAUDE_HEADER = {
   'claude-3-7-sonnet-20250219-thinking': {
@@ -56,26 +63,33 @@ const CLAUDE_DEFAULT_MAX_TOKENS = {
   'claude-3-7-sonnet-20250219-thinking': 8192,
 };
 
-export default function SettingClaudeModel(props) {
+const DEFAULT_CLAUDEMODEL_INPUTS = {
+  'claude.model_headers_settings': '',
+  'claude.thinking_adapter_enabled': true,
+  'claude.default_max_tokens': '',
+  'claude.thinking_adapter_budget_tokens_percentage': 0.8,
+};
+type ClaudeModelFormValues = SettingsFormValues<
+  typeof DEFAULT_CLAUDEMODEL_INPUTS
+>;
+
+export default function SettingClaudeModel(props: SettingsPageProps) {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    'claude.model_headers_settings': '',
-    'claude.thinking_adapter_enabled': true,
-    'claude.default_max_tokens': '',
-    'claude.thinking_adapter_budget_tokens_percentage': 0.8,
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(inputs);
+  const [inputs, setInputs] = useState<ClaudeModelFormValues>(
+    DEFAULT_CLAUDEMODEL_INPUTS,
+  );
+  const refForm = useRef<FormApi<ClaudeModelFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<ClaudeModelFormValues>(inputs);
 
   function onSubmit() {
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
-      let value = String(inputs[item.key]);
+      const value = String(inputs[item.key]);
 
-      return API.put('/api/option/', {
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -84,13 +98,13 @@ export default function SettingClaudeModel(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -101,22 +115,22 @@ export default function SettingClaudeModel(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: ClaudeModelFormValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key)) {
         currentInputs[key] = props.options[key];
       }
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
 
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<ClaudeModelFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -152,7 +166,7 @@ export default function SettingClaudeModel(props) {
                   stopValidateWithError
                   rules={[
                     {
-                      validator: (rule, value) => verifyJSON(value),
+                      validator: (_rule, value: string) => verifyJSON(value),
                       message: t('不是合法的 JSON 字符串'),
                     },
                   ]}
@@ -185,7 +199,7 @@ export default function SettingClaudeModel(props) {
                   stopValidateWithError
                   rules={[
                     {
-                      validator: (rule, value) => verifyJSON(value),
+                      validator: (_rule, value: string) => verifyJSON(value),
                       message: t('不是合法的 JSON 字符串'),
                     },
                   ]}

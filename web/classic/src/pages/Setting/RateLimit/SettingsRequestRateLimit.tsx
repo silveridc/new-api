@@ -17,43 +17,59 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import { Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
   verifyJSON,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
-export default function RequestRateLimit(props) {
+const DEFAULT_REQUESTRATELIMIT_INPUTS = {
+  ModelRequestRateLimitEnabled: false,
+  ModelRequestRateLimitCount: -1,
+  ModelRequestRateLimitSuccessCount: 1000,
+  ModelRequestRateLimitDurationMinutes: 1,
+  ModelRequestRateLimitGroup: '',
+};
+type RequestRateLimitFormValues = SettingsFormValues<
+  typeof DEFAULT_REQUESTRATELIMIT_INPUTS
+>;
+
+export default function RequestRateLimit(props: SettingsPageProps) {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    ModelRequestRateLimitEnabled: false,
-    ModelRequestRateLimitCount: -1,
-    ModelRequestRateLimitSuccessCount: 1000,
-    ModelRequestRateLimitDurationMinutes: 1,
-    ModelRequestRateLimitGroup: '',
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(inputs);
+  const [inputs, setInputs] = useState<RequestRateLimitFormValues>(
+    DEFAULT_REQUESTRATELIMIT_INPUTS,
+  );
+  const refForm = useRef<FormApi<RequestRateLimitFormValues> | null>(null);
+  const [inputsRow, setInputsRow] =
+    useState<RequestRateLimitFormValues>(inputs);
 
   function onSubmit() {
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
-      let value = '';
+      let value: SettingsOptionValue | undefined = '';
       if (typeof inputs[item.key] === 'boolean') {
         value = String(inputs[item.key]);
       } else {
         value = inputs[item.key];
       }
-      return API.put('/api/option/', {
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -62,9 +78,9 @@ export default function RequestRateLimit(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
 
@@ -75,7 +91,7 @@ export default function RequestRateLimit(props) {
         }
 
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -86,22 +102,22 @@ export default function RequestRateLimit(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: RequestRateLimitFormValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key)) {
         currentInputs[key] = props.options[key];
       }
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
 
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<RequestRateLimitFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -190,7 +206,7 @@ export default function RequestRateLimit(props) {
                   stopValidateWithError
                   rules={[
                     {
-                      validator: (rule, value) => verifyJSON(value),
+                      validator: (_rule, value: string) => verifyJSON(value),
                       message: t('不是合法的 JSON 字符串'),
                     },
                   ]}

@@ -23,8 +23,20 @@ const RECAPTCHA_SCRIPT_ID = 'google-recaptcha-api';
 const RECAPTCHA_SCRIPT_SRC =
   'https://www.google.com/recaptcha/api.js?render=explicit';
 
-const Recaptcha = ({ siteKey, onVerify, onExpire, className }) => {
-  const containerRef = useRef(null);
+export interface RecaptchaProps {
+  siteKey: string;
+  onVerify?: (token: string) => void;
+  onExpire?: () => void;
+  className?: string;
+}
+
+const Recaptcha = ({
+  siteKey,
+  onVerify,
+  onExpire,
+  className,
+}: RecaptchaProps): React.ReactElement => {
+  const containerRef = useRef<HTMLDivElement>(null);
   // 回调放进 ref：父组件每次渲染都会传入新的箭头函数，若把它们列为依赖
   // 会在每次渲染时重复 render 一个 widget，页面上就会出现多个复选框。
   const handlersRef = useRef({ onVerify, onExpire });

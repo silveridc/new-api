@@ -17,7 +17,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-export const reducer = (state, action) => {
+import type { Profile } from '../../types/auth';
+
+export interface UserState {
+  // Legacy profile readers accept records without validating authentication.
+  user: Profile | undefined;
+}
+
+export type UserAction =
+  { type: 'login'; payload: Profile } | { type: 'logout' };
+
+export const reducer = (state: UserState, action: UserAction): UserState => {
   switch (action.type) {
     case 'login':
       return {
@@ -35,6 +45,6 @@ export const reducer = (state, action) => {
   }
 };
 
-export const initialState = {
+export const initialState: UserState = {
   user: undefined,
 };

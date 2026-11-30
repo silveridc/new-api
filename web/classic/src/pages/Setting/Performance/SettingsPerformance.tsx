@@ -17,36 +17,47 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import {
   Banner,
   Button,
   Col,
+  Descriptions,
   Form,
   InputNumber,
+  Popconfirm,
+  Progress,
+  Radio,
+  RadioGroup,
   Row,
   Spin,
-  Progress,
-  Descriptions,
   Tag,
-  Popconfirm,
-  RadioGroup,
-  Radio,
   Typography,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type { PerformanceStats } from '../../../services/performance';
+import type {
+  ServerLogFiles,
+  SettingsDataResponse,
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
 // 格式化字节大小
-function formatBytes(bytes, decimals = 2) {
+function formatBytes(bytes: number | null | undefined, decimals = 2): string {
   if (bytes === null || bytes === undefined || isNaN(bytes)) return '0 Bytes';
   if (bytes === 0) return '0 Bytes';
   if (bytes < 0) return '-' + formatBytes(-bytes, decimals);
@@ -58,30 +69,37 @@ function formatBytes(bytes, decimals = 2) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
 }
 
-export default function SettingsPerformance(props) {
+const DEFAULT_PERFORMANCE_INPUTS = {
+  'performance_setting.disk_cache_enabled': false,
+  'performance_setting.disk_cache_threshold_mb': 10,
+  'performance_setting.disk_cache_max_size_mb': 1024,
+  'performance_setting.disk_cache_path': '',
+  'performance_setting.monitor_enabled': false,
+  'performance_setting.monitor_cpu_threshold': 90,
+  'performance_setting.monitor_memory_threshold': 90,
+  'performance_setting.monitor_disk_threshold': 95,
+};
+type PerformanceFormValues = SettingsFormValues<
+  typeof DEFAULT_PERFORMANCE_INPUTS
+>;
+
+export default function SettingsPerformance(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [statsLoading, setStatsLoading] = useState(false);
-  const [stats, setStats] = useState(null);
-  const [inputs, setInputs] = useState({
-    'performance_setting.disk_cache_enabled': false,
-    'performance_setting.disk_cache_threshold_mb': 10,
-    'performance_setting.disk_cache_max_size_mb': 1024,
-    'performance_setting.disk_cache_path': '',
-    'performance_setting.monitor_enabled': false,
-    'performance_setting.monitor_cpu_threshold': 90,
-    'performance_setting.monitor_memory_threshold': 90,
-    'performance_setting.monitor_disk_threshold': 95,
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(inputs);
-  const [logInfo, setLogInfo] = useState(null);
+  const [stats, setStats] = useState<PerformanceStats | null>(null);
+  const [inputs, setInputs] = useState<PerformanceFormValues>(
+    DEFAULT_PERFORMANCE_INPUTS,
+  );
+  const refForm = useRef<FormApi<PerformanceFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<PerformanceFormValues>(inputs);
+  const [logInfo, setLogInfo] = useState<ServerLogFiles | null>(null);
   const [logCleanupMode, setLogCleanupMode] = useState('by_count');
-  const [logCleanupValue, setLogCleanupValue] = useState(10);
+  const [logCleanupValue, setLogCleanupValue] = useState<string | number>(10);
   const [logCleanupLoading, setLogCleanupLoading] = useState(false);
 
-  function handleFieldChange(fieldName) {
-    return (value) => {
+  function handleFieldChange(fieldName: keyof PerformanceFormValues) {
+    return (value: SettingsOptionValue) => {
       setInputs((inputs) => ({ ...inputs, [fieldName]: value }));
     };
   }
@@ -90,13 +108,13 @@ export default function SettingsPerformance(props) {
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
-      let value = '';
+      let value: SettingsOptionValue | undefined = '';
       if (typeof inputs[item.key] === 'boolean') {
         value = String(inputs[item.key]);
       } else {
         value = String(inputs[item.key]);
       }
-      return API.put('/api/option/', {
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -105,14 +123,14 @@ export default function SettingsPerformance(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
-        props.refresh();
-        fetchStats();
+        void props.refresh?.();
+        void fetchStats();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -125,9 +143,11 @@ export default function SettingsPerformance(props) {
   async function fetchStats() {
     setStatsLoading(true);
     try {
-      const res = await API.get('/api/performance/stats');
+      const res = await API.get<SettingsDataResponse<PerformanceStats>>(
+        '/api/performance/stats',
+      );
       if (res.data.success) {
-        setStats(res.data.data);
+        setStats(res.data.data ?? null);
       }
     } catch (error) {
       console.error('Failed to fetch performance stats:', error);
@@ -138,47 +158,55 @@ export default function SettingsPerformance(props) {
 
   async function clearDiskCache() {
     try {
-      const res = await API.delete('/api/performance/disk_cache');
+      const res = await API.delete<SettingsMutationResponse>(
+        '/api/performance/disk_cache',
+      );
       if (res.data.success) {
         showSuccess(t('磁盘缓存已清理'));
-        fetchStats();
+        void fetchStats();
       } else {
         showError(res.data.message || t('清理失败'));
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('清理失败'));
     }
   }
 
   async function resetStats() {
     try {
-      const res = await API.post('/api/performance/reset_stats');
+      const res = await API.post<SettingsMutationResponse>(
+        '/api/performance/reset_stats',
+      );
       if (res.data.success) {
         showSuccess(t('统计已重置'));
-        fetchStats();
+        void fetchStats();
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('重置失败'));
     }
   }
 
   async function forceGC() {
     try {
-      const res = await API.post('/api/performance/gc');
+      const res = await API.post<SettingsMutationResponse>(
+        '/api/performance/gc',
+      );
       if (res.data.success) {
         showSuccess(t('GC 已执行'));
-        fetchStats();
+        void fetchStats();
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('GC 执行失败'));
     }
   }
 
   async function fetchLogInfo() {
     try {
-      const res = await API.get('/api/performance/logs');
+      const res = await API.get<SettingsDataResponse<ServerLogFiles>>(
+        '/api/performance/logs',
+      );
       if (res.data.success) {
-        setLogInfo(res.data.data);
+        setLogInfo(res.data.data ?? null);
       }
     } catch (error) {
       console.error('Failed to fetch log info:', error);
@@ -186,17 +214,27 @@ export default function SettingsPerformance(props) {
   }
 
   async function cleanupLogFiles() {
-    if (logCleanupValue == null || isNaN(logCleanupValue) || logCleanupValue < 1) {
+    if (
+      logCleanupValue == null ||
+      isNaN(Number(logCleanupValue)) ||
+      Number(logCleanupValue) < 1
+    ) {
       showError(t('请输入有效的数值'));
       return;
     }
     setLogCleanupLoading(true);
     try {
-      const res = await API.delete(
+      const res = await API.delete<
+        SettingsDataResponse<{
+          deleted_count: number;
+          freed_bytes: number;
+          failed_files?: string[];
+        }>
+      >(
         `/api/performance/logs?mode=${logCleanupMode}&value=${logCleanupValue}`,
       );
       if (res.data.success) {
-        const { deleted_count, freed_bytes } = res.data.data;
+        const { deleted_count = 0, freed_bytes = 0 } = res.data.data ?? {};
         showSuccess(
           t('已清理 {{count}} 个日志文件，释放 {{size}}', {
             count: deleted_count,
@@ -206,8 +244,8 @@ export default function SettingsPerformance(props) {
       } else {
         showError(res.data.message || t('清理失败'));
       }
-      fetchLogInfo();
-    } catch (error) {
+      void fetchLogInfo();
+    } catch (_error) {
       showError(t('清理失败'));
     } finally {
       setLogCleanupLoading(false);
@@ -215,14 +253,15 @@ export default function SettingsPerformance(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: PerformanceFormValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key)) {
         if (typeof inputs[key] === 'boolean') {
           currentInputs[key] =
             props.options[key] === 'true' || props.options[key] === true;
         } else if (typeof inputs[key] === 'number') {
-          currentInputs[key] = parseInt(props.options[key]) || inputs[key];
+          currentInputs[key] =
+            parseInt(String(props.options[key])) || inputs[key];
         } else {
           currentInputs[key] = props.options[key];
         }
@@ -231,17 +270,18 @@ export default function SettingsPerformance(props) {
     setInputs({ ...inputs, ...currentInputs });
     setInputsRow({ ...inputs, ...currentInputs });
     if (refForm.current) {
-      refForm.current.setValues({ ...inputs, ...currentInputs });
+      refForm.current?.setValues({ ...inputs, ...currentInputs });
     }
-    fetchStats();
-    fetchLogInfo();
+    void fetchStats();
+    void fetchLogInfo();
   }, [props.options]);
 
   const diskCacheUsagePercent =
-    stats?.cache_stats?.disk_cache_max_bytes > 0
+    stats?.cache_stats?.disk_cache_max_bytes &&
+    stats.cache_stats?.disk_cache_max_bytes > 0
       ? (
-          (stats.cache_stats.current_disk_usage_bytes /
-            stats.cache_stats.disk_cache_max_bytes) *
+          (Number(stats.cache_stats?.current_disk_usage_bytes) /
+            stats.cache_stats?.disk_cache_max_bytes) *
           100
         ).toFixed(1)
       : 0;
@@ -249,8 +289,8 @@ export default function SettingsPerformance(props) {
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<PerformanceFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -294,7 +334,8 @@ export default function SettingsPerformance(props) {
                   field={'performance_setting.disk_cache_max_size_mb'}
                   label={t('磁盘缓存最大总量 (MB)')}
                   extraText={
-                    stats?.disk_space_info?.total > 0
+                    stats?.disk_space_info?.total &&
+                    stats.disk_space_info.total > 0
                       ? t('可用空间: {{free}} / 总空间: {{total}}', {
                           free: formatBytes(stats.disk_space_info.free),
                           total: formatBytes(stats.disk_space_info.total),
@@ -439,7 +480,11 @@ export default function SettingsPerformance(props) {
                   </Text>
                   <RadioGroup
                     value={logCleanupMode}
-                    onChange={(e) => setLogCleanupMode(e.target.value)}
+                    onChange={(e) =>
+                      setLogCleanupMode(
+                        e.target.value === 'by_days' ? 'by_days' : 'by_count',
+                      )
+                    }
                   >
                     <Radio value='by_count'>{t('保留最近N个文件')}</Radio>
                     <Radio value='by_days'>{t('保留最近N天')}</Radio>
@@ -474,24 +519,24 @@ export default function SettingsPerformance(props) {
                   >
                     &nbsp;
                   </Text>
-                <Popconfirm
-                  title={t('确认清理日志文件？')}
-                  content={
-                    logCleanupMode === 'by_count'
-                      ? t(
-                          '将只保留最近 {{value}} 个日志文件，其余将被删除。',
-                          { value: logCleanupValue },
-                        )
-                      : t('将删除 {{value}} 天前的日志文件。', {
-                          value: logCleanupValue,
-                        })
-                  }
-                  onConfirm={cleanupLogFiles}
-                >
-                  <Button type='danger' loading={logCleanupLoading}>
-                    {t('清理日志文件')}
-                  </Button>
-                </Popconfirm>
+                  <Popconfirm
+                    title={t('确认清理日志文件？')}
+                    content={
+                      logCleanupMode === 'by_count'
+                        ? t(
+                            '将只保留最近 {{value}} 个日志文件，其余将被删除。',
+                            { value: logCleanupValue },
+                          )
+                        : t('将删除 {{value}} 天前的日志文件。', {
+                            value: logCleanupValue,
+                          })
+                    }
+                    onConfirm={cleanupLogFiles}
+                  >
+                    <Button type='danger' loading={logCleanupLoading}>
+                      {t('清理日志文件')}
+                    </Button>
+                  </Popconfirm>
                 </div>
               </Col>
             </Row>
@@ -510,7 +555,13 @@ export default function SettingsPerformance(props) {
           <Row gutter={16} style={{ marginBottom: 16 }}>
             <Col span={24}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <Button onClick={fetchStats}>{t('刷新统计')}</Button>
+                <Button
+                  onClick={() => {
+                    void fetchStats();
+                  }}
+                >
+                  {t('刷新统计')}
+                </Button>
                 <Popconfirm
                   title={t('确认清理不活跃的磁盘缓存？')}
                   content={t('这将删除超过 10 分钟未使用的临时缓存文件')}
@@ -518,8 +569,20 @@ export default function SettingsPerformance(props) {
                 >
                   <Button type='warning'>{t('清理不活跃缓存')}</Button>
                 </Popconfirm>
-                <Button onClick={resetStats}>{t('重置统计')}</Button>
-                <Button onClick={forceGC}>{t('执行 GC')}</Button>
+                <Button
+                  onClick={() => {
+                    void resetStats();
+                  }}
+                >
+                  {t('重置统计')}
+                </Button>
+                <Button
+                  onClick={() => {
+                    void forceGC();
+                  }}
+                >
+                  {t('执行 GC')}
+                </Button>
               </div>
             </Col>
           </Row>
@@ -550,11 +613,11 @@ export default function SettingsPerformance(props) {
                       {t('请求体磁盘缓存')}
                     </Text>
                     <Progress
-                      percent={parseFloat(diskCacheUsagePercent)}
+                      percent={parseFloat(String(diskCacheUsagePercent))}
                       showInfo
                       style={{ marginBottom: 8 }}
                       stroke={
-                        parseFloat(diskCacheUsagePercent) > 80
+                        parseFloat(String(diskCacheUsagePercent)) > 80
                           ? 'var(--semi-color-danger)'
                           : 'var(--semi-color-primary)'
                       }
@@ -568,17 +631,17 @@ export default function SettingsPerformance(props) {
                     >
                       <Text type='tertiary'>
                         {formatBytes(
-                          stats.cache_stats.current_disk_usage_bytes,
+                          stats.cache_stats?.current_disk_usage_bytes,
                         )}{' '}
-                        / {formatBytes(stats.cache_stats.disk_cache_max_bytes)}
+                        / {formatBytes(stats.cache_stats?.disk_cache_max_bytes)}
                       </Text>
                       <Text type='tertiary'>
-                        {t('活跃文件')}: {stats.cache_stats.active_disk_files}
+                        {t('活跃文件')}: {stats.cache_stats?.active_disk_files}
                       </Text>
                     </div>
                     <div style={{ marginTop: 'auto' }}>
                       <Tag color='blue'>
-                        {t('磁盘命中')}: {stats.cache_stats.disk_cache_hits}
+                        {t('磁盘命中')}: {stats.cache_stats?.disk_cache_hits}
                       </Tag>
                     </div>
                   </div>
@@ -607,17 +670,17 @@ export default function SettingsPerformance(props) {
                       <Text>
                         {t('当前缓存大小')}:{' '}
                         {formatBytes(
-                          stats.cache_stats.current_memory_usage_bytes,
+                          stats.cache_stats?.current_memory_usage_bytes,
                         )}
                       </Text>
                       <Text>
                         {t('活跃缓存数')}:{' '}
-                        {stats.cache_stats.active_memory_buffers}
+                        {stats.cache_stats?.active_memory_buffers}
                       </Text>
                     </div>
                     <div style={{ marginTop: 'auto' }}>
                       <Tag color='green'>
-                        {t('内存命中')}: {stats.cache_stats.memory_cache_hits}
+                        {t('内存命中')}: {stats.cache_stats?.memory_cache_hits}
                       </Tag>
                     </div>
                   </div>
@@ -625,69 +688,78 @@ export default function SettingsPerformance(props) {
               </Row>
 
               {/* 缓存目录磁盘空间 */}
-              {stats.disk_space_info?.total > 0 && (
-                <Row gutter={16} style={{ marginBottom: 16 }}>
-                  <Col span={24}>
-                    <div
-                      style={{
-                        padding: 16,
-                        background: 'var(--semi-color-fill-0)',
-                        borderRadius: 8,
-                      }}
-                    >
-                      <Text
-                        strong
-                        style={{ marginBottom: 8, display: 'block' }}
-                      >
-                        {t('缓存目录磁盘空间')}
-                      </Text>
-                      <Progress
-                        percent={parseFloat(
-                          stats.disk_space_info.used_percent.toFixed(1),
-                        )}
-                        showInfo
-                        style={{ marginBottom: 8 }}
-                        stroke={
-                          stats.disk_space_info.used_percent > 90
-                            ? 'var(--semi-color-danger)'
-                            : stats.disk_space_info.used_percent > 70
-                              ? 'var(--semi-color-warning)'
-                              : 'var(--semi-color-primary)'
-                        }
-                      />
+              {stats.disk_space_info?.total &&
+                stats.disk_space_info.total > 0 && (
+                  <Row gutter={16} style={{ marginBottom: 16 }}>
+                    <Col span={24}>
                       <div
                         style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          flexWrap: 'wrap',
-                          gap: 8,
+                          padding: 16,
+                          background: 'var(--semi-color-fill-0)',
+                          borderRadius: 8,
                         }}
                       >
-                        <Text type='tertiary'>
-                          {t('已用')}: {formatBytes(stats.disk_space_info.used)}
+                        <Text
+                          strong
+                          style={{ marginBottom: 8, display: 'block' }}
+                        >
+                          {t('缓存目录磁盘空间')}
                         </Text>
-                        <Text type='tertiary'>
-                          {t('可用')}: {formatBytes(stats.disk_space_info.free)}
-                        </Text>
-                        <Text type='tertiary'>
-                          {t('总计')}:{' '}
-                          {formatBytes(stats.disk_space_info.total)}
-                        </Text>
-                      </div>
-                      {stats.disk_space_info.free <
-                        inputs['performance_setting.disk_cache_max_size_mb'] *
-                          1024 *
-                          1024 && (
-                        <Banner
-                          type='warning'
-                          description={t('磁盘可用空间小于缓存最大总量设置')}
-                          style={{ marginTop: 8 }}
+                        <Progress
+                          percent={parseFloat(
+                            Number(stats.disk_space_info.used_percent).toFixed(
+                              1,
+                            ),
+                          )}
+                          showInfo
+                          style={{ marginBottom: 8 }}
+                          stroke={
+                            Number(stats.disk_space_info.used_percent) > 90
+                              ? 'var(--semi-color-danger)'
+                              : Number(stats.disk_space_info.used_percent) > 70
+                                ? 'var(--semi-color-warning)'
+                                : 'var(--semi-color-primary)'
+                          }
                         />
-                      )}
-                    </div>
-                  </Col>
-                </Row>
-              )}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            flexWrap: 'wrap',
+                            gap: 8,
+                          }}
+                        >
+                          <Text type='tertiary'>
+                            {t('已用')}:{' '}
+                            {formatBytes(stats.disk_space_info.used)}
+                          </Text>
+                          <Text type='tertiary'>
+                            {t('可用')}:{' '}
+                            {formatBytes(stats.disk_space_info.free)}
+                          </Text>
+                          <Text type='tertiary'>
+                            {t('总计')}:{' '}
+                            {formatBytes(stats.disk_space_info.total)}
+                          </Text>
+                        </div>
+                        {Number(stats.disk_space_info.free) <
+                          Number(
+                            inputs[
+                              'performance_setting.disk_cache_max_size_mb'
+                            ],
+                          ) *
+                            1024 *
+                            1024 && (
+                          <Banner
+                            type='warning'
+                            description={t('磁盘可用空间小于缓存最大总量设置')}
+                            style={{ marginTop: 8 }}
+                          />
+                        )}
+                      </div>
+                    </Col>
+                  </Row>
+                )}
 
               {/* 系统内存统计 */}
               <Row gutter={16}>
@@ -696,32 +768,32 @@ export default function SettingsPerformance(props) {
                     data={[
                       {
                         key: t('已分配内存'),
-                        value: formatBytes(stats.memory_stats.alloc),
+                        value: formatBytes(stats.memory_stats?.alloc),
                       },
                       {
                         key: t('总分配内存'),
-                        value: formatBytes(stats.memory_stats.total_alloc),
+                        value: formatBytes(stats.memory_stats?.total_alloc),
                       },
                       {
                         key: t('系统内存'),
-                        value: formatBytes(stats.memory_stats.sys),
+                        value: formatBytes(stats.memory_stats?.sys),
                       },
-                      { key: t('GC 次数'), value: stats.memory_stats.num_gc },
+                      { key: t('GC 次数'), value: stats.memory_stats?.num_gc },
                       {
                         key: t('Goroutine 数'),
-                        value: stats.memory_stats.num_goroutine,
+                        value: stats.memory_stats?.num_goroutine,
                       },
                       {
                         key: t('缓存目录'),
-                        value: stats.disk_cache_info.path,
+                        value: stats.disk_cache_info?.path,
                       },
                       {
                         key: t('目录文件数'),
-                        value: stats.disk_cache_info.file_count,
+                        value: stats.disk_cache_info?.file_count,
                       },
                       {
                         key: t('目录总大小'),
-                        value: formatBytes(stats.disk_cache_info.total_size),
+                        value: formatBytes(stats.disk_cache_info?.total_size),
                       },
                     ]}
                   />

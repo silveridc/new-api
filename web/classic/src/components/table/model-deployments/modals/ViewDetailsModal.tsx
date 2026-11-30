@@ -17,45 +17,61 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect } from 'react';
-import {
-  Modal,
-  Typography,
-  Card,
-  Tag,
-  Progress,
-  Descriptions,
-  Spin,
-  Empty,
-  Button,
-  Badge,
-  Tooltip,
-} from '@douyinfe/semi-ui';
-import {
-  FaInfoCircle,
-  FaServer,
-  FaClock,
-  FaMapMarkerAlt,
-  FaDocker,
-  FaMoneyBillWave,
-  FaChartLine,
-  FaCopy,
-  FaLink,
-} from 'react-icons/fa';
 import { IconRefresh } from '@douyinfe/semi-icons';
+import {
+  Badge,
+  Button,
+  Card,
+  Descriptions,
+  Empty,
+  Modal,
+  Progress,
+  Spin,
+  Tag,
+  Tooltip,
+  Typography,
+} from '@douyinfe/semi-ui';
+import { useEffect, useState } from 'react';
+import {
+  FaChartLine,
+  FaClock,
+  FaCopy,
+  FaDocker,
+  FaInfoCircle,
+  FaLink,
+  FaMapMarkerAlt,
+  FaMoneyBillWave,
+  FaServer,
+} from 'react-icons/fa';
 import {
   API,
   showError,
   showSuccess,
   timestamp2string,
 } from '../../../../helpers';
+import type {
+  DeploymentContainerDto,
+  DeploymentDetailsDto,
+  DeploymentModalProps,
+} from '../../../../types/model-deployments';
+import {
+  deploymentErrorMessage,
+  deploymentResponse,
+  isDeploymentContainers,
+  isDeploymentDetails,
+} from '../../../../types/model-deployments';
 
-const { Text, Title } = Typography;
+const { Text, Title: _Title } = Typography;
 
-const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
-  const [details, setDetails] = useState(null);
+const ViewDetailsModal = ({
+  visible,
+  onCancel,
+  deployment,
+  t,
+}: DeploymentModalProps) => {
+  const [details, setDetails] = useState<DeploymentDetailsDto | null>(null);
   const [loading, setLoading] = useState(false);
-  const [containers, setContainers] = useState([]);
+  const [containers, setContainers] = useState<DeploymentContainerDto[]>([]);
   const [containersLoading, setContainersLoading] = useState(false);
 
   const fetchDetails = async () => {
@@ -63,16 +79,15 @@ const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
 
     setLoading(true);
     try {
-      const response = await API.get(`/api/deployments/${deployment.id}`);
+      const raw = await API.get(`/api/deployments/${deployment.id}`);
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentDetails),
+      };
       if (response.data.success) {
         setDetails(response.data.data);
       }
     } catch (error) {
-      showError(
-        t('获取详情失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('获取详情失败') + ': ' + deploymentErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -83,18 +98,15 @@ const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
 
     setContainersLoading(true);
     try {
-      const response = await API.get(
-        `/api/deployments/${deployment.id}/containers`,
-      );
+      const raw = await API.get(`/api/deployments/${deployment.id}/containers`);
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentContainers),
+      };
       if (response.data.success) {
         setContainers(response.data.data?.containers || []);
       }
     } catch (error) {
-      showError(
-        t('获取容器信息失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('获取容器信息失败') + ': ' + deploymentErrorMessage(error));
     } finally {
       setContainersLoading(false);
     }
@@ -102,8 +114,8 @@ const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
 
   useEffect(() => {
     if (visible && deployment?.id) {
-      fetchDetails();
-      fetchContainers();
+      void fetchDetails();
+      void fetchContainers();
     } else if (!visible) {
       setDetails(null);
       setContainers([]);
@@ -111,17 +123,24 @@ const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
   }, [visible, deployment?.id]);
 
   const handleCopyId = () => {
-    navigator.clipboard.writeText(deployment?.id);
+    void navigator.clipboard.writeText(String(deployment?.id));
     showSuccess(t('已复制 ID 到剪贴板'));
   };
 
   const handleRefresh = () => {
-    fetchDetails();
-    fetchContainers();
+    void fetchDetails();
+    void fetchContainers();
   };
 
-  const getStatusConfig = (status) => {
-    const statusConfig = {
+  const getStatusConfig = (status: string | undefined) => {
+    const statusConfig: Record<
+      string,
+      {
+        color: import('@douyinfe/semi-ui/lib/es/tag').TagProps['color'];
+        text: string;
+        icon: string;
+      }
+    > = {
       running: { color: 'green', text: '运行中', icon: '🟢' },
       completed: { color: 'green', text: '已完成', icon: '✅' },
       'deployment requested': { color: 'blue', text: '部署请求中', icon: '🔄' },
@@ -133,7 +152,13 @@ const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
       destroyed: { color: 'red', text: '已销毁', icon: '🔴' },
       failed: { color: 'red', text: '失败', icon: '❌' },
     };
-    return statusConfig[status] || { color: 'grey', text: status, icon: '❓' };
+    return (
+      (status ? statusConfig[status] : undefined) || {
+        color: 'grey',
+        text: status || '',
+        icon: '❓',
+      }
+    );
   };
 
   const statusConfig = getStatusConfig(deployment?.status);
@@ -289,9 +314,6 @@ const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
                 </div>
                 <Progress
                   percent={details.completed_percent}
-                  status={
-                    details.completed_percent === 100 ? 'success' : 'normal'
-                  }
                   strokeWidth={8}
                   showInfo={false}
                 />
@@ -392,10 +414,8 @@ const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
                 <Spin tip={t('加载容器信息中...')} />
               </div>
             ) : containers.length === 0 ? (
-              <Empty
-                description={t('暂无容器信息')}
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-              />
+              // Semi 2.104.0 has no PRESENTED_IMAGE_SIMPLE; HEAD passed undefined.
+              <Empty description={t('暂无容器信息')} />
             ) : (
               <div className='space-y-3'>
                 {containers.map((ctr) => (
@@ -589,10 +609,7 @@ const ViewDetailsModal = ({ visible, onCancel, deployment, t }) => {
           </Card>
         </div>
       ) : (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={t('无法获取容器详情')}
-        />
+        <Empty description={t('无法获取容器详情')} />
       )}
     </Modal>
   );

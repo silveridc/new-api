@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { Card, Spin, Button, Modal } from '@douyinfe/semi-ui';
+import { Card, Spin, Modal } from '@douyinfe/semi-ui';
 import { API, showError, showSuccess, toBoolean } from '../../helpers';
 import SettingsAPIInfo from '../../pages/Setting/Dashboard/SettingsAPIInfo';
 import SettingsAnnouncements from '../../pages/Setting/Dashboard/SettingsAnnouncements';
@@ -26,8 +26,11 @@ import SettingsFAQ from '../../pages/Setting/Dashboard/SettingsFAQ';
 import SettingsUptimeKuma from '../../pages/Setting/Dashboard/SettingsUptimeKuma';
 import SettingsDataDashboard from '../../pages/Setting/Dashboard/SettingsDataDashboard';
 
+import { getSettingsOptions, settingsErrorMessage } from './settingsData';
+import type { SettingsOptionMap } from '../../types/settings-pages';
+
 const DashboardSetting = () => {
-  let [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<SettingsOptionMap>({
     'console_setting.api_info': '',
     'console_setting.announcements': '',
     'console_setting.faq': '',
@@ -50,14 +53,13 @@ const DashboardSetting = () => {
     DataExportInterval: 5,
   });
 
-  let [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [showMigrateModal, setShowMigrateModal] = useState(false); // 下个版本会删除
 
   const getOptions = async () => {
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {};
+      const newInputs: SettingsOptionMap = {};
       data.forEach((item) => {
         if (item.key in inputs) {
           newInputs[item.key] = item.value;
@@ -85,7 +87,7 @@ const DashboardSetting = () => {
   }
 
   useEffect(() => {
-    onRefresh();
+    void onRefresh();
   }, []);
 
   // 用于迁移检测的旧键，下个版本会删除
@@ -115,7 +117,7 @@ const DashboardSetting = () => {
       setShowMigrateModal(false);
     } catch (err) {
       console.error(err);
-      showError('迁移失败: ' + (err.message || '未知错误'));
+      showError('迁移失败: ' + settingsErrorMessage(err, '未知错误'));
     } finally {
       setLoading(false);
     }

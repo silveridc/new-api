@@ -17,223 +17,139 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import {
-  showError,
-  formatMessageForAPI,
-  isValidMessage,
-} from './utils';
-import axios from 'axios';
+import { showError, formatMessageForAPI, isValidMessage } from './utils';
+import { API } from './api-client';
+export { API, updateAPI } from './api-client';
 import { MESSAGE_ROLES } from '../constants/playground.constants';
-import {
-  clearAuth,
-  applyAuthRotation,
-  getCommonAuthHeaders,
-  getFreshAuthHeaders,
-  refreshAuthentication,
-  storeUserProfile,
-} from './authSession';
+import { clearAuth } from './authSession';
+import type {
+  ApiMessage,
+  ApiPayload,
+  ApiErrorInfo,
+  PlaygroundInputs,
+  ParameterEnabled,
+  ModelOption,
+  GroupInfo,
+  GroupOption,
+} from '../types/playground-message';
+import type { OAuthProviderConfiguration } from './oauthUrls';
+import type { VerificationOperation } from '../services/secureVerification';
 
-function createAPI() {
-  const instance = axios.create({
-    baseURL: import.meta.env.VITE_REACT_APP_SERVER_URL || '',
-    withCredentials: true,
-    headers: { 'Cache-Control': 'no-store' },
-  });
-
-  patchAPIInstance(instance);
-
-  instance.interceptors.request.use(async (config) => {
-    if (config.singleUseAuthorization || config.headers?.['X-Security-Proof']) {
-      // 单次授权请求先刷新访问令牌再消费 proof，且 401 后绝不重放。
-      config.skipAuthRefresh = true;
-      try {
-        const authHeaders = await getFreshAuthHeaders();
-        config.headers = { ...config.headers, ...authHeaders };
-      } catch (error) {
-        throw axios.AxiosError.from(error, undefined, config);
-      }
-      return config;
-    }
-    const authHeaders = getCommonAuthHeaders();
-    config.headers = { ...config.headers, ...authHeaders };
-    return config;
-  });
-
-  instance.interceptors.response.use(
-    (response) => {
-      if (response.config.acceptAuthRotation && response.data?.success) {
-        const user = applyAuthRotation(response.data.data);
-        if (user) storeUserProfile(user);
-      }
-      return response;
-    },
-    async (error) => {
-      const config = error.config;
-      if (
-        error.response?.status === 401 &&
-        config &&
-        !config.authRetry &&
-        !config.skipAuthRefresh &&
-        !config.url?.includes('/api/user/auth/refresh')
-      ) {
-        config.authRetry = true;
-        try {
-          await refreshAuthentication();
-          config.headers = { ...config.headers, ...getCommonAuthHeaders() };
-          return instance.request(config);
-        } catch {
-          clearAuth();
-        }
-      }
-      if (!config?.skipErrorHandler) showError(error);
-      return Promise.reject(error);
-    },
-  );
-  return instance;
+export interface OAuthStateOptions {
+  shouldLogout?: boolean;
+  intent?: 'login' | 'bind' | 'verify';
+  provider?: string;
+  scope?: string;
+  context?: VerificationOperation['context'];
+  proof?: string;
 }
 
-export let API = createAPI();
-
-
-function redirectToOAuthUrl(url, options = {}) {
+function redirectToOAuthUrl(
+  url: string | URL,
+  options: { openInNewTab?: boolean } = {},
+): void {
   const { openInNewTab = false } = options;
   const targetUrl = typeof url === 'string' ? url : url.toString();
-
   if (openInNewTab) {
     window.open(targetUrl, '_blank');
     return;
   }
-
   window.location.assign(targetUrl);
 }
 
-
-function patchAPIInstance(instance) {
-  const originalGet = instance.get.bind(instance);
-  const inFlightGetRequests = new Map();
-
-  const genKey = (url, config = {}) => {
-    const params = config.params ? JSON.stringify(config.params) : '{}';
-    return `${url}?${params}`;
-  };
-
-  instance.get = (url, config = {}) => {
-    if (config?.disableDuplicate) {
-      return originalGet(url, config);
-    }
-
-    const key = genKey(url, config);
-    if (inFlightGetRequests.has(key)) {
-      return inFlightGetRequests.get(key);
-    }
-
-    const reqPromise = originalGet(url, config).finally(() => {
-      inFlightGetRequests.delete(key);
-    });
-
-    inFlightGetRequests.set(key, reqPromise);
-    return reqPromise;
-  };
-}
-
-patchAPIInstance(API);
-
-export function updateAPI() {
-  API = createAPI();
-}
-
-// playground
-
 // 构建API请求负载
 export const buildApiPayload = (
-  messages,
-  systemPrompt,
-  inputs,
-  parameterEnabled,
-) => {
+  messages: ApiMessage[],
+  systemPrompt: string | null | undefined,
+  inputs: PlaygroundInputs,
+  parameterEnabled: ParameterEnabled,
+): ApiPayload => {
   const processedMessages = messages
     .filter(isValidMessage)
     .map(formatMessageForAPI)
-    .filter(Boolean);
+    .filter((message): message is ApiMessage => message !== null);
 
-  // 如果有系统提示，插入到消息开头
   if (systemPrompt && systemPrompt.trim()) {
     processedMessages.unshift({
       role: MESSAGE_ROLES.SYSTEM,
       content: systemPrompt.trim(),
     });
   }
-
-  const payload = {
+  const payload: ApiPayload = {
     model: inputs.model,
     group: inputs.group,
     messages: processedMessages,
     stream: inputs.stream,
   };
-
-  // 添加启用的参数
-  const parameterMappings = {
-    temperature: 'temperature',
-    top_p: 'top_p',
-    max_tokens: 'max_tokens',
-    frequency_penalty: 'frequency_penalty',
-    presence_penalty: 'presence_penalty',
-    seed: 'seed',
-  };
-
-  Object.entries(parameterMappings).forEach(([key, param]) => {
-    const enabled = parameterEnabled[key];
+  const parameterMappings = [
+    'temperature',
+    'top_p',
+    'max_tokens',
+    'frequency_penalty',
+    'presence_penalty',
+    'seed',
+  ] as const;
+  parameterMappings.forEach((param) => {
+    const enabled = parameterEnabled[param];
     const value = inputs[param];
     const hasValue = value !== undefined && value !== null;
-
-    if (!enabled) {
-      return;
-    }
-
+    if (!enabled) return;
     if (param === 'max_tokens') {
-      if (typeof value === 'number') {
-        payload[param] = value;
-      }
+      if (typeof value === 'number') payload[param] = value;
       return;
     }
-
-    if (hasValue) {
-      payload[param] = value;
+    if (param === 'seed') {
+      if (hasValue && (typeof value === 'number' || typeof value === 'string'))
+        payload.seed = value;
+      return;
     }
+    if (hasValue && typeof value === 'number') payload[param] = value;
   });
-
   return payload;
 };
 
-// 处理API错误响应
-export const handleApiError = (error, response = null) => {
-  const errorInfo = {
-    error: error.message || '未知错误',
+export const handleApiError = (
+  error: unknown,
+  response: Pick<Response, 'status' | 'statusText'> | null = null,
+): ApiErrorInfo => {
+  const message =
+    error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string'
+      ? error.message
+      : '';
+  const stack =
+    error &&
+    typeof error === 'object' &&
+    'stack' in error &&
+    typeof error.stack === 'string'
+      ? error.stack
+      : undefined;
+  const errorInfo: ApiErrorInfo = {
+    error: message || '未知错误',
     timestamp: new Date().toISOString(),
-    stack: error.stack,
+    stack,
   };
-
   if (response) {
     errorInfo.status = response.status;
     errorInfo.statusText = response.statusText;
   }
-
-  if (error.message.includes('HTTP error')) {
+  if (message.includes('HTTP error'))
     errorInfo.details = '服务器返回了错误状态码';
-  } else if (error.message.includes('Failed to fetch')) {
+  else if (message.includes('Failed to fetch'))
     errorInfo.details = '网络连接失败或服务器无响应';
-  }
-
   return errorInfo;
 };
 
-// 处理模型数据
-export const processModelsData = (data, currentModel) => {
-  const modelOptions = data.map((model) => ({
-    label: model,
-    value: model,
-  }));
-
+export const processModelsData = (
+  data: string[],
+  currentModel?: string,
+): {
+  modelOptions: ModelOption[];
+  selectedModel: string | undefined;
+} => {
+  const modelOptions = data.map((model) => ({ label: model, value: model }));
   const hasCurrentModel = modelOptions.some(
     (option) => option.value === currentModel,
   );
@@ -241,28 +157,24 @@ export const processModelsData = (data, currentModel) => {
     hasCurrentModel && modelOptions.length > 0
       ? currentModel
       : modelOptions[0]?.value;
-
   return { modelOptions, selectedModel };
 };
 
-// 处理分组数据
-export const processGroupsData = (data, userGroup) => {
-  let groupOptions = Object.entries(data).map(([group, info]) => ({
-    label:
-      info.desc.length > 20 ? info.desc.substring(0, 20) + '...' : info.desc,
-    value: group,
-    ratio: info.ratio,
-    fullLabel: info.desc,
-  }));
-
+export const processGroupsData = (
+  data: Record<string, GroupInfo>,
+  userGroup?: string,
+): GroupOption[] => {
+  let groupOptions: GroupOption[] = Object.entries(data).map(
+    ([group, info]) => ({
+      label:
+        info.desc.length > 20 ? info.desc.substring(0, 20) + '...' : info.desc,
+      value: group,
+      ratio: info.ratio,
+      fullLabel: info.desc,
+    }),
+  );
   if (groupOptions.length === 0) {
-    groupOptions = [
-      {
-        label: '用户分组',
-        value: '',
-        ratio: 1,
-      },
-    ];
+    groupOptions = [{ label: '用户分组', value: '', ratio: 1 }];
   } else if (userGroup) {
     const userGroupIndex = groupOptions.findIndex((g) => g.value === userGroup);
     if (userGroupIndex > -1) {
@@ -270,13 +182,12 @@ export const processGroupsData = (data, userGroup) => {
       groupOptions.unshift(userGroupOption);
     }
   }
-
   return groupOptions;
 };
 
-// 原来components中的utils.js
-
-export async function getOAuthState(options = {}) {
+export async function getOAuthState(
+  options: OAuthStateOptions = {},
+): Promise<string> {
   const {
     intent = options.shouldLogout ? 'login' : 'bind',
     provider = '',
@@ -302,13 +213,27 @@ export async function getOAuthState(options = {}) {
     },
     requestConfig,
   );
-  const { success, message, data } = response.data;
-  if (success) return data?.flow_token || data;
-  showError(message);
+  const body = response.data;
+  if (!body || typeof body !== 'object') return '';
+  if ('success' in body && body.success) {
+    const data = 'data' in body ? body.data : undefined;
+    if (
+      data &&
+      typeof data === 'object' &&
+      'flow_token' in data &&
+      typeof data.flow_token === 'string'
+    )
+      return data.flow_token;
+    return typeof data === 'string' ? data : '';
+  }
+  showError('message' in body ? body.message : undefined);
   return '';
 }
 
-async function prepareOAuthState(provider, options = {}) {
+async function prepareOAuthState(
+  provider: string,
+  options: OAuthStateOptions = {},
+): Promise<string> {
   const { shouldLogout = false, intent = 'login' } = options;
   if (shouldLogout) {
     try {
@@ -324,7 +249,10 @@ async function prepareOAuthState(provider, options = {}) {
   return getOAuthState({ ...options, provider, intent });
 }
 
-export async function onDiscordOAuthClicked(client_id, options = {}) {
+export async function onDiscordOAuthClicked(
+  client_id: string,
+  options: OAuthStateOptions = {},
+): Promise<void> {
   const state = await prepareOAuthState('discord', options);
   if (!state) return;
   const redirect_uri = `${window.location.origin}/oauth/discord`;
@@ -336,11 +264,11 @@ export async function onDiscordOAuthClicked(client_id, options = {}) {
 }
 
 export async function onOIDCClicked(
-  auth_url,
-  client_id,
+  auth_url: string,
+  client_id: string,
   openInNewTab = false,
-  options = {},
-) {
+  options: OAuthStateOptions = {},
+): Promise<void> {
   const state = await prepareOAuthState('oidc', options);
   if (!state) return;
   const url = new URL(auth_url);
@@ -352,7 +280,10 @@ export async function onOIDCClicked(
   redirectToOAuthUrl(url, { openInNewTab });
 }
 
-export async function onGitHubOAuthClicked(github_client_id, options = {}) {
+export async function onGitHubOAuthClicked(
+  github_client_id: string,
+  options: OAuthStateOptions = {},
+): Promise<void> {
   const state = await prepareOAuthState('github', options);
   if (!state) return;
   redirectToOAuthUrl(
@@ -361,9 +292,9 @@ export async function onGitHubOAuthClicked(github_client_id, options = {}) {
 }
 
 export async function onLinuxDOOAuthClicked(
-  linuxdo_client_id,
-  options = { shouldLogout: false },
-) {
+  linuxdo_client_id: string,
+  options: OAuthStateOptions = { shouldLogout: false },
+): Promise<void> {
   const state = await prepareOAuthState('linuxdo', options);
   if (!state) return;
   redirectToOAuthUrl(
@@ -371,24 +302,15 @@ export async function onLinuxDOOAuthClicked(
   );
 }
 
-/**
- * Initiate custom OAuth login
- * @param {Object} provider - Custom OAuth provider config from status API
- * @param {string} provider.slug - Provider slug (used for callback URL)
- * @param {string} provider.client_id - OAuth client ID
- * @param {string} provider.authorization_endpoint - Authorization URL
- * @param {string} provider.scopes - OAuth scopes (space-separated)
- * @param {Object} options - Options
- * @param {boolean} options.shouldLogout - Whether to logout first
- */
-export async function onCustomOAuthClicked(provider, options = {}) {
+/** Initiate custom OAuth login using the configured provider, not a callback URL supplied by a caller. */
+export async function onCustomOAuthClicked(
+  provider: OAuthProviderConfiguration,
+  options: OAuthStateOptions = {},
+): Promise<void> {
   const state = await prepareOAuthState(provider.slug, options);
   if (!state) return;
-
   try {
     const redirect_uri = `${window.location.origin}/oauth/${provider.slug}`;
-
-    // Check if authorization_endpoint is a full URL or relative path
     let authUrl;
     if (
       provider.authorization_endpoint.startsWith('http://') ||
@@ -396,7 +318,6 @@ export async function onCustomOAuthClicked(provider, options = {}) {
     ) {
       authUrl = new URL(provider.authorization_endpoint);
     } else {
-      // Relative path - this is a configuration error, show error message
       console.error(
         'Custom OAuth authorization_endpoint must be a full URL:',
         provider.authorization_endpoint,
@@ -406,7 +327,6 @@ export async function onCustomOAuthClicked(provider, options = {}) {
       );
       return;
     }
-
     authUrl.searchParams.set('client_id', provider.client_id);
     authUrl.searchParams.set('redirect_uri', redirect_uri);
     authUrl.searchParams.set('response_type', 'code');
@@ -415,39 +335,55 @@ export async function onCustomOAuthClicked(provider, options = {}) {
       provider.scopes || 'openid profile email',
     );
     authUrl.searchParams.set('state', state);
-
     redirectToOAuthUrl(authUrl);
   } catch (error) {
     console.error('Failed to initiate custom OAuth:', error);
-    showError('OAuth 登录失败：' + (error.message || '未知错误'));
+    const message = error instanceof Error ? error.message : '';
+    showError('OAuth 登录失败：' + (message || '未知错误'));
   }
 }
 
-let channelModels = undefined;
-export async function loadChannelModels() {
+type ChannelModels = Record<string, string[] | null>;
+function isChannelModels(value: unknown): value is ChannelModels {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.values(value).every(
+      (models: unknown) =>
+        models === null ||
+        (Array.isArray(models) &&
+          models.every((model: unknown) => typeof model === 'string')),
+    )
+  );
+}
+let channelModels: ChannelModels | undefined;
+export async function loadChannelModels(): Promise<void> {
   const res = await API.get('/api/models');
-  const { success, data } = res.data;
-  if (!success) {
+  const body = res.data;
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    !('success' in body) ||
+    !body.success ||
+    !('data' in body) ||
+    !isChannelModels(body.data)
+  )
     return;
-  }
-  channelModels = data;
-  localStorage.setItem('channel_models', JSON.stringify(data));
+  channelModels = body.data;
+  localStorage.setItem('channel_models', JSON.stringify(body.data));
 }
 
-export function getChannelModels(type) {
+export function getChannelModels(type: string | number): string[] | null {
   if (channelModels !== undefined && type in channelModels) {
-    if (!channelModels[type]) {
-      return [];
-    }
+    if (!channelModels[type]) return [];
     return channelModels[type];
   }
-  let models = localStorage.getItem('channel_models');
-  if (!models) {
-    return [];
-  }
-  channelModels = JSON.parse(models);
-  if (type in channelModels) {
-    return channelModels[type];
-  }
+  const models = localStorage.getItem('channel_models');
+  if (!models) return [];
+  const parsed: unknown = JSON.parse(models);
+  if (!isChannelModels(parsed)) return [];
+  channelModels = parsed;
+  if (type in channelModels) return channelModels[type];
   return [];
 }

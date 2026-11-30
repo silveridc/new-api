@@ -23,7 +23,17 @@ import { Space, Tag, Typography, Popover } from '@douyinfe/semi-ui';
 const { Text } = Typography;
 
 // 通用渲染函数：限制项目数量显示，支持popover展开
-export function renderLimitedItems({ items, renderItem, maxDisplay = 3 }) {
+export interface LimitedItemsOptions<Item> {
+  items?: readonly Item[] | null;
+  renderItem: (item: Item, index: number) => React.ReactNode;
+  maxDisplay?: number;
+}
+
+export function renderLimitedItems<Item>({
+  items,
+  renderItem,
+  maxDisplay = 3,
+}: LimitedItemsOptions<Item>): React.ReactNode {
   if (!items || items.length === 0) return '-';
   const displayItems = items.slice(0, maxDisplay);
   const remainingItems = items.slice(maxDisplay);
@@ -51,7 +61,10 @@ export function renderLimitedItems({ items, renderItem, maxDisplay = 3 }) {
 }
 
 // 渲染描述字段，长文本支持tooltip
-export const renderDescription = (text, maxWidth = 200) => {
+export const renderDescription = (
+  text: React.ReactNode,
+  maxWidth: React.CSSProperties['maxWidth'] = 200,
+): React.ReactNode => {
   return (
     <Text ellipsis={{ showTooltip: true }} style={{ maxWidth }}>
       {text || '-'}

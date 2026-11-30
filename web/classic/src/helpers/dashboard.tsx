@@ -18,6 +18,16 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { ComponentType, Dispatch, SetStateAction } from 'react';
+import type { TFunction } from 'i18next';
+import type { IChartSpec, ILineChartSpec } from '@visactor/vchart';
+import { chartColor } from './chartSpec';
+import type {
+  DashboardQuotaRow,
+  DashboardTrendData,
+  DashboardUserQuotaRow,
+  DashboardUptimeMonitor,
+} from '../types/dashboard-hooks';
 import { Progress, Divider, Empty } from '@douyinfe/semi-ui';
 import {
   IllustrationConstruction,
@@ -38,13 +48,37 @@ import {
 } from '../constants/dashboard.constants';
 
 // ========== 时间相关工具函数 ==========
-export const getDefaultTime = () => {
+export interface RawDataSummary {
+  totalQuota: number;
+  totalTimes: number;
+  totalTokens: number;
+  uniqueModels: Set<string>;
+  timePoints: string[];
+  timeQuotaMap: Map<string, number>;
+  timeTokensMap: Map<string, number>;
+  timeCountMap: Map<string, number>;
+}
+
+export interface AggregatedModelDatum {
+  time: string;
+  model: string;
+  quota: number;
+  count: number;
+}
+
+type UptimeStatusMap = Record<number, { color: string; text: string }>;
+
+export const getDefaultTime = (): string => {
   return localStorage.getItem(STORAGE_KEYS.DATA_EXPORT_DEFAULT_TIME) || 'hour';
 };
 
-export const getTimeInterval = (timeType, isSeconds = false) => {
-  const intervals =
-    DEFAULT_TIME_INTERVALS[timeType] || DEFAULT_TIME_INTERVALS.hour;
+export const getTimeInterval = (
+  timeType: string,
+  isSeconds = false,
+): number => {
+  const intervals = Object.hasOwn(DEFAULT_TIME_INTERVALS, timeType)
+    ? DEFAULT_TIME_INTERVALS[timeType as keyof typeof DEFAULT_TIME_INTERVALS]
+    : DEFAULT_TIME_INTERVALS.hour;
   return isSeconds ? intervals.seconds : intervals.minutes;
 };
 
@@ -63,14 +97,21 @@ export const getInitialTimestamp = () => {
 };
 
 // ========== 数据处理工具函数 ==========
-export const updateMapValue = (map, key, value) => {
+export const updateMapValue = <Key,>(
+  map: Map<Key, number>,
+  key: Key,
+  value: number,
+): void => {
   if (!map.has(key)) {
     map.set(key, 0);
   }
-  map.set(key, map.get(key) + value);
+  map.set(key, (map.get(key) ?? 0) + value);
 };
 
-export const initializeMaps = (key, ...maps) => {
+export const initializeMaps = <Key,>(
+  key: Key,
+  ...maps: Map<Key, number>[]
+): void => {
   maps.forEach((map) => {
     if (!map.has(key)) {
       map.set(key, 0);
@@ -79,13 +120,13 @@ export const initializeMaps = (key, ...maps) => {
 };
 
 // ========== 图表相关工具函数 ==========
-export const updateChartSpec = (
-  setterFunc,
-  newData,
-  subtitle,
-  newColors,
-  dataId,
-) => {
+export const updateChartSpec = <Spec extends IChartSpec, Datum extends object>(
+  setterFunc: Dispatch<SetStateAction<Spec>>,
+  newData: Datum[],
+  subtitle: string,
+  newColors: Record<string, string>,
+  dataId: string,
+): void => {
   setterFunc((prev) => ({
     ...prev,
     data: [{ id: dataId, values: newData }],
@@ -93,13 +134,14 @@ export const updateChartSpec = (
       ...prev.title,
       subtext: subtitle,
     },
-    color: {
-      specified: newColors,
-    },
+    color: chartColor({ specified: newColors }),
   }));
 };
 
-export const getTrendSpec = (data, color) => ({
+export const getTrendSpec = (
+  data: number[],
+  color: string,
+): ILineChartSpec => ({
   type: 'line',
   data: [{ id: 'trend', values: data.map((val, idx) => ({ x: idx, y: val })) }],
   xField: 'x',
@@ -120,7 +162,7 @@ export const getTrendSpec = (data, color) => ({
   autoFit: false,
   legends: { visible: false },
   tooltip: { visible: false },
-  crosshair: { visible: false },
+  crosshair: { xField: { visible: false }, yField: { visible: false } },
   line: {
     style: {
       stroke: color,
@@ -136,44 +178,57 @@ export const getTrendSpec = (data, color) => ({
 });
 
 // ========== UI 工具函数 ==========
-export const createSectionTitle = (Icon, text) => (
+export const createSectionTitle = (
+  Icon: ComponentType<{ size?: number }>,
+  text: string,
+): React.ReactElement => (
   <div className='flex items-center gap-2'>
     <Icon size={16} />
     {text}
   </div>
 );
 
-export const createFormField = (Component, props, FORM_FIELD_PROPS) => (
-  <Component {...FORM_FIELD_PROPS} {...props} />
-);
+export const createFormField = <Props extends object>(
+  Component: ComponentType<Props>,
+  props: Props,
+  FORM_FIELD_PROPS: Partial<Props>,
+): React.ReactElement => <Component {...FORM_FIELD_PROPS} {...props} />;
 
 // ========== 操作处理函数 ==========
-export const handleCopyUrl = async (url, t) => {
+export const handleCopyUrl = async (
+  url: string,
+  t: TFunction,
+): Promise<void> => {
   if (await copy(url)) {
     showSuccess(t('复制成功'));
   }
 };
 
-export const handleSpeedTest = (apiUrl) => {
+export const handleSpeedTest = (apiUrl: string): void => {
   const encodedUrl = encodeURIComponent(apiUrl);
-  const speedTestUrl = `https://www.tcptest.cn/http/${encodedUrl}`;
+  const speedTestUrl = `https://www.itdog.cn/http/${encodedUrl}`;
   window.open(speedTestUrl, '_blank', 'noopener,noreferrer');
 };
 
 // ========== 状态映射函数 ==========
-export const getUptimeStatusColor = (status, uptimeStatusMap) =>
-  uptimeStatusMap[status]?.color || '#8b9aa7';
+export const getUptimeStatusColor = (
+  status: number,
+  uptimeStatusMap: UptimeStatusMap,
+): string => uptimeStatusMap[status]?.color || '#8b9aa7';
 
-export const getUptimeStatusText = (status, uptimeStatusMap, t) =>
-  uptimeStatusMap[status]?.text || t('未知');
+export const getUptimeStatusText = (
+  status: number,
+  uptimeStatusMap: UptimeStatusMap,
+  t: TFunction,
+): string => uptimeStatusMap[status]?.text || t('未知');
 
 // ========== 监控列表渲染函数 ==========
 export const renderMonitorList = (
-  monitors,
-  getUptimeStatusColor,
-  getUptimeStatusText,
-  t,
-) => {
+  monitors: DashboardUptimeMonitor[] | null | undefined,
+  getUptimeStatusColor: (status: number) => string,
+  getUptimeStatusText: (status: number) => string,
+  t: TFunction,
+): React.ReactNode => {
   if (!monitors || monitors.length === 0) {
     return (
       <div className='flex justify-center items-center py-4'>
@@ -188,14 +243,17 @@ export const renderMonitorList = (
     );
   }
 
-  const grouped = {};
+  const grouped: Record<string, DashboardUptimeMonitor[]> = {};
   monitors.forEach((m) => {
     const g = m.group || '';
     if (!grouped[g]) grouped[g] = [];
     grouped[g].push(m);
   });
 
-  const renderItem = (monitor, idx) => (
+  const renderItem = (
+    monitor: DashboardUptimeMonitor,
+    idx: number,
+  ): React.ReactElement => (
     <div key={idx} className='p-2 hover:bg-white rounded-lg transition-colors'>
       <div className='flex items-center justify-between mb-1'>
         <div className='flex items-center gap-2'>
@@ -244,12 +302,16 @@ export const renderMonitorList = (
 
 // ========== 数据处理函数 ==========
 export const processRawData = (
-  data,
-  dataExportDefaultTime,
-  initializeMaps,
-  updateMapValue,
-) => {
-  const result = {
+  data: DashboardQuotaRow[],
+  dataExportDefaultTime: string,
+  initializeMaps: (key: string, ...maps: Map<string, number>[]) => void,
+  updateMapValue: (
+    map: Map<string, number>,
+    key: string,
+    value: number,
+  ) => void,
+): RawDataSummary => {
+  const result: RawDataSummary = {
     totalQuota: 0,
     totalTimes: 0,
     totalTokens: 0,
@@ -265,7 +327,7 @@ export const processRawData = (
 
   data.forEach((item) => {
     result.uniqueModels.add(item.model_name);
-    result.totalTokens += item.token_used;
+    result.totalTokens += Number(item.token_used);
     result.totalQuota += item.quota;
     result.totalTimes += item.count;
 
@@ -285,7 +347,7 @@ export const processRawData = (
       result.timeCountMap,
     );
     updateMapValue(result.timeQuotaMap, timeKey, item.quota);
-    updateMapValue(result.timeTokensMap, timeKey, item.token_used);
+    updateMapValue(result.timeTokensMap, timeKey, Number(item.token_used));
     updateMapValue(result.timeCountMap, timeKey, item.count);
   });
 
@@ -294,25 +356,25 @@ export const processRawData = (
 };
 
 export const calculateTrendData = (
-  timePoints,
-  timeQuotaMap,
-  timeTokensMap,
-  timeCountMap,
-  dataExportDefaultTime,
-) => {
+  timePoints: string[],
+  timeQuotaMap: Map<string, number>,
+  timeTokensMap: Map<string, number>,
+  timeCountMap: Map<string, number>,
+  dataExportDefaultTime: string,
+): DashboardTrendData => {
   const quotaTrend = timePoints.map((time) => timeQuotaMap.get(time) || 0);
   const tokensTrend = timePoints.map((time) => timeTokensMap.get(time) || 0);
   const countTrend = timePoints.map((time) => timeCountMap.get(time) || 0);
 
-  const rpmTrend = [];
-  const tpmTrend = [];
+  const rpmTrend: number[] = [];
+  const tpmTrend: number[] = [];
 
   if (timePoints.length >= 2) {
     const interval = getTimeInterval(dataExportDefaultTime);
 
     for (let i = 0; i < timePoints.length; i++) {
-      rpmTrend.push(timeCountMap.get(timePoints[i]) / interval);
-      tpmTrend.push(timeTokensMap.get(timePoints[i]) / interval);
+      rpmTrend.push(Number(timeCountMap.get(timePoints[i])) / interval);
+      tpmTrend.push(Number(timeTokensMap.get(timePoints[i])) / interval);
     }
   }
 
@@ -328,8 +390,11 @@ export const calculateTrendData = (
   };
 };
 
-export const aggregateDataByTimeAndModel = (data, dataExportDefaultTime) => {
-  const aggregatedData = new Map();
+export const aggregateDataByTimeAndModel = (
+  data: DashboardQuotaRow[],
+  dataExportDefaultTime: string,
+): Map<string, AggregatedModelDatum> => {
+  const aggregatedData = new Map<string, AggregatedModelDatum>();
 
   // 检查数据是否跨年
   const showYear = isDataCrossYear(data.map((item) => item.created_at));
@@ -353,18 +418,20 @@ export const aggregateDataByTimeAndModel = (data, dataExportDefaultTime) => {
     }
 
     const existing = aggregatedData.get(key);
-    existing.quota += item.quota;
-    existing.count += item.count;
+    if (existing) {
+      existing.quota += item.quota;
+      existing.count += item.count;
+    }
   });
 
   return aggregatedData;
 };
 
 export const generateChartTimePoints = (
-  aggregatedData,
-  data,
-  dataExportDefaultTime,
-) => {
+  aggregatedData: Map<string, AggregatedModelDatum>,
+  data: DashboardQuotaRow[],
+  dataExportDefaultTime: string,
+): string[] => {
   let chartTimePoints = Array.from(
     new Set([...aggregatedData.values()].map((d) => d.time)),
   );
@@ -389,8 +456,12 @@ export const generateChartTimePoints = (
 };
 
 // ========== 用户维度数据处理 ==========
-export const processUserData = (data, dataExportDefaultTime, limit = 10) => {
-  const userQuotaTotal = new Map();
+export const processUserData = (
+  data: DashboardUserQuotaRow[],
+  dataExportDefaultTime: string,
+  limit = 10,
+) => {
+  const userQuotaTotal = new Map<string, number>();
   data.forEach((item) => {
     const prev = userQuotaTotal.get(item.username) || 0;
     userQuotaTotal.set(item.username, prev + item.quota);
@@ -409,8 +480,8 @@ export const processUserData = (data, dataExportDefaultTime, limit = 10) => {
 
   const showYear = isDataCrossYear(data.map((item) => item.created_at));
 
-  const timeUserMap = new Map();
-  const allTimePoints = new Set();
+  const timeUserMap = new Map<string, { quota: number }>();
+  const allTimePoints = new Set<string>();
 
   data.forEach((item) => {
     const timeKey = timestamp2string1(
@@ -427,7 +498,7 @@ export const processUserData = (data, dataExportDefaultTime, limit = 10) => {
   });
 
   const sortedTimePoints = Array.from(allTimePoints).sort();
-  const trendData = [];
+  const trendData: { Time: string; User: string; Quota: number }[] = [];
   sortedTimePoints.forEach((time) => {
     topUsers.forEach((user) => {
       const key = `${time}-${user}`;

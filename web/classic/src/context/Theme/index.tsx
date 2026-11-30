@@ -25,17 +25,24 @@ import {
   useEffect,
 } from 'react';
 
-const ThemeContext = createContext(null);
+import type { PropsWithChildren } from 'react';
+
+export type ActualTheme = 'light' | 'dark';
+export type ThemeMode = ActualTheme | 'auto';
+export type SetTheme = (newTheme: unknown) => void;
+
+// Persisted values and legacy callers may contain other strings; keep their behavior.
+const ThemeContext = createContext<string | null>(null);
 export const useTheme = () => useContext(ThemeContext);
 
-const ActualThemeContext = createContext(null);
+const ActualThemeContext = createContext<string | null>(null);
 export const useActualTheme = () => useContext(ActualThemeContext);
 
-const SetThemeContext = createContext(null);
+const SetThemeContext = createContext<SetTheme | null>(null);
 export const useSetTheme = () => useContext(SetThemeContext);
 
 // 检测系统主题偏好
-const getSystemTheme = () => {
+const getSystemTheme = (): ActualTheme => {
   if (typeof window !== 'undefined' && window.matchMedia) {
     return window.matchMedia('(prefers-color-scheme: dark)').matches
       ? 'dark'
@@ -44,8 +51,8 @@ const getSystemTheme = () => {
   return 'light';
 };
 
-export const ThemeProvider = ({ children }) => {
-  const [theme, _setTheme] = useState(() => {
+export const ThemeProvider = ({ children }: PropsWithChildren) => {
+  const [theme, _setTheme] = useState<string>(() => {
     try {
       return localStorage.getItem('theme-mode') || 'auto';
     } catch {
@@ -63,7 +70,7 @@ export const ThemeProvider = ({ children }) => {
     if (typeof window !== 'undefined' && window.matchMedia) {
       const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
-      const handleSystemThemeChange = (e) => {
+      const handleSystemThemeChange = (e: MediaQueryListEvent) => {
         setSystemTheme(e.matches ? 'dark' : 'light');
       };
 
@@ -87,8 +94,8 @@ export const ThemeProvider = ({ children }) => {
     }
   }, [actualTheme]);
 
-  const setTheme = useCallback((newTheme) => {
-    let themeValue;
+  const setTheme = useCallback<SetTheme>((newTheme) => {
+    let themeValue: string;
 
     if (typeof newTheme === 'boolean') {
       // 向后兼容原有的 boolean 参数

@@ -32,13 +32,33 @@ import {
 } from '@douyinfe/semi-ui';
 import { IconChevronDown, IconChevronUp } from '@douyinfe/semi-icons';
 
+export interface SelectableButtonItem<Value extends string | number> {
+  value: Value;
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  tagCount?: number | string;
+}
+
+export interface SelectableButtonGroupProps<Value extends string | number> {
+  title?: React.ReactNode;
+  items?: SelectableButtonItem<Value>[];
+  activeValue?: Value | Value[];
+  onChange: (value: Value) => void;
+  t?: (key: string) => string;
+  style?: React.CSSProperties;
+  collapsible?: boolean;
+  collapseHeight?: number;
+  withCheckbox?: boolean;
+  loading?: boolean;
+  variant?: 'violet' | 'teal' | 'amber' | 'rose' | 'green';
+}
+
 /**
  * 通用可选择按钮组组件
  *
  * @param {string} title 标题
- * @param {Array<{value:any,label:string,icon?:React.ReactNode,tagCount?:number}>} items 按钮项
- * @param {*|Array} activeValue 当前激活的值，可以是单个值或数组（多选）
- * @param {(value:any)=>void} onChange 选择改变回调
+ * Supports a single active value or a list of active values.
+ * Item values are passed unchanged to onChange.
  * @param {function} t i18n
  * @param {object} style 额外样式
  * @param {boolean} collapsible 是否支持折叠，默认true
@@ -47,7 +67,7 @@ import { IconChevronDown, IconChevronUp } from '@douyinfe/semi-icons';
  * @param {boolean} loading 是否处于加载状态
  * @param {string} variant 颜色变体: 'violet' | 'teal' | 'amber' | 'rose' | 'green'，不传则使用默认蓝色
  */
-const SelectableButtonGroup = ({
+const SelectableButtonGroup = <Value extends string | number>({
   title,
   items = [],
   activeValue,
@@ -59,13 +79,13 @@ const SelectableButtonGroup = ({
   withCheckbox = false,
   loading = false,
   variant,
-}) => {
+}: SelectableButtonGroupProps<Value>): React.ReactElement => {
   const [isOpen, setIsOpen] = useState(false);
   const [skeletonCount] = useState(12);
   const [containerRef, containerWidth] = useContainerWidth();
 
-  const ConditionalTooltipText = ({ text }) => {
-    const textRef = useRef(null);
+  const ConditionalTooltipText = ({ text }: { text: React.ReactNode }) => {
+    const textRef = useRef<HTMLSpanElement>(null);
     const [isOverflowing, setIsOverflowing] = useState(false);
 
     useEffect(() => {
@@ -101,7 +121,7 @@ const SelectableButtonGroup = ({
   const showSkeleton = useMinimumLoadingTime(loading);
 
   // 统一使用紧凑的网格间距
-  const gutterSize = [4, 4];
+  const gutterSize: [number, number] = [4, 4];
 
   // 计算 Semi UI Col 的 span 值
   const getColSpan = () => {
@@ -119,7 +139,7 @@ const SelectableButtonGroup = ({
     setIsOpen(!isOpen);
   };
 
-  const linkStyle = {
+  const linkStyle: React.CSSProperties = {
     position: 'absolute',
     left: 0,
     right: 0,
@@ -154,10 +174,9 @@ const SelectableButtonGroup = ({
               }}
             >
               {withCheckbox && (
-                <Skeleton.Title active style={{ width: 14, height: 14 }} />
+                <Skeleton.Title style={{ width: 14, height: 14 }} />
               )}
               <Skeleton.Title
-                active
                 style={{
                   width: `${60 + (index % 3) * 20}px`,
                   height: 14,
@@ -206,7 +225,9 @@ const SelectableButtonGroup = ({
                   {item.icon && <span className='sbg-icon'>{item.icon}</span>}
                   <ConditionalTooltipText text={item.label} />
                   {item.tagCount !== undefined && shouldShowTags && (
-                    <span className={`sbg-badge ${isActive ? 'sbg-badge-active' : ''}`}>
+                    <span
+                      className={`sbg-badge ${isActive ? 'sbg-badge-active' : ''}`}
+                    >
                       {item.tagCount}
                     </span>
                   )}
@@ -228,11 +249,15 @@ const SelectableButtonGroup = ({
               <div className='sbg-content'>
                 {item.icon && <span className='sbg-icon'>{item.icon}</span>}
                 <ConditionalTooltipText text={item.label} />
-                {item.tagCount !== undefined && shouldShowTags && item.tagCount !== '' && (
-                  <span className={`sbg-badge ${isActive ? 'sbg-badge-active' : ''}`}>
-                    {item.tagCount}
-                  </span>
-                )}
+                {item.tagCount !== undefined &&
+                  shouldShowTags &&
+                  item.tagCount !== '' && (
+                    <span
+                      className={`sbg-badge ${isActive ? 'sbg-badge-active' : ''}`}
+                    >
+                      {item.tagCount}
+                    </span>
+                  )}
               </div>
             </Button>
           </Col>
@@ -249,7 +274,7 @@ const SelectableButtonGroup = ({
       {title && (
         <Divider margin='12px' align='left'>
           {showSkeleton ? (
-            <Skeleton.Title active style={{ width: 80, height: 14 }} />
+            <Skeleton.Title style={{ width: 80, height: 14 }} />
           ) : (
             title
           )}

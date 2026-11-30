@@ -17,35 +17,69 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Button, Dropdown, Tag, Typography } from '@douyinfe/semi-ui';
-import { timestamp2string, showSuccess, showError } from '../../../helpers';
 import { IconMore } from '@douyinfe/semi-icons';
+import { Button, Dropdown, Tag, Typography } from '@douyinfe/semi-ui';
+import type { ButtonProps } from '@douyinfe/semi-ui/lib/es/button';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+import type { TFunction } from 'i18next';
+import type { ReactNode } from 'react';
 import {
-  FaPlay,
-  FaTrash,
-  FaServer,
-  FaMemory,
-  FaMicrochip,
+  FaBan,
   FaCheckCircle,
-  FaSpinner,
   FaClock,
   FaExclamationCircle,
-  FaBan,
-  FaTerminal,
-  FaPlus,
-  FaCog,
+  FaGlobe,
+  FaHourglassHalf,
   FaInfoCircle,
   FaLink,
+  FaMemory,
+  FaMicrochip,
+  FaPlay,
+  FaPlus,
+  FaServer,
+  FaSpinner,
   FaStop,
-  FaHourglassHalf,
-  FaGlobe,
+  FaTerminal,
+  FaTrash,
 } from 'react-icons/fa';
+import { showError, showSuccess, timestamp2string } from '../../../helpers';
+import type { useDeploymentsData } from '../../../hooks/model-deployments/useDeploymentsData';
+import type {
+  DeploymentDto,
+  DeploymentOperation,
+  DeploymentRow,
+} from '../../../types/model-deployments';
+type Props = Pick<
+  ReturnType<typeof useDeploymentsData>,
+  | 't'
+  | 'COLUMN_KEYS'
+  | 'startDeployment'
+  | 'restartDeployment'
+  | 'deleteDeployment'
+  | 'setEditingDeployment'
+  | 'setShowEdit'
+  | 'refresh'
+  | 'activePage'
+  | 'deployments'
+> & {
+  onViewLogs?: (row: DeploymentDto) => void;
+  onExtendDuration?: (row: DeploymentDto) => void;
+  onViewDetails?: (row: DeploymentDto) => void;
+  onUpdateConfig?: (
+    row: DeploymentDto,
+    operation?: DeploymentOperation,
+  ) => void;
+  onSyncToChannel?: (row: DeploymentDto) => void;
+};
 
-const normalizeStatus = (status) =>
+const normalizeStatus = (status: unknown) =>
   typeof status === 'string' ? status.trim().toLowerCase() : '';
 
-const STATUS_TAG_CONFIG = {
+const STATUS_TAG_CONFIG: Record<
+  string,
+  { color: TagProps['color']; labelKey: string; icon: ReactNode }
+> = {
   running: {
     color: 'green',
     labelKey: '运行中',
@@ -98,13 +132,17 @@ const STATUS_TAG_CONFIG = {
   },
 };
 
-const DEFAULT_STATUS_CONFIG = {
+const DEFAULT_STATUS_CONFIG: {
+  color: TagProps['color'];
+  labelKey: string | null;
+  icon: ReactNode;
+} = {
   color: 'grey',
   labelKey: null,
   icon: <FaInfoCircle size={12} className='text-gray-500' />,
 };
 
-const parsePercentValue = (value) => {
+const parsePercentValue = (value: unknown) => {
   if (value === null || value === undefined) return null;
   if (typeof value === 'string') {
     const parsed = parseFloat(value.replace(/[^0-9.+-]/g, ''));
@@ -116,12 +154,15 @@ const parsePercentValue = (value) => {
   return null;
 };
 
-const clampPercent = (value) => {
+const clampPercent = (value: unknown) => {
   if (value === null || value === undefined) return null;
-  return Math.min(100, Math.max(0, Math.round(value)));
+  return Math.min(100, Math.max(0, Math.round(Number(value))));
 };
 
-const formatRemainingMinutes = (minutes, t) => {
+const formatRemainingMinutes = (
+  minutes: number | null | undefined,
+  t: TFunction,
+) => {
   if (minutes === null || minutes === undefined) return null;
   const numeric = Number(minutes);
   if (!Number.isFinite(numeric)) return null;
@@ -144,7 +185,9 @@ const formatRemainingMinutes = (minutes, t) => {
   return parts.join(' ');
 };
 
-const getRemainingTheme = (percentRemaining) => {
+const getRemainingTheme = (
+  percentRemaining: number | null,
+): { iconColor: string; tagColor: TagProps['color']; textColor: string } => {
   if (percentRemaining === null) {
     return {
       iconColor: 'var(--semi-color-primary)',
@@ -176,7 +219,7 @@ const getRemainingTheme = (percentRemaining) => {
   };
 };
 
-const renderStatus = (status, t) => {
+const renderStatus = (status: unknown, t: TFunction) => {
   const normalizedStatus = normalizeStatus(status);
   const config = STATUS_TAG_CONFIG[normalizedStatus] || DEFAULT_STATUS_CONFIG;
   const statusText = typeof status === 'string' ? status : '';
@@ -197,12 +240,20 @@ const renderStatus = (status, t) => {
 };
 
 // Container Name Cell Component - to properly handle React hooks
-const ContainerNameCell = ({ text, record, t }) => {
+const ContainerNameCell = ({
+  text,
+  record,
+  t,
+}: {
+  text: ReactNode;
+  record: DeploymentRow;
+  t: TFunction;
+}) => {
   const handleCopyId = async () => {
     try {
       await navigator.clipboard.writeText(record.id);
       showSuccess(t('已复制 ID 到剪贴板'));
-    } catch (err) {
+    } catch (_err) {
       showError(t('复制失败'));
     }
   };
@@ -216,7 +267,9 @@ const ContainerNameCell = ({ text, record, t }) => {
         type='secondary'
         size='small'
         className='text-xs cursor-pointer hover:text-blue-600 transition-colors select-all'
-        onClick={handleCopyId}
+        onClick={() => {
+          void handleCopyId();
+        }}
         title={t('点击复制ID')}
       >
         ID: {record.id}
@@ -226,7 +279,10 @@ const ContainerNameCell = ({ text, record, t }) => {
 };
 
 // Render resource configuration
-const renderResourceConfig = (resource, t) => {
+const _renderResourceConfig = (
+  resource: DeploymentDto['resource_config'],
+  _t: TFunction,
+) => {
   if (!resource) return '-';
 
   const { cpu, memory, gpu } = resource;
@@ -256,7 +312,11 @@ const renderResourceConfig = (resource, t) => {
 };
 
 // Render instance count with status indicator
-const renderInstanceCount = (count, record, t) => {
+const _renderInstanceCount = (
+  count: number | undefined,
+  record: DeploymentRow,
+  t: TFunction,
+) => {
   const normalizedStatus = normalizeStatus(record?.status);
   const statusConfig = STATUS_TAG_CONFIG[normalizedStatus];
   const countColor = statusConfig?.color ?? 'grey';
@@ -273,21 +333,21 @@ export const getDeploymentsColumns = ({
   t,
   COLUMN_KEYS,
   startDeployment,
-  restartDeployment,
-  deleteDeployment,
-  setEditingDeployment,
-  setShowEdit,
-  refresh,
-  activePage,
-  deployments,
+  restartDeployment: _restartDeployment,
+  deleteDeployment: _deleteDeployment,
+  setEditingDeployment: _setEditingDeployment,
+  setShowEdit: _setShowEdit,
+  refresh: _refresh,
+  activePage: _activePage,
+  deployments: _deployments,
   // New handlers for enhanced operations
   onViewLogs,
   onExtendDuration,
   onViewDetails,
   onUpdateConfig,
   onSyncToChannel,
-}) => {
-  const columns = [
+}: Props): ColumnProps<DeploymentRow>[] => {
+  const columns: ColumnProps<DeploymentRow>[] = [
     {
       title: t('容器名称'),
       dataIndex: 'container_name',
@@ -295,7 +355,7 @@ export const getDeploymentsColumns = ({
       width: 300,
       ellipsis: true,
       render: (text, record) => (
-        <ContainerNameCell text={text} record={record} t={t} />
+        <ContainerNameCell text={record.container_name} record={record} t={t} />
       ),
     },
     {
@@ -303,7 +363,7 @@ export const getDeploymentsColumns = ({
       dataIndex: 'status',
       key: COLUMN_KEYS.status,
       width: 140,
-      render: (status) => (
+      render: (status: unknown) => (
         <div className='flex items-center gap-2'>{renderStatus(status, t)}</div>
       ),
     },
@@ -347,7 +407,7 @@ export const getDeploymentsColumns = ({
         const percentRemaining =
           percentUsed === null ? null : clampPercent(100 - percentUsed);
         const theme = getRemainingTheme(percentRemaining);
-        const statusDisplayMap = {
+        const statusDisplayMap: Record<string, string> = {
           completed: t('已完成'),
           destroyed: t('已销毁'),
           failed: t('失败'),
@@ -360,7 +420,9 @@ export const getDeploymentsColumns = ({
         };
         const statusOverride = statusDisplayMap[normalizedStatus];
         const baseTimeDisplay =
-          text && String(text).trim() !== '' ? text : t('计算中');
+          record.time_remaining && record.time_remaining.trim() !== ''
+            ? record.time_remaining
+            : t('计算中');
         const timeDisplay = baseTimeDisplay;
         const humanReadable = formatRemainingMinutes(
           record.compute_minutes_remaining,
@@ -443,8 +505,10 @@ export const getDeploymentsColumns = ({
       dataIndex: 'created_at',
       key: COLUMN_KEYS.created_at,
       width: 150,
-      render: (text) => (
-        <span className='text-sm text-gray-600'>{timestamp2string(text)}</span>
+      render: (_text: unknown, record) => (
+        <span className='text-sm text-gray-600'>
+          {timestamp2string(record.created_at ?? 0)}
+        </span>
       ),
     },
     {
@@ -464,7 +528,7 @@ export const getDeploymentsColumns = ({
         };
 
         // Get primary action based on status
-        const getPrimaryAction = () => {
+        const getPrimaryAction = (): ButtonProps & { text: string } => {
           switch (normalizedStatus) {
             case 'running':
               return {
@@ -479,7 +543,9 @@ export const getDeploymentsColumns = ({
               return {
                 icon: <FaPlay className='text-xs' />,
                 text: t('重试'),
-                onClick: () => startDeployment(id),
+                onClick: () => {
+                  void startDeployment(id);
+                },
                 type: 'primary',
                 theme: 'solid',
               };
@@ -487,7 +553,9 @@ export const getDeploymentsColumns = ({
               return {
                 icon: <FaPlay className='text-xs' />,
                 text: t('启动'),
-                onClick: () => startDeployment(id),
+                onClick: () => {
+                  void startDeployment(id);
+                },
                 type: 'primary',
                 theme: 'solid',
               };
@@ -594,7 +662,9 @@ export const getDeploymentsColumns = ({
           managementItems.push(
             <Dropdown.Item
               key='retry'
-              onClick={() => startDeployment(id)}
+              onClick={() => {
+                void startDeployment(id);
+              }}
               icon={<FaPlay />}
             >
               {t('重试')}
@@ -605,7 +675,9 @@ export const getDeploymentsColumns = ({
           managementItems.push(
             <Dropdown.Item
               key='start'
-              onClick={() => startDeployment(id)}
+              onClick={() => {
+                void startDeployment(id);
+              }}
               icon={<FaPlay />}
             >
               {t('启动')}

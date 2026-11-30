@@ -17,14 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingModelDetailProps } from '../../../../../types/model-pricing';
 import { Avatar, Typography, Tag, Space } from '@douyinfe/semi-ui';
 import { IconInfoCircle } from '@douyinfe/semi-icons';
 import { stringToColor } from '../../../../../helpers';
 
 const { Text } = Typography;
 
-const ModelBasicInfo = ({ modelData, vendorsMap = {}, t }) => {
+const ModelBasicInfo = ({
+  modelData,
+  t,
+}: PricingModelDetailProps): ReactElement => {
   // 获取模型描述（使用后端真实数据）
   const getModelDescription = () => {
     if (!modelData) return t('暂无模型描述');
@@ -44,7 +48,8 @@ const ModelBasicInfo = ({ modelData, vendorsMap = {}, t }) => {
 
   // 获取模型标签
   const getModelTags = () => {
-    const tags = [];
+    const tags: { text: string; color: ReturnType<typeof stringToColor> }[] =
+      [];
 
     if (modelData?.tags) {
       const customTags = modelData.tags.split(',').filter((tag) => tag.trim());
@@ -61,7 +66,7 @@ const ModelBasicInfo = ({ modelData, vendorsMap = {}, t }) => {
     <div>
       <div className='flex items-center mb-4'>
         <Avatar size='small' color='blue' className='mr-2 shadow-md'>
-          <IconInfoCircle size={16} />
+          <IconInfoCircle size='inherit' />
         </Avatar>
         <div>
           <Text className='text-lg font-medium'>{t('基本信息')}</Text>

@@ -18,16 +18,20 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { API, showError, showSuccess } from '../../helpers';
 import { applyAuthBundle, storeUserProfile } from '../../helpers/authSession';
-import {
-  Button,
-  Card,
-  Divider,
-  Form,
-  Input,
-  Typography,
-} from '@douyinfe/semi-ui';
+import { Button, Card, Divider, Form, Typography } from '@douyinfe/semi-ui';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import type { InputProps } from '@douyinfe/semi-ui/lib/es/input';
+import type { AuthUser } from '../../types/auth';
+import { isRecord, readApiBody } from '../../types/auth-layout';
+
+interface TwoFAVerificationProps {
+  onSuccess?: (user: AuthUser) => void;
+  onBack?: () => void;
+  isModal?: boolean;
+  flowToken?: string;
+}
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -36,7 +40,7 @@ const TwoFAVerification = ({
   onBack,
   isModal = false,
   flowToken,
-}) => {
+}: TwoFAVerificationProps): React.JSX.Element => {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [useBackupCode, setUseBackupCode] = useState(false);
@@ -65,25 +69,28 @@ const TwoFAVerification = ({
         code: useBackupCode ? backupCode : verificationCode,
       });
 
-      if (res.data.success) {
-        const user = applyAuthBundle(res.data.data);
+      const body = readApiBody(res.data);
+      if (body.success) {
+        const user = applyAuthBundle(body.data);
         if (!user) throw new Error(t('登录响应无效'));
         showSuccess(t('登录成功'));
         storeUserProfile(user);
         if (onSuccess) onSuccess(user);
       } else {
-        showError(res.data.message);
+        showError(body.message);
       }
     } catch (error) {
-      showError(error?.response?.data?.message || t('验证失败，请重试'));
+      const response = isRecord(error) ? readApiBody(error.response) : {};
+      const body = readApiBody(response.data);
+      showError(body.message || t('验证失败，请重试'));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleKeyPress = (e) => {
+  const handleKeyPress: InputProps['onKeyPress'] = (e) => {
     if (e.key === 'Enter') {
-      handleSubmit();
+      void handleSubmit();
     }
   };
 
@@ -94,14 +101,17 @@ const TwoFAVerification = ({
           {t('请输入认证器应用显示的验证码完成登录')}
         </Paragraph>
 
-        <Form onSubmit={handleSubmit}>
+        <Form
+          onSubmit={() => {
+            void handleSubmit();
+          }}
+        >
           <Form.Input
             field='code'
             label={useBackupCode ? t('备用码') : t('验证码')}
             placeholder={
               useBackupCode ? t('请输入8位备用码') : t('请输入6位验证码')
             }
-            value={verificationCode}
             onChange={setVerificationCode}
             onKeyPress={handleKeyPress}
             size='large'
@@ -180,14 +190,17 @@ const TwoFAVerification = ({
           </Paragraph>
         </div>
 
-        <Form onSubmit={handleSubmit}>
+        <Form
+          onSubmit={() => {
+            void handleSubmit();
+          }}
+        >
           <Form.Input
             field='code'
             label={useBackupCode ? t('备用码') : t('验证码')}
             placeholder={
               useBackupCode ? t('请输入8位备用码') : t('请输入6位验证码')
             }
-            value={verificationCode}
             onChange={setVerificationCode}
             onKeyPress={handleKeyPress}
             size='large'

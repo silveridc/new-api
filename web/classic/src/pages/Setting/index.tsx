@@ -17,49 +17,52 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
 import { Layout, TabPane, Tabs } from '@douyinfe/semi-ui';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
 import {
-  Settings,
+  Activity,
   Calculator,
-  Gauge,
-  Shapes,
   Cog,
-  MoreHorizontal,
+  CreditCard,
+  Gauge,
   LayoutDashboard,
   MessageSquare,
+  Monitor,
+  MoreHorizontal,
   Palette,
-  CreditCard,
-  Server,
-  Activity,
   Puzzle,
+  Server,
+  Settings,
+  Shapes,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
 
-import SystemSetting from '../../components/settings/SystemSetting';
-import TaskPluginsPanel from '../TaskPlugins/TaskPluginsPanel';
-import { isRoot } from '../../helpers';
-import OtherSetting from '../../components/settings/OtherSetting';
-import OperationSetting from '../../components/settings/OperationSetting';
-import RateLimitSetting from '../../components/settings/RateLimitSetting';
-import ModelSetting from '../../components/settings/ModelSetting';
-import DashboardSetting from '../../components/settings/DashboardSetting';
-import RatioSetting from '../../components/settings/RatioSetting';
 import ChatsSetting from '../../components/settings/ChatsSetting';
+import DashboardSetting from '../../components/settings/DashboardSetting';
 import DrawingSetting from '../../components/settings/DrawingSetting';
-import PaymentSetting from '../../components/settings/PaymentSetting';
 import ModelDeploymentSetting from '../../components/settings/ModelDeploymentSetting';
+import ModelSetting from '../../components/settings/ModelSetting';
+import OperationSetting from '../../components/settings/OperationSetting';
+import OtherSetting from '../../components/settings/OtherSetting';
+import PaymentSetting from '../../components/settings/PaymentSetting';
 import PerformanceSetting from '../../components/settings/PerformanceSetting';
+import RateLimitSetting from '../../components/settings/RateLimitSetting';
+import RatioSetting from '../../components/settings/RatioSetting';
+import SystemSetting from '../../components/settings/SystemSetting';
+import UIDeploymentSetting from '../../components/settings/UIDeploymentSetting';
+import { useAdminCapabilities } from '../../hooks/common/useAdminCapabilities';
+import TaskPluginsPanel from '../TaskPlugins/TaskPluginsPanel';
 
 const Setting = () => {
   const { t } = useTranslation();
+  const { can, isRoot } = useAdminCapabilities();
   const navigate = useNavigate();
   const location = useLocation();
   const [tabActiveKey, setTabActiveKey] = useState('1');
-  let panes = [];
+  const panes = [];
 
-  if (isRoot()) {
+  if (isRoot) {
     panes.push({
       tab: (
         <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
@@ -192,7 +195,21 @@ const Setting = () => {
       itemKey: 'taskPlugins',
     });
   }
-  const onChangeTab = (key) => {
+  // 界面部署是管理员（role >= 10）决策，接口挂 AdminAuth；Root 同样可见，
+  // 因此不放进上面的 Root 专属分支，而是独立追加。
+  if (can('ui_deployment', 'read')) {
+    panes.push({
+      tab: (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          <Monitor size={18} />
+          {t('界面部署')}
+        </span>
+      ),
+      content: <UIDeploymentSetting />,
+      itemKey: 'uiDeployment',
+    });
+  }
+  const onChangeTab = (key: string) => {
     setTabActiveKey(key);
     navigate(`?tab=${key}`);
   };
@@ -202,7 +219,8 @@ const Setting = () => {
     if (tab) {
       setTabActiveKey(tab);
     } else {
-      onChangeTab('operation');
+      // Root 默认运营设置；非 Root 管理员只有「界面部署」一个 Tab。
+      onChangeTab(isRoot ? 'operation' : 'uiDeployment');
     }
   }, [location.search]);
   return (

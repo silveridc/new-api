@@ -17,23 +17,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { useState, useEffect, useContext } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
-  Card,
+  Avatar,
   Button,
+  Card,
+  Col,
+  Row,
   Switch,
   Typography,
-  Row,
-  Col,
-  Avatar,
 } from '@douyinfe/semi-ui';
-import { API, showSuccess, showError } from '../../../helpers';
-import { StatusContext } from '../../../context/Status';
-import { UserContext } from '../../../context/User';
-import { useUserPermissions } from '../../../hooks/common/useUserPermissions';
-import { mergeAdminConfig, useSidebar } from '../../../hooks/common/useSidebar';
 import { Settings } from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { StatusContext } from '../../../context/Status';
+import { API, showError, showSuccess } from '../../../helpers';
+import { mergeAdminConfig, useSidebar } from '../../../hooks/common/useSidebar';
+import { useUserPermissions } from '../../../hooks/common/useUserPermissions';
+import type { SidebarConfig } from '../../../types/dashboard-hooks';
+import { isDashboardRecord } from '../../../types/dashboard-hooks';
+import type { SettingsMutationResponse } from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
@@ -44,7 +46,6 @@ export default function SettingsSidebarModulesUser() {
 
   // 使用后端权限验证替代前端角色判断
   const {
-    permissions,
     loading: permissionsLoading,
     hasSidebarSettingsPermission,
     isSidebarSectionAllowed,
@@ -54,19 +55,9 @@ export default function SettingsSidebarModulesUser() {
   // 使用useSidebar钩子获取刷新方法
   const { refreshUserConfig } = useSidebar();
 
-  // 如果没有边栏设置权限，不显示此组件
-  if (!permissionsLoading && !hasSidebarSettingsPermission()) {
-    return null;
-  }
-
-  // 权限加载中，显示加载状态
-  if (permissionsLoading) {
-    return null;
-  }
-
   // 根据用户权限生成默认配置
   const generateDefaultConfig = () => {
-    const defaultConfig = {};
+    const defaultConfig: SidebarConfig = {};
 
     // 聊天区域 - 所有用户都可以访问
     if (isSidebarSectionAllowed('chat')) {
@@ -115,14 +106,16 @@ export default function SettingsSidebarModulesUser() {
   };
 
   // 用户个人左侧边栏模块设置
-  const [sidebarModulesUser, setSidebarModulesUser] = useState({});
+  const [sidebarModulesUser, setSidebarModulesUser] = useState<SidebarConfig>(
+    {},
+  );
 
   // 管理员全局配置
-  const [adminConfig, setAdminConfig] = useState(null);
+  const [adminConfig, setAdminConfig] = useState<SidebarConfig | null>(null);
 
   // 处理区域级别开关变更
-  function handleSectionChange(sectionKey) {
-    return (checked) => {
+  function handleSectionChange(sectionKey: string) {
+    return (checked: boolean) => {
       const newModules = {
         ...sidebarModulesUser,
         [sectionKey]: {
@@ -136,8 +129,8 @@ export default function SettingsSidebarModulesUser() {
   }
 
   // 处理功能级别开关变更
-  function handleModuleChange(sectionKey, moduleKey) {
-    return (checked) => {
+  function handleModuleChange(sectionKey: string, moduleKey: string) {
+    return (checked: boolean) => {
       const newModules = {
         ...sidebarModulesUser,
         [sectionKey]: {
@@ -169,7 +162,7 @@ export default function SettingsSidebarModulesUser() {
     setLoading(true);
     try {
       console.log('保存用户边栏配置:', sidebarModulesUser);
-      const res = await API.put('/api/user/self', {
+      const res = await API.put<SettingsMutationResponse>('/api/user/self', {
         sidebar_modules: JSON.stringify(sidebarModulesUser),
       });
       const { success, message } = res.data;
@@ -199,13 +192,13 @@ export default function SettingsSidebarModulesUser() {
         // 获取管理员全局配置
         if (statusState?.status?.SidebarModulesAdmin) {
           try {
-            const adminConf = JSON.parse(
+            const adminConf: unknown = JSON.parse(
               statusState.status.SidebarModulesAdmin,
             );
             const mergedAdminConf = mergeAdminConfig(adminConf);
             setAdminConfig(mergedAdminConf);
             console.log('加载管理员边栏配置:', mergedAdminConf);
-          } catch (error) {
+          } catch (_error) {
             const mergedAdminConf = mergeAdminConfig(null);
             setAdminConfig(mergedAdminConf);
             console.log(
@@ -220,19 +213,27 @@ export default function SettingsSidebarModulesUser() {
         }
 
         // 获取用户个人配置
-        const userRes = await API.get('/api/user/self');
+        const userRes = await API.get<{
+          success: boolean;
+          data: { sidebar_modules?: unknown };
+        }>('/api/user/self');
         if (userRes.data.success && userRes.data.data.sidebar_modules) {
-          let userConf;
+          let parsedUser: unknown;
           // 检查sidebar_modules是字符串还是对象
           if (typeof userRes.data.data.sidebar_modules === 'string') {
-            userConf = JSON.parse(userRes.data.data.sidebar_modules);
+            parsedUser = JSON.parse(userRes.data.data.sidebar_modules);
           } else {
-            userConf = userRes.data.data.sidebar_modules;
+            parsedUser = userRes.data.data.sidebar_modules;
           }
-          console.log('从API加载的用户配置:', userConf);
+          console.log('从API加载的用户配置:', parsedUser);
 
           // 确保用户配置也经过权限过滤
-          const filteredUserConf = {};
+          const userConf: SidebarConfig = {};
+          if (isDashboardRecord(parsedUser)) {
+            for (const [key, value] of Object.entries(parsedUser))
+              if (isDashboardRecord(value)) userConf[key] = value;
+          }
+          const filteredUserConf: SidebarConfig = {};
           Object.keys(userConf).forEach((sectionKey) => {
             if (isSidebarSectionAllowed(sectionKey)) {
               filteredUserConf[sectionKey] = { ...userConf[sectionKey] };
@@ -265,7 +266,7 @@ export default function SettingsSidebarModulesUser() {
 
     // 只有权限加载完成且有边栏设置权限时才加载配置
     if (!permissionsLoading && hasSidebarSettingsPermission()) {
-      loadConfigs();
+      void loadConfigs();
     }
   }, [
     statusState,
@@ -276,17 +277,31 @@ export default function SettingsSidebarModulesUser() {
   ]);
 
   // 检查功能是否被管理员允许
-  const isAllowedByAdmin = (sectionKey, moduleKey = null) => {
+  const isAllowedByAdmin = (
+    sectionKey: string,
+    moduleKey: string | null = null,
+  ) => {
     if (!adminConfig) return true;
 
     if (moduleKey) {
-      return (
-        adminConfig[sectionKey]?.enabled && adminConfig[sectionKey]?.[moduleKey]
+      return Boolean(
+        adminConfig[sectionKey]?.enabled &&
+        adminConfig[sectionKey]?.[moduleKey],
       );
     } else {
-      return adminConfig[sectionKey]?.enabled;
+      return Boolean(adminConfig[sectionKey]?.enabled);
     }
   };
+
+  // 如果没有边栏设置权限，不显示此组件
+  if (!permissionsLoading && !hasSidebarSettingsPermission()) {
+    return null;
+  }
+
+  // 权限加载中，显示加载状态
+  if (permissionsLoading) {
+    return null;
+  }
 
   // 区域配置数据（根据后端权限过滤）
   const sectionConfigs = [
@@ -427,7 +442,6 @@ export default function SettingsSidebarModulesUser() {
                       : 'opacity-50'
                   }`}
                   bodyStyle={{ padding: '16px' }}
-                  hoverable
                 >
                   <div className='flex justify-between items-center h-full'>
                     <div className='flex-1 text-left'>
@@ -470,7 +484,9 @@ export default function SettingsSidebarModulesUser() {
         </Button>
         <Button
           type='primary'
-          onClick={onSubmit}
+          onClick={() => {
+            void onSubmit();
+          }}
           loading={loading}
           className='!rounded-lg'
         >

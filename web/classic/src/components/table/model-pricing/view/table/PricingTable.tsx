@@ -17,12 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useMemo } from 'react';
-import { Card, Table, Empty } from '@douyinfe/semi-ui';
-import {
-  IllustrationNoResult,
-  IllustrationNoResultDark,
-} from '@douyinfe/semi-illustrations';
+import { useMemo } from 'react';
+import type { ReactElement } from 'react';
+import type {
+  PricingViewProps,
+  PricingModelRow,
+} from '../../../../../types/model-pricing';
+import { useIsMobile } from '../../../../../hooks/common/useIsMobile';
+import { Card, Table } from '@douyinfe/semi-ui';
+import EmptyState from '../../../../common/EmptyState';
 import { getPricingTableColumns } from './PricingTableColumns';
 
 const PricingTable = ({
@@ -45,7 +48,8 @@ const PricingTable = ({
   compactMode = false,
   openModelDetail,
   t,
-}) => {
+}: PricingViewProps): ReactElement => {
+  const isMobile = useIsMobile();
   const columns = useMemo(() => {
     return getPricingTableColumns({
       t,
@@ -59,6 +63,7 @@ const PricingTable = ({
       tokenUnit,
       displayPrice,
       showRatio,
+      isMobile,
     });
   }, [
     t,
@@ -72,6 +77,7 @@ const PricingTable = ({
     tokenUnit,
     displayPrice,
     showRatio,
+    isMobile,
   ]);
 
   // 更新列定义中的 searchValue
@@ -88,7 +94,7 @@ const PricingTable = ({
 
     // Remove fixed property when in compact mode (mobile view)
     if (compactMode) {
-      return cols.map(({ fixed, ...rest }) => rest);
+      return cols.map(({ fixed: _fixed, ...rest }) => rest);
     }
     return cols;
   }, [columns, searchValue, compactMode]);
@@ -96,33 +102,20 @@ const PricingTable = ({
   const ModelTable = useMemo(
     () => (
       <Card className='!rounded-xl overflow-hidden' bordered={false}>
-        <Table
+        <Table<PricingModelRow>
           columns={processedColumns}
           dataSource={filteredModels}
           loading={loading}
           rowSelection={rowSelection}
           scroll={compactMode ? undefined : { x: 'max-content' }}
           onRow={(record) => ({
-            onClick: () => openModelDetail && openModelDetail(record),
+            onClick: () => record && openModelDetail && openModelDetail(record),
             style: { cursor: 'pointer' },
           })}
-          empty={
-            <Empty
-              image={
-                <IllustrationNoResult style={{ width: 150, height: 150 }} />
-              }
-              darkModeImage={
-                <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
-              }
-              description={t('搜索无结果')}
-              style={{ padding: 30 }}
-            />
-          }
+          empty={<EmptyState />}
           pagination={{
-            defaultPageSize: 20,
             pageSize: pageSize,
             showSizeChanger: true,
-            pageSizeOptions: [10, 20, 50, 100],
             onPageSizeChange: (size) => setPageSize(size),
           }}
         />

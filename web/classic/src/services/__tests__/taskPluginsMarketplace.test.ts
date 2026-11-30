@@ -150,12 +150,16 @@ describe('taskPluginsMarketplace pure helpers', () => {
   });
 
   it('isDefaultMarketplaceSource only trusts built-in indexes', () => {
-    expect(isDefaultMarketplaceSource(
-      'https://raw.githubusercontent.com/QuantumNous/new-api-plugins/main/index.json',
-    )).toBe(true);
-    expect(isDefaultMarketplaceSource(
-      'https://www.newapi.ai/api/v1/plugins/index.json',
-    )).toBe(true);
+    expect(
+      isDefaultMarketplaceSource(
+        'https://raw.githubusercontent.com/QuantumNous/new-api-plugins/main/index.json',
+      ),
+    ).toBe(true);
+    expect(
+      isDefaultMarketplaceSource(
+        'https://www.newapi.ai/api/v1/plugins/index.json',
+      ),
+    ).toBe(true);
     expect(isDefaultMarketplaceSource('https://evil.example/index.json')).toBe(
       false,
     );
@@ -163,11 +167,13 @@ describe('taskPluginsMarketplace pure helpers', () => {
 
   it('fetchPluginSourceText revalidates and enforces the size limit', async () => {
     const text = 'export default {};';
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      headers: { get: () => String(text.length) },
-      text: async () => text,
-    }));
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        new Response(text, {
+          headers: { 'content-length': String(text.length) },
+        }),
+      ),
+    );
     await expect(
       fetchPluginSourceText('https://x/a.js', fetchMock),
     ).resolves.toBe(text);
@@ -176,28 +182,25 @@ describe('taskPluginsMarketplace pure helpers', () => {
     });
 
     await expect(
-      fetchPluginSourceText('https://x/a.js', async () => ({
-        ok: false,
-        status: 404,
-        headers: { get: () => null },
-      })),
+      fetchPluginSourceText('https://x/a.js', () =>
+        Promise.resolve(new Response(null, { status: 404 })),
+      ),
     ).rejects.toMatchObject({ reason: 'not_found', status: 404 });
 
     await expect(
-      fetchPluginSourceText('https://x/a.js', async () => {
-        throw new Error('network');
-      }),
+      fetchPluginSourceText('https://x/a.js', () =>
+        Promise.reject(new Error('network')),
+      ),
     ).rejects.toBeInstanceOf(PluginSourceFetchError);
 
     const huge = 'x'.repeat(8 * 1024 * 1024 + 1);
     await expect(
-      fetchPluginSourceText(
-        'https://x/a.js',
-        async () => ({
-          ok: true,
-          headers: { get: () => String(huge.length) },
-          text: async () => huge,
-        }),
+      fetchPluginSourceText('https://x/a.js', () =>
+        Promise.resolve(
+          new Response(huge, {
+            headers: { 'content-length': String(huge.length) },
+          }),
+        ),
       ),
     ).rejects.toMatchObject({ reason: 'too_large' });
   });
@@ -220,7 +223,7 @@ describe('taskPluginsMarketplace pure helpers', () => {
 
   it('findMarketplaceVersion locates a version entry', () => {
     const plugin = parseMarketplaceIndex(indexPayload).plugins[0];
-    expect(findMarketplaceVersion(plugin, '1.0.0').path).toBe(
+    expect(findMarketplaceVersion(plugin, '1.0.0')?.path).toBe(
       'plugins/suno/plugin.js',
     );
     expect(findMarketplaceVersion(plugin, 'nope')).toBeUndefined();

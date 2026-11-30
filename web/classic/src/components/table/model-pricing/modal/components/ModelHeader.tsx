@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingModelDetailProps } from '../../../../../types/model-pricing';
 import { Typography, Toast, Avatar, Tag } from '@douyinfe/semi-ui';
 import { getLobeHubIcon } from '../../../../../helpers';
 import { getBillingModeTag } from '../../../../../services/billingMode';
@@ -30,7 +31,10 @@ const CARD_STYLES = {
   icon: 'w-8 h-8 flex items-center justify-center',
 };
 
-const ModelHeader = ({ modelData, vendorsMap = {}, t }) => {
+const ModelHeader = ({
+  modelData,
+  t,
+}: PricingModelDetailProps): ReactElement => {
   // 获取模型图标（优先模型图标，其次供应商图标）
   const getModelIcon = () => {
     // 1) 优先使用模型自定义图标
@@ -85,7 +89,9 @@ const ModelHeader = ({ modelData, vendorsMap = {}, t }) => {
             className='!mb-0 !text-lg !font-medium'
             copyable={{
               content: modelData?.model_name || '',
-              onCopy: () => Toast.success({ content: t('已复制模型名称') }),
+              onCopy: () => {
+                Toast.success({ content: t('已复制模型名称') });
+              },
             }}
           >
             <span className='truncate max-w-60 font-bold'>

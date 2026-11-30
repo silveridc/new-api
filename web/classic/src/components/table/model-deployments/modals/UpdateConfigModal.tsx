@@ -17,42 +17,68 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useRef } from 'react';
 import {
-  Modal,
+  Banner,
+  Button,
+  Card,
+  Collapse,
+  Divider,
   Form,
   Input,
-  InputNumber,
-  Typography,
-  Card,
-  Space,
-  Divider,
-  Button,
-  Banner,
+  Modal,
   Tag,
-  Collapse,
-  TextArea,
-  Switch,
+  Typography,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+import type { ComponentType } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FaCog,
   FaDocker,
-  FaKey,
-  FaTerminal,
-  FaNetworkWired,
   FaExclamationTriangle,
-  FaPlus,
+  FaKey,
   FaMinus,
+  FaNetworkWired,
+  FaPlus,
+  FaTerminal,
 } from 'react-icons/fa';
 import { API, showError, showSuccess } from '../../../../helpers';
+import type {
+  DeploymentConfigFormValues,
+  DeploymentMutationModalProps,
+  EnvironmentVariableFormRow,
+  UpdateDeploymentRequest,
+} from '../../../../types/model-deployments';
+import {
+  deploymentErrorMessage,
+  deploymentResponse,
+  isDeploymentMutation,
+} from '../../../../types/model-deployments';
 
-const { Text, Title } = Typography;
+// Semi 2.104.0 lib/es/tag/index.js derives semi-tag-${type} and
+// semi-tag-${color}-${type} directly from the prop. HEAD's type="danger" is
+// outside TagType but must not acquire the default light classes. Keep this
+// third-party compatibility boundary local to this single legacy preset.
+const LegacySecretTag = Tag as ComponentType<
+  Omit<TagProps, 'type'> & { type?: TagProps['type'] | 'danger' }
+>;
 
-const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
-  const formRef = useRef(null);
+const { Text, Title: _Title } = Typography;
+
+const UpdateConfigModal = ({
+  visible,
+  onCancel,
+  deployment,
+  onSuccess,
+  t,
+}: DeploymentMutationModalProps) => {
+  const formRef = useRef<FormApi<DeploymentConfigFormValues> | null>(null);
   const [loading, setLoading] = useState(false);
-  const [envVars, setEnvVars] = useState([]);
-  const [secretEnvVars, setSecretEnvVars] = useState([]);
+  const [envVars, setEnvVars] = useState<EnvironmentVariableFormRow[]>([]);
+  const [secretEnvVars, setSecretEnvVars] = useState<
+    EnvironmentVariableFormRow[]
+  >([]);
 
   // Initialize form data when modal opens
   useEffect(() => {
@@ -87,14 +113,15 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
   }, [visible, deployment]);
 
   const handleUpdate = async () => {
+    if (!deployment) return;
     try {
-      const formValues = formRef.current
+      const formValues: DeploymentConfigFormValues = formRef.current
         ? await formRef.current.validate()
         : {};
       setLoading(true);
 
       // Prepare the update payload
-      const payload = {};
+      const payload: UpdateDeploymentRequest = {};
 
       if (formValues.image_url) payload.image_url = formValues.image_url;
       if (formValues.traffic_port)
@@ -114,17 +141,22 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
 
       // Process environment variables
       if (envVars.length > 0) {
-        payload.env_variables = envVars.reduce((acc, env) => {
-          if (env.key && env.value !== undefined) {
-            acc[env.key] = env.value;
-          }
-          return acc;
-        }, {});
+        payload.env_variables = envVars.reduce<Record<string, string>>(
+          (acc, env) => {
+            if (env.key && env.value !== undefined) {
+              acc[env.key] = env.value;
+            }
+            return acc;
+          },
+          {},
+        );
       }
 
       // Process secret environment variables
       if (secretEnvVars.length > 0) {
-        payload.secret_env_variables = secretEnvVars.reduce((acc, env) => {
+        payload.secret_env_variables = secretEnvVars.reduce<
+          Record<string, string>
+        >((acc, env) => {
           if (env.key && env.value !== undefined) {
             acc[env.key] = env.value;
           }
@@ -132,10 +164,10 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
         }, {});
       }
 
-      const response = await API.put(
-        `/api/deployments/${deployment.id}`,
-        payload,
-      );
+      const raw = await API.put(`/api/deployments/${deployment.id}`, payload);
+      const response = {
+        data: deploymentResponse(raw.data, isDeploymentMutation),
+      };
 
       if (response.data.success) {
         showSuccess(t('容器配置更新成功'));
@@ -143,11 +175,7 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
         handleCancel();
       }
     } catch (error) {
-      showError(
-        t('更新配置失败') +
-          ': ' +
-          (error.response?.data?.message || error.message),
-      );
+      showError(t('更新配置失败') + ': ' + deploymentErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -166,12 +194,16 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
     setEnvVars([...envVars, { key: '', value: '' }]);
   };
 
-  const removeEnvVar = (index) => {
+  const removeEnvVar = (index: number) => {
     const newEnvVars = envVars.filter((_, i) => i !== index);
     setEnvVars(newEnvVars);
   };
 
-  const updateEnvVar = (index, field, value) => {
+  const updateEnvVar = (
+    index: number,
+    field: keyof EnvironmentVariableFormRow,
+    value: string,
+  ) => {
     const newEnvVars = [...envVars];
     newEnvVars[index][field] = value;
     setEnvVars(newEnvVars);
@@ -181,12 +213,16 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
     setSecretEnvVars([...secretEnvVars, { key: '', value: '' }]);
   };
 
-  const removeSecretEnvVar = (index) => {
+  const removeSecretEnvVar = (index: number) => {
     const newSecretEnvVars = secretEnvVars.filter((_, i) => i !== index);
     setSecretEnvVars(newSecretEnvVars);
   };
 
-  const updateSecretEnvVar = (index, field, value) => {
+  const updateSecretEnvVar = (
+    index: number,
+    field: keyof EnvironmentVariableFormRow,
+    value: string,
+  ) => {
     const newSecretEnvVars = [...secretEnvVars];
     newSecretEnvVars[index][field] = value;
     setSecretEnvVars(newSecretEnvVars);
@@ -244,7 +280,10 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
           }
         />
 
-        <Form getFormApi={(api) => (formRef.current = api)} layout='vertical'>
+        <Form<DeploymentConfigFormValues>
+          getFormApi={(api) => (formRef.current = api)}
+          layout='vertical'
+        >
           <Collapse defaultActiveKey={['docker']}>
             {/* Docker Configuration */}
             <Collapse.Panel
@@ -393,7 +432,7 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
                   ))}
 
                   {envVars.length === 0 && (
-                    <div className='text-center text-gray-500 py-4 border-2 border-dashed border-gray-300 rounded-lg'>
+                    <div className='text-center text-gray-500 py-4 border border-solid border-gray-300 rounded-2xl'>
                       <Text type='secondary'>{t('暂无环境变量')}</Text>
                     </div>
                   )}
@@ -406,9 +445,9 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
                   <div className='flex items-center justify-between mb-3'>
                     <div className='flex items-center gap-2'>
                       <Text strong>{t('机密环境变量')}</Text>
-                      <Tag size='small' type='danger'>
+                      <LegacySecretTag size='small' type='danger'>
                         {t('加密存储')}
-                      </Tag>
+                      </LegacySecretTag>
                     </div>
                     <Button
                       size='small'
@@ -452,7 +491,7 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
                   ))}
 
                   {secretEnvVars.length === 0 && (
-                    <div className='text-center text-gray-500 py-4 border-2 border-dashed border-red-200 rounded-lg bg-red-50'>
+                    <div className='text-center text-gray-500 py-4 border border-solid border-red-200 rounded-2xl bg-red-50'>
                       <Text type='secondary'>{t('暂无机密环境变量')}</Text>
                     </div>
                   )}
@@ -463,7 +502,6 @@ const UpdateConfigModal = ({ visible, onCancel, deployment, onSuccess, t }) => {
                     description={t(
                       '机密环境变量将被加密存储，适用于存储密码、API密钥等敏感信息。',
                     )}
-                    size='small'
                   />
                 </div>
               </div>

@@ -17,23 +17,26 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useMemo, useState } from 'react';
-import { Empty } from '@douyinfe/semi-ui';
+import { useMemo, useState } from 'react';
+import type { useDeploymentsData } from '../../../hooks/model-deployments/useDeploymentsData';
+import type {
+  DeploymentDto,
+  DeploymentOperation,
+} from '../../../types/model-deployments';
 import CardTable from '../../common/ui/CardTable';
-import {
-  IllustrationNoResult,
-  IllustrationNoResultDark,
-} from '@douyinfe/semi-illustrations';
 import { getDeploymentsColumns } from './DeploymentsColumnDefs';
+type Props = ReturnType<typeof useDeploymentsData> & {
+  batchOperationsEnabled?: boolean;
+};
 
 // Import all the new modals
-import ViewLogsModal from './modals/ViewLogsModal';
-import ExtendDurationModal from './modals/ExtendDurationModal';
-import ViewDetailsModal from './modals/ViewDetailsModal';
-import UpdateConfigModal from './modals/UpdateConfigModal';
 import ConfirmationDialog from './modals/ConfirmationDialog';
+import ExtendDurationModal from './modals/ExtendDurationModal';
+import UpdateConfigModal from './modals/UpdateConfigModal';
+import ViewDetailsModal from './modals/ViewDetailsModal';
+import ViewLogsModal from './modals/ViewLogsModal';
 
-const DeploymentsTable = (deploymentsData) => {
+const DeploymentsTable = (deploymentsData: Props) => {
   const {
     deployments,
     loading,
@@ -61,31 +64,36 @@ const DeploymentsTable = (deploymentsData) => {
   } = deploymentsData;
 
   // Modal states
-  const [selectedDeployment, setSelectedDeployment] = useState(null);
+  const [selectedDeployment, setSelectedDeployment] =
+    useState<DeploymentDto | null>(null);
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [showExtendModal, setShowExtendModal] = useState(false);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
-  const [confirmOperation, setConfirmOperation] = useState('delete');
+  const [confirmOperation, setConfirmOperation] =
+    useState<DeploymentOperation>('delete');
 
   // Enhanced modal handlers
-  const handleViewLogs = (deployment) => {
+  const handleViewLogs = (deployment: DeploymentDto) => {
     setSelectedDeployment(deployment);
     setShowLogsModal(true);
   };
 
-  const handleExtendDuration = (deployment) => {
+  const handleExtendDuration = (deployment: DeploymentDto) => {
     setSelectedDeployment(deployment);
     setShowExtendModal(true);
   };
 
-  const handleViewDetails = (deployment) => {
+  const handleViewDetails = (deployment: DeploymentDto) => {
     setSelectedDeployment(deployment);
     setShowDetailsModal(true);
   };
 
-  const handleUpdateConfig = (deployment, operation = 'update') => {
+  const handleUpdateConfig = (
+    deployment: DeploymentDto,
+    operation: DeploymentOperation = 'update',
+  ) => {
     setSelectedDeployment(deployment);
     if (operation === 'delete' || operation === 'destroy') {
       setConfirmOperation(operation);
@@ -100,15 +108,15 @@ const DeploymentsTable = (deploymentsData) => {
       selectedDeployment &&
       (confirmOperation === 'delete' || confirmOperation === 'destroy')
     ) {
-      deleteDeployment(selectedDeployment.id);
+      void deleteDeployment(selectedDeployment.id);
     }
     setShowConfirmDialog(false);
     setSelectedDeployment(null);
   };
 
-  const handleModalSuccess = (updatedDeployment) => {
+  const handleModalSuccess = () => {
     // Refresh the deployments list
-    refresh?.();
+    void refresh?.();
   };
 
   // Get all columns
@@ -129,7 +137,9 @@ const DeploymentsTable = (deploymentsData) => {
       onExtendDuration: handleExtendDuration,
       onViewDetails: handleViewDetails,
       onUpdateConfig: handleUpdateConfig,
-      onSyncToChannel: syncDeploymentToChannel,
+      onSyncToChannel: (deployment) => {
+        void syncDeploymentToChannel(deployment);
+      },
     });
   }, [
     t,
@@ -147,7 +157,7 @@ const DeploymentsTable = (deploymentsData) => {
 
   // Filter columns based on visibility settings
   const getVisibleColumns = () => {
-    return allColumns.filter((column) => visibleColumns[column.key]);
+    return allColumns.filter((column) => visibleColumns[String(column.key)]);
   };
 
   const visibleColumnsList = useMemo(() => {
@@ -157,9 +167,9 @@ const DeploymentsTable = (deploymentsData) => {
   const tableColumns = useMemo(() => {
     if (compactMode) {
       // In compact mode, remove fixed columns and adjust widths
-      return visibleColumnsList.map(({ fixed, width, ...rest }) => ({
+      return visibleColumnsList.map(({ fixed: _fixed, width, ...rest }) => ({
         ...rest,
-        width: width ? Math.max(width * 0.8, 80) : undefined, // Reduce width by 20% but keep minimum
+        width: typeof width === 'number' ? Math.max(width * 0.8, 80) : width, // Reduce width by 20% but keep minimum
       }));
     }
     return visibleColumnsList;
@@ -184,16 +194,6 @@ const DeploymentsTable = (deploymentsData) => {
         expandAllRows={false}
         onRow={handleRow}
         rowSelection={batchOperationsEnabled ? rowSelection : undefined}
-        empty={
-          <Empty
-            image={<IllustrationNoResult style={{ width: 150, height: 150 }} />}
-            darkModeImage={
-              <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
-            }
-            description={t('搜索无结果')}
-            style={{ padding: 30 }}
-          />
-        }
         className='rounded-xl overflow-hidden'
         size='middle'
         loading={loading || searching}

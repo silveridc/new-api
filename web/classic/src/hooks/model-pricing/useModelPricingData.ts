@@ -23,34 +23,54 @@ import { API, copy, showError, showInfo, showSuccess } from '../../helpers';
 import { Modal } from '@douyinfe/semi-ui';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
+import type { CompositionEvent } from 'react';
+import type {
+  PricingCurrency,
+  PricingTokenUnit,
+  PricingQuotaFilter,
+  PricingModelDTO,
+  PricingModelRow,
+  PricingVendorMap,
+  PricingGroupRatios,
+  PricingUsableGroups,
+  PricingEndpointMap,
+  PricingRowSelection,
+} from '../../types/model-pricing';
+import { isPricingResponseDTO } from '../../types/model-pricing';
+import { isObject } from '../../services/dto';
 
 export const useModelPricingData = () => {
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState('');
   const compositionRef = useRef({ isComposition: false });
-  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<(string | number)[]>(
+    [],
+  );
   const [modalImageUrl, setModalImageUrl] = useState('');
   const [isModalOpenurl, setIsModalOpenurl] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState('all');
   const [showModelDetail, setShowModelDetail] = useState(false);
-  const [selectedModel, setSelectedModel] = useState(null);
+  const [selectedModel, setSelectedModel] = useState<PricingModelRow | null>(
+    null,
+  );
   const [filterGroup, setFilterGroup] = useState('all'); // 用于 Table 的可用分组筛选，"all" 表示不过滤
-  const [filterQuotaType, setFilterQuotaType] = useState('all'); // 计费类型筛选: 'all' | 0 | 1
+  const [filterQuotaType, setFilterQuotaType] =
+    useState<PricingQuotaFilter>('all'); // 计费类型筛选: 'all' | 0 | 1
   const [filterEndpointType, setFilterEndpointType] = useState('all'); // 端点类型筛选: 'all' | string
   const [filterVendor, setFilterVendor] = useState('all'); // 供应商筛选: 'all' | 'unknown' | string
   const [filterTag, setFilterTag] = useState('all'); // 模型标签筛选: 'all' | string
   const [pageSize, setPageSize] = useState(20);
   const [currentPage, setCurrentPage] = useState(1);
-  const [currency, setCurrency] = useState('USD');
+  const [currency, setCurrency] = useState<PricingCurrency>('USD');
   const [showWithRecharge, setShowWithRecharge] = useState(false);
-  const [tokenUnit, setTokenUnit] = useState('M');
-  const [models, setModels] = useState([]);
-  const [vendorsMap, setVendorsMap] = useState({});
+  const [tokenUnit, setTokenUnit] = useState<PricingTokenUnit>('M');
+  const [models, setModels] = useState<PricingModelRow[]>([]);
+  const [vendorsMap, setVendorsMap] = useState<PricingVendorMap>({});
   const [loading, setLoading] = useState(true);
-  const [groupRatio, setGroupRatio] = useState({});
-  const [usableGroup, setUsableGroup] = useState({});
-  const [endpointMap, setEndpointMap] = useState({});
-  const [autoGroups, setAutoGroups] = useState([]);
+  const [groupRatio, setGroupRatio] = useState<PricingGroupRatios>({});
+  const [usableGroup, setUsableGroup] = useState<PricingUsableGroups>({});
+  const [endpointMap, setEndpointMap] = useState<PricingEndpointMap>({});
+  const [autoGroups, setAutoGroups] = useState<string[]>([]);
 
   const [statusState] = useContext(StatusContext);
   const [userState] = useContext(UserContext);
@@ -168,17 +188,17 @@ export const useModelPricingData = () => {
     filterTag,
   ]);
 
-  const rowSelection = useMemo(
+  const rowSelection = useMemo<PricingRowSelection>(
     () => ({
       selectedRowKeys,
-      onChange: (keys) => {
+      onChange: (keys = []) => {
         setSelectedRowKeys(keys);
       },
     }),
     [selectedRowKeys],
   );
 
-  const displayPrice = (usdPrice) => {
+  const displayPrice = (usdPrice: number): string => {
     let priceInUSD = usdPrice;
     if (showWithRecharge) {
       priceInUSD = (usdPrice * priceRate) / usdExchangeRate;
@@ -192,7 +212,14 @@ export const useModelPricingData = () => {
     return `$${priceInUSD.toFixed(3)}`;
   };
 
-  const setModelsFormat = (models, groupRatio, vendorMap) => {
+  const setModelsFormat = (
+    data: PricingModelDTO[],
+    groupRatio: PricingGroupRatios,
+    vendorMap: PricingVendorMap,
+  ): void => {
+    const models = data.map((model): PricingModelRow =>
+      Object.assign(model, { key: model.model_name }),
+    );
     for (let i = 0; i < models.length; i++) {
       const m = models[i];
       m.key = m.model_name;
@@ -225,26 +252,24 @@ export const useModelPricingData = () => {
     setModels(models);
   };
 
-  const loadPricing = async () => {
+  const loadPricing = async (): Promise<void> => {
     setLoading(true);
-    let url = '/api/pricing';
+    const url = '/api/pricing';
     const res = await API.get(url);
-    const {
-      success,
-      message,
-      data,
-      vendors,
-      group_ratio,
-      usable_group,
-      supported_endpoint,
-      auto_groups,
-    } = res.data;
-    if (success) {
+    if (isPricingResponseDTO(res.data)) {
+      const {
+        data,
+        vendors,
+        group_ratio,
+        usable_group,
+        supported_endpoint,
+        auto_groups,
+      } = res.data;
       setGroupRatio(group_ratio);
       setUsableGroup(usable_group);
       setSelectedGroup('all');
       // 构建供应商 Map 方便查找
-      const vendorMap = {};
+      const vendorMap: PricingVendorMap = {};
       if (Array.isArray(vendors)) {
         vendors.forEach((v) => {
           vendorMap[v.id] = v;
@@ -255,40 +280,46 @@ export const useModelPricingData = () => {
       setAutoGroups(auto_groups || []);
       setModelsFormat(data, group_ratio, vendorMap);
     } else {
-      showError(message);
+      showError(isObject(res.data) ? res.data.message : undefined);
     }
     setLoading(false);
   };
 
-  const refresh = async () => {
+  const refresh = async (): Promise<void> => {
     await loadPricing();
   };
 
-  const copyText = async (text) => {
+  const copyText = async (
+    value: string | (string | number)[],
+  ): Promise<void> => {
+    // Clipboard APIs coerce selected-key arrays to the same comma-separated text.
+    const text = Array.isArray(value) ? value.join(',') : value;
     if (await copy(text)) {
       showSuccess(t('已复制：') + text);
     } else {
-      Modal.error({ title: t('无法复制到剪贴板，请手动复制'), content: text });
+      Modal.error({ title: t('无法复制到剪贴板，请手动复制'), content: value });
     }
   };
 
-  const handleChange = (value) => {
+  const handleChange = (value: string | null | undefined): void => {
     const newSearchValue = value ? value : '';
     setSearchValue(newSearchValue);
   };
 
-  const handleCompositionStart = () => {
+  const handleCompositionStart = (): void => {
     compositionRef.current.isComposition = true;
   };
 
-  const handleCompositionEnd = (event) => {
+  const handleCompositionEnd = (
+    event: CompositionEvent<HTMLInputElement>,
+  ): void => {
     compositionRef.current.isComposition = false;
-    const value = event.target.value;
+    const value = event.currentTarget.value;
     const newSearchValue = value ? value : '';
     setSearchValue(newSearchValue);
   };
 
-  const handleGroupClick = (group) => {
+  const handleGroupClick = (group: string): void => {
     setSelectedGroup(group);
     setFilterGroup(group);
     if (group === 'all') {
@@ -303,12 +334,12 @@ export const useModelPricingData = () => {
     }
   };
 
-  const openModelDetail = (model) => {
+  const openModelDetail = (model: PricingModelRow): void => {
     setSelectedModel(model);
     setShowModelDetail(true);
   };
 
-  const closeModelDetail = () => {
+  const closeModelDetail = (): void => {
     setShowModelDetail(false);
     setTimeout(() => {
       setSelectedModel(null);
@@ -316,7 +347,7 @@ export const useModelPricingData = () => {
   };
 
   useEffect(() => {
-    refresh().then();
+    void refresh();
   }, []);
 
   // 当筛选条件变化时重置到第一页
@@ -406,3 +437,5 @@ export const useModelPricingData = () => {
     t,
   };
 };
+
+export type ModelPricingData = ReturnType<typeof useModelPricingData>;

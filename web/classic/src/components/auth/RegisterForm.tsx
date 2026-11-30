@@ -61,20 +61,31 @@ import OIDCIcon from '../common/logo/OIDCIcon';
 import LinuxDoIcon from '../common/logo/LinuxDoIcon';
 import WeChatIcon from '../common/logo/WeChatIcon';
 import TelegramLoginButton from 'react-telegram-login/src';
+import type { TelegramLoginUser } from 'react-telegram-login';
+import type { StatusOAuthProvider } from '../../types/status';
+import type {
+  GitHubButtonState,
+  RegisterInputs,
+} from '../../types/auth-layout';
+import {
+  isRecord,
+  readApiBody,
+  readStoredAuthStatus,
+} from '../../types/auth-layout';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 import { useTranslation } from 'react-i18next';
 import { SiDiscord } from 'react-icons/si';
 
-const RegisterForm = () => {
-  let navigate = useNavigate();
+const RegisterForm = (): React.JSX.Element => {
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const githubButtonTextKeyByState = {
     idle: '使用 GitHub 继续',
     redirecting: '正在跳转 GitHub...',
     timeout: '请求超时，请刷新页面后重新发起 GitHub 登录',
   };
-  const [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<RegisterInputs>({
     username: '',
     password: '',
     password2: '',
@@ -83,7 +94,7 @@ const RegisterForm = () => {
     wechat_verification_code: '',
   });
   const { username, password, password2 } = inputs;
-  const [userState, userDispatch] = useContext(UserContext);
+  const [, userDispatch] = useContext(UserContext);
   const [statusState] = useContext(StatusContext);
   const [turnstileEnabled, setTurnstileEnabled] = useState(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
@@ -104,15 +115,18 @@ const RegisterForm = () => {
   const [otherRegisterOptionsLoading, setOtherRegisterOptionsLoading] =
     useState(false);
   const [wechatCodeSubmitLoading, setWechatCodeSubmitLoading] = useState(false);
-  const [customOAuthLoading, setCustomOAuthLoading] = useState({});
+  const [customOAuthLoading, setCustomOAuthLoading] = useState<
+    Record<string, boolean>
+  >({});
   const [disableButton, setDisableButton] = useState(false);
   const [countdown, setCountdown] = useState(30);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [hasUserAgreement, setHasUserAgreement] = useState(false);
   const [hasPrivacyPolicy, setHasPrivacyPolicy] = useState(false);
-  const [githubButtonState, setGithubButtonState] = useState('idle');
+  const [githubButtonState, setGithubButtonState] =
+    useState<GitHubButtonState>('idle');
   const [githubButtonDisabled, setGithubButtonDisabled] = useState(false);
-  const githubTimeoutRef = useRef(null);
+  const githubTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const githubButtonText = t(githubButtonTextKeyByState[githubButtonState]);
 
   const logo = getLogo();
@@ -125,24 +139,18 @@ const RegisterForm = () => {
 
   const status = useMemo(() => {
     if (statusState?.status) return statusState.status;
-    const savedStatus = localStorage.getItem('status');
-    if (!savedStatus) return {};
-    try {
-      return JSON.parse(savedStatus) || {};
-    } catch (err) {
-      return {};
-    }
+    return readStoredAuthStatus();
   }, [statusState?.status]);
   const hasCustomOAuthProviders =
     (status.custom_oauth_providers || []).length > 0;
   const hasOAuthRegisterOptions = Boolean(
     status.github_oauth ||
-      status.discord_oauth ||
-      status.oidc_enabled ||
-      status.wechat_login ||
-      status.linuxdo_oauth ||
-      status.telegram_oauth ||
-      hasCustomOAuthProviders,
+    status.discord_oauth ||
+    status.oidc_enabled ||
+    status.wechat_login ||
+    status.linuxdo_oauth ||
+    status.telegram_oauth ||
+    hasCustomOAuthProviders,
   );
 
   const [showEmailVerification, setShowEmailVerification] = useState(false);
@@ -151,11 +159,11 @@ const RegisterForm = () => {
     setShowEmailVerification(!!status?.email_verification);
     if (status?.turnstile_check) {
       setTurnstileEnabled(true);
-      setTurnstileSiteKey(status.turnstile_site_key);
+      setTurnstileSiteKey(status.turnstile_site_key || '');
     }
     if (status?.recaptcha_check) {
       setRecaptchaEnabled(true);
-      setRecaptchaSiteKey(status.recaptcha_site_key);
+      setRecaptchaSiteKey(status.recaptcha_site_key || '');
     }
 
     // 从 status 获取用户协议和隐私政策的启用状态
@@ -164,7 +172,7 @@ const RegisterForm = () => {
   }, [status]);
 
   useEffect(() => {
-    let countdownInterval = null;
+    let countdownInterval: ReturnType<typeof setInterval> | undefined;
     if (disableButton && countdown > 0) {
       countdownInterval = setInterval(() => {
         setCountdown(countdown - 1);
@@ -204,8 +212,8 @@ const RegisterForm = () => {
       const res = await API.get(
         `/api/oauth/wechat?code=${inputs.wechat_verification_code}`,
       );
-      const { success, message, data } = res.data;
-      if (success) {
+      const { success, message, data } = readApiBody(res.data);
+      if (success && isRecord(data)) {
         userDispatch({ type: 'login', payload: data });
         localStorage.setItem('user', JSON.stringify(data));
         setUserData(data);
@@ -216,18 +224,18 @@ const RegisterForm = () => {
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch {
       showError('登录失败，请重试');
     } finally {
       setWechatCodeSubmitLoading(false);
     }
   };
 
-  function handleChange(name, value) {
+  function handleChange(name: keyof RegisterInputs, value: string): void {
     setInputs((inputs) => ({ ...inputs, [name]: value }));
   }
 
-  async function handleSubmit(e) {
+  async function handleSubmit(): Promise<void> {
     if (password.length < 8) {
       showInfo('密码长度不得小于 8 位！');
       return;
@@ -255,14 +263,14 @@ const RegisterForm = () => {
           `/api/user/register?turnstile=${turnstileToken}&recaptcha=${recaptchaToken}`,
           inputs,
         );
-        const { success, message } = res.data;
+        const { success, message } = readApiBody(res.data);
         if (success) {
           navigate('/login');
           showSuccess('注册成功！');
         } else {
           showError(message);
         }
-      } catch (error) {
+      } catch {
         showError('注册失败，请重试');
       } finally {
         setRegisterLoading(false);
@@ -285,14 +293,14 @@ const RegisterForm = () => {
       const res = await API.get(
         `/api/verification?email=${encodeURIComponent(inputs.email)}&turnstile=${turnstileToken}&recaptcha=${recaptchaToken}`,
       );
-      const { success, message } = res.data;
+      const { success, message } = readApiBody(res.data);
       if (success) {
         showSuccess('验证码发送成功，请检查你的邮箱！');
         setDisableButton(true); // 发送成功后禁用按钮，开始倒计时
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch {
       // 失败提示由请求拦截器统一展示（含限流响应里的剩余等待时间）
     } finally {
       setVerificationCodeLoading(false);
@@ -315,7 +323,9 @@ const RegisterForm = () => {
       setGithubButtonDisabled(true);
     }, 20000);
     try {
-      onGitHubOAuthClicked(status.github_client_id, { shouldLogout: true });
+      void onGitHubOAuthClicked(status.github_client_id || '', {
+        shouldLogout: true,
+      });
     } finally {
       setTimeout(() => setGithubLoading(false), 3000);
     }
@@ -324,7 +334,9 @@ const RegisterForm = () => {
   const handleDiscordClick = () => {
     setDiscordLoading(true);
     try {
-      onDiscordOAuthClicked(status.discord_client_id, { shouldLogout: true });
+      void onDiscordOAuthClicked(status.discord_client_id || '', {
+        shouldLogout: true,
+      });
     } finally {
       setTimeout(() => setDiscordLoading(false), 3000);
     }
@@ -333,9 +345,9 @@ const RegisterForm = () => {
   const handleOIDCClick = () => {
     setOidcLoading(true);
     try {
-      onOIDCClicked(
-        status.oidc_authorization_endpoint,
-        status.oidc_client_id,
+      void onOIDCClicked(
+        status.oidc_authorization_endpoint || '',
+        status.oidc_client_id || '',
         false,
         { shouldLogout: true },
       );
@@ -347,16 +359,18 @@ const RegisterForm = () => {
   const handleLinuxDOClick = () => {
     setLinuxdoLoading(true);
     try {
-      onLinuxDOOAuthClicked(status.linuxdo_client_id, { shouldLogout: true });
+      void onLinuxDOOAuthClicked(status.linuxdo_client_id || '', {
+        shouldLogout: true,
+      });
     } finally {
       setTimeout(() => setLinuxdoLoading(false), 3000);
     }
   };
 
-  const handleCustomOAuthClick = (provider) => {
+  const handleCustomOAuthClick = (provider: StatusOAuthProvider): void => {
     setCustomOAuthLoading((prev) => ({ ...prev, [provider.slug]: true }));
     try {
-      onCustomOAuthClicked(provider, { shouldLogout: true });
+      void onCustomOAuthClicked(provider, { shouldLogout: true });
     } finally {
       setTimeout(() => {
         setCustomOAuthLoading((prev) => ({ ...prev, [provider.slug]: false }));
@@ -376,7 +390,9 @@ const RegisterForm = () => {
     setOtherRegisterOptionsLoading(false);
   };
 
-  const onTelegramLoginClicked = async (response) => {
+  const onTelegramLoginClicked = async (
+    response: TelegramLoginUser,
+  ): Promise<void> => {
     const fields = [
       'id',
       'first_name',
@@ -386,8 +402,8 @@ const RegisterForm = () => {
       'auth_date',
       'hash',
       'lang',
-    ];
-    const params = {};
+    ] as const;
+    const params: Record<string, string | number> = {};
     fields.forEach((field) => {
       if (response[field]) {
         params[field] = response[field];
@@ -395,8 +411,8 @@ const RegisterForm = () => {
     });
     try {
       const res = await API.get(`/api/oauth/telegram/login`, { params });
-      const { success, message, data } = res.data;
-      if (success) {
+      const { success, message, data } = readApiBody(res.data);
+      if (success && isRecord(data)) {
         userDispatch({ type: 'login', payload: data });
         localStorage.setItem('user', JSON.stringify(data));
         showSuccess('登录成功！');
@@ -406,7 +422,7 @@ const RegisterForm = () => {
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch {
       showError('登录失败，请重试');
     }
   };
@@ -534,8 +550,10 @@ const RegisterForm = () => {
                 {status.telegram_oauth && (
                   <div className='flex justify-center my-2'>
                     <TelegramLoginButton
-                      dataOnauth={onTelegramLoginClicked}
-                      botName={status.telegram_bot_name}
+                      dataOnauth={(response) => {
+                        void onTelegramLoginClicked(response);
+                      }}
+                      botName={status.telegram_bot_name || ''}
                     />
                   </div>
                 )}
@@ -634,7 +652,9 @@ const RegisterForm = () => {
                       prefix={<IconMail />}
                       suffix={
                         <Button
-                          onClick={sendVerificationCode}
+                          onClick={() => {
+                            void sendVerificationCode();
+                          }}
                           loading={verificationCodeLoading}
                           disabled={disableButton || verificationCodeLoading}
                         >
@@ -661,7 +681,9 @@ const RegisterForm = () => {
                   <div className='pt-4'>
                     <Checkbox
                       checked={agreedToTerms}
-                      onChange={(e) => setAgreedToTerms(e.target.checked)}
+                      onChange={(e) =>
+                        setAgreedToTerms(e.target.checked === true)
+                      }
                     >
                       <Text size='small' className='text-gray-600'>
                         {t('我已阅读并同意')}
@@ -701,7 +723,9 @@ const RegisterForm = () => {
                     className='w-full !rounded-full'
                     type='primary'
                     htmlType='submit'
-                    onClick={handleSubmit}
+                    onClick={() => {
+                      void handleSubmit();
+                    }}
                     loading={registerLoading}
                     disabled={
                       (hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms
@@ -779,7 +803,6 @@ const RegisterForm = () => {
             field='wechat_verification_code'
             placeholder={t('验证码')}
             label={t('验证码')}
-            value={inputs.wechat_verification_code}
             onChange={(value) =>
               handleChange('wechat_verification_code', value)
             }
@@ -801,8 +824,7 @@ const RegisterForm = () => {
         style={{ top: '50%', left: '-120px' }}
       />
       <div className='w-full max-w-sm mt-[60px]'>
-        {showEmailRegister ||
-        !hasOAuthRegisterOptions
+        {showEmailRegister || !hasOAuthRegisterOptions
           ? renderEmailRegisterForm()
           : renderOAuthOptions()}
         {renderWeChatLoginModal()}

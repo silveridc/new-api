@@ -17,77 +17,113 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
+import {
+  IconBolt,
+  IconDelete,
+  IconEdit,
+  IconPlus,
+  IconSaveStroked,
+  IconSearch,
+} from '@douyinfe/semi-icons';
 import {
   Banner,
   Button,
+  Divider,
   Dropdown,
   Form,
+  Input,
+  Modal,
+  Radio,
+  RadioGroup,
   Space,
   Spin,
-  RadioGroup,
-  Radio,
   Table,
-  Modal,
-  Input,
-  Divider,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  IconPlus,
-  IconEdit,
-  IconDelete,
-  IconSearch,
-  IconSaveStroked,
-  IconBolt,
-} from '@douyinfe/semi-icons';
-import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
   verifyJSON,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import { isObject } from '../../../services/dto';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
-export default function SettingsChats(props) {
+interface ChatConfig {
+  id: number;
+  name: string;
+  url: string;
+}
+interface ChatFormValues {
+  Chats: string;
+}
+interface ChatModalValues {
+  name: string;
+  url: string;
+}
+
+export default function SettingsChats(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [inputs, setInputs] = useState({
     Chats: '[]',
   });
-  const refForm = useRef();
+  const refForm = useRef<FormApi<ChatFormValues> | null>(null);
   const [inputsRow, setInputsRow] = useState(inputs);
   const [editMode, setEditMode] = useState('visual');
-  const [chatConfigs, setChatConfigs] = useState([]);
+  const [chatConfigs, setChatConfigs] = useState<ChatConfig[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
-  const [editingConfig, setEditingConfig] = useState(null);
+  const [editingConfig, setEditingConfig] = useState<
+    (ChatModalValues & { id?: number }) | null
+  >(null);
   const [isEdit, setIsEdit] = useState(false);
   const [searchText, setSearchText] = useState('');
-  const modalFormRef = useRef();
+  const modalFormRef = useRef<FormApi<ChatModalValues> | null>(null);
 
   const BUILTIN_TEMPLATES = [
-    { name: 'Cherry Studio', url: 'cherrystudio://providers/api-keys?v=1&data={cherryConfig}' },
+    {
+      name: 'Cherry Studio',
+      url: 'cherrystudio://providers/api-keys?v=1&data={cherryConfig}',
+    },
     { name: 'AionUI', url: 'aionui://provider/add?v=1&data={aionuiConfig}' },
     { name: '流畅阅读', url: 'fluentread' },
     { name: 'CC Switch', url: 'ccswitch' },
-    { name: 'DeepChat', url: 'deepchat://provider/install?v=1&data={deepchatConfig}' },
-    { name: 'Lobe Chat', url: 'https://chat-preview.lobehub.com/?settings={"keyVaults":{"openai":{"apiKey":"{key}","baseURL":"{address}/v1"}}}' },
-    { name: 'AI as Workspace', url: 'https://aiaw.app/set-provider?provider={"type":"openai","settings":{"apiKey":"{key}","baseURL":"{address}/v1","compatibility":"strict"}}' },
+    {
+      name: 'DeepChat',
+      url: 'deepchat://provider/install?v=1&data={deepchatConfig}',
+    },
+    {
+      name: 'Lobe Chat',
+      url: 'https://chat-preview.lobehub.com/?settings={"keyVaults":{"openai":{"apiKey":"{key}","baseURL":"{address}/v1"}}}',
+    },
+    {
+      name: 'AI as Workspace',
+      url: 'https://aiaw.app/set-provider?provider={"type":"openai","settings":{"apiKey":"{key}","baseURL":"{address}/v1","compatibility":"strict"}}',
+    },
     { name: 'AMA 问天', url: 'ama://set-api-key?server={address}&key={key}' },
-    { name: 'OpenCat', url: 'opencat://team/join?domain={address}&token={key}' },
+    {
+      name: 'OpenCat',
+      url: 'opencat://team/join?domain={address}&token={key}',
+    },
   ];
 
-  const addTemplates = (templates) => {
+  const addTemplates = (templates: ChatModalValues[]) => {
     const existingNames = new Set(chatConfigs.map((c) => c.name));
     const toAdd = templates.filter((tpl) => !existingNames.has(tpl.name));
     if (toAdd.length === 0) {
       showWarning(t('所选模板已存在'));
       return;
     }
-    let maxId = chatConfigs.length > 0
-      ? Math.max(...chatConfigs.map((c) => c.id))
-      : -1;
+    let maxId =
+      chatConfigs.length > 0 ? Math.max(...chatConfigs.map((c) => c.id)) : -1;
     const newItems = toAdd.map((tpl) => ({
       id: ++maxId,
       name: tpl.name,
@@ -99,15 +135,23 @@ export default function SettingsChats(props) {
     showSuccess(t('已添加 {{count}} 个模板', { count: toAdd.length }));
   };
 
-  const jsonToConfigs = (jsonString) => {
+  const jsonToConfigs = (jsonString: string): ChatConfig[] => {
     try {
-      const configs = JSON.parse(jsonString);
+      const configs: unknown = JSON.parse(jsonString);
       return Array.isArray(configs)
-        ? configs.map((config, index) => ({
-            id: index,
-            name: Object.keys(config)[0] || '',
-            url: Object.values(config)[0] || '',
-          }))
+        ? configs
+            .filter(
+              (config): config is Record<string, string> =>
+                isObject(config) &&
+                Object.values(config).every(
+                  (value) => typeof value === 'string',
+                ),
+            )
+            .map((config, index) => ({
+              id: index,
+              name: Object.keys(config)[0] || '',
+              url: Object.values(config)[0] || '',
+            }))
         : [];
     } catch (error) {
       console.error('JSON parse error:', error);
@@ -115,7 +159,7 @@ export default function SettingsChats(props) {
     }
   };
 
-  const configsToJson = (configs) => {
+  const configsToJson = (configs: ChatConfig[]) => {
     const jsonArray = configs.map((config) => ({
       [config.name]: config.url,
     }));
@@ -127,7 +171,7 @@ export default function SettingsChats(props) {
     setChatConfigs(configs);
   };
 
-  const syncConfigsToJson = (configs) => {
+  const syncConfigsToJson = (configs: ChatConfig[]) => {
     const jsonString = configsToJson(configs);
     setInputs((prev) => ({
       ...prev,
@@ -151,8 +195,7 @@ export default function SettingsChats(props) {
       }
 
       const updateArray = compareObjects(inputs, inputsRow);
-      if (!updateArray.length)
-        return showWarning(t('你似乎并没有修改什么'));
+      if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
       const requestQueue = updateArray.map((item) => {
         let value = '';
         if (typeof inputs[item.key] === 'boolean') {
@@ -160,7 +203,7 @@ export default function SettingsChats(props) {
         } else {
           value = inputs[item.key];
         }
-        return API.put('/api/option/', {
+        return API.put<SettingsMutationResponse>('/api/option/', {
           key: item.key,
           value,
         });
@@ -168,14 +211,14 @@ export default function SettingsChats(props) {
       setLoading(true);
       try {
         const res = await Promise.all(requestQueue);
-        if (res.includes(undefined)) {
+        if (res.some((response) => response === undefined)) {
           if (requestQueue.length > 1) {
             showError(t('部分保存失败，请重试'));
           }
           return;
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       } catch {
         showError(t('保存失败，请重试'));
       } finally {
@@ -188,19 +231,15 @@ export default function SettingsChats(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
-        if (key === 'Chats') {
-          const obj = JSON.parse(props.options[key]);
-          currentInputs[key] = JSON.stringify(obj, null, 2);
-        } else {
-          currentInputs[key] = props.options[key];
-        }
+    const currentInputs: Partial<ChatFormValues> = {};
+    for (const key in props.options) {
+      if (key === 'Chats') {
+        const obj: unknown = JSON.parse(String(props.options[key]));
+        currentInputs[key] = JSON.stringify(obj, null, 2);
       }
     }
-    setInputs(currentInputs);
-    setInputsRow(structuredClone(currentInputs));
+    setInputs({ Chats: currentInputs.Chats || '[]' });
+    setInputsRow({ Chats: currentInputs.Chats || '[]' });
     if (refForm.current) {
       refForm.current.setValues(currentInputs);
     }
@@ -233,7 +272,7 @@ export default function SettingsChats(props) {
     }, 100);
   };
 
-  const handleEditConfig = (config) => {
+  const handleEditConfig = (config: ChatConfig) => {
     setEditingConfig({ ...config });
     setIsEdit(true);
     setModalVisible(true);
@@ -244,7 +283,7 @@ export default function SettingsChats(props) {
     }, 100);
   };
 
-  const handleDeleteConfig = (id) => {
+  const handleDeleteConfig = (id: number) => {
     const newConfigs = chatConfigs.filter((config) => config.id !== id);
     setChatConfigs(newConfigs);
     syncConfigsToJson(newConfigs);
@@ -260,7 +299,7 @@ export default function SettingsChats(props) {
           const isDuplicate = chatConfigs.some(
             (config) =>
               config.name === values.name &&
-              (!isEdit || config.id !== editingConfig.id),
+              (!isEdit || config.id !== editingConfig?.id),
           );
 
           if (isDuplicate) {
@@ -268,10 +307,10 @@ export default function SettingsChats(props) {
             return;
           }
 
-          if (isEdit) {
+          if (isEdit && editingConfig?.id !== undefined) {
             const newConfigs = chatConfigs.map((config) =>
-              config.id === editingConfig.id
-                ? { ...editingConfig, name: values.name, url: values.url }
+              config.id === editingConfig?.id
+                ? { ...config, name: values.name, url: values.url }
                 : config,
             );
             setChatConfigs(newConfigs);
@@ -311,7 +350,7 @@ export default function SettingsChats(props) {
       config.name.toLowerCase().includes(searchText.toLowerCase()),
   );
 
-  const highlightKeywords = (text) => {
+  const highlightKeywords = (text: string) => {
     if (!text) return text;
 
     const parts = text.split(/(\{address\}|\{key\})/g);
@@ -333,18 +372,18 @@ export default function SettingsChats(props) {
     });
   };
 
-  const columns = [
+  const columns: ColumnProps<ChatConfig>[] = [
     {
       title: t('聊天应用名称'),
       dataIndex: 'name',
       key: 'name',
-      render: (text) => text || t('未命名'),
+      render: (text: string) => text || t('未命名'),
     },
     {
       title: t('URL链接'),
       dataIndex: 'url',
       key: 'url',
-      render: (text) => (
+      render: (text: string) => (
         <div style={{ maxWidth: 300, wordBreak: 'break-all' }}>
           {highlightKeywords(text)}
         </div>
@@ -353,7 +392,7 @@ export default function SettingsChats(props) {
     {
       title: t('操作'),
       key: 'action',
-      render: (_, record) => (
+      render: (_: unknown, record) => (
         <Space>
           <Button
             type='primary'
@@ -397,7 +436,7 @@ export default function SettingsChats(props) {
               type='button'
               value={editMode}
               onChange={(e) => {
-                const newMode = e.target.value;
+                const newMode = e.target.value === 'json' ? 'json' : 'visual';
                 setEditMode(newMode);
 
                 // 确保模式切换时数据正确同步
@@ -428,29 +467,28 @@ export default function SettingsChats(props) {
                   position='bottomLeft'
                   menu={[
                     ...BUILTIN_TEMPLATES.map((tpl, idx) => ({
-                      node: 'item',
+                      node: 'item' as const,
                       key: String(idx),
                       name: tpl.name,
                       onClick: () => addTemplates([tpl]),
                     })),
-                    { node: 'divider', key: 'divider' },
+                    { node: 'divider' },
                     {
                       node: 'item',
-                      key: 'all',
                       name: t('全部填入'),
                       onClick: () => addTemplates(BUILTIN_TEMPLATES),
                     },
                   ]}
                 >
-                  <Button icon={<IconBolt />}>
-                    {t('填入模板')}
-                  </Button>
+                  <Button icon={<IconBolt />}>{t('填入模板')}</Button>
                 </Dropdown>
                 <Button
                   type='primary'
                   theme='solid'
                   icon={<IconSaveStroked />}
-                  onClick={onSubmit}
+                  onClick={() => {
+                    void onSubmit();
+                  }}
                 >
                   {t('保存聊天设置')}
                 </Button>
@@ -472,18 +510,13 @@ export default function SettingsChats(props) {
                   pageSize: 10,
                   showSizeChanger: false,
                   showQuickJumper: true,
-                  showTotal: (total, range) =>
-                    t('共 {{total}} 项，当前显示 {{start}}-{{end}} 项', {
-                      total,
-                      start: range[0],
-                      end: range[1],
-                    }),
+                  showTotal: true,
                 }}
               />
             </div>
           ) : (
-            <Form
-              values={inputs}
+            <Form<ChatFormValues>
+              initValues={inputs}
               getFormApi={(formAPI) => (refForm.current = formAPI)}
             >
               <Form.TextArea
@@ -496,7 +529,7 @@ export default function SettingsChats(props) {
                 stopValidateWithError
                 rules={[
                   {
-                    validator: (rule, value) => {
+                    validator: (_rule, value: string) => {
                       return verifyJSON(value);
                     },
                     message: t('不是合法的 JSON 字符串'),
@@ -518,7 +551,9 @@ export default function SettingsChats(props) {
             <Button
               type='primary'
               icon={<IconSaveStroked />}
-              onClick={onSubmit}
+              onClick={() => {
+                void onSubmit();
+              }}
             >
               {t('保存聊天设置')}
             </Button>
@@ -533,7 +568,9 @@ export default function SettingsChats(props) {
         onCancel={handleModalCancel}
         width={600}
       >
-        <Form getFormApi={(api) => (modalFormRef.current = api)}>
+        <Form<ChatModalValues>
+          getFormApi={(api) => (modalFormRef.current = api)}
+        >
           <Form.Input
             field='name'
             label={t('聊天应用名称')}

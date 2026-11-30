@@ -23,9 +23,38 @@ import {
   SecureVerificationService,
   pickDefaultVerificationMethod,
 } from '../../services/secureVerification';
+import type {
+  VerifiedProof,
+  VerificationInput,
+  VerificationMethod,
+  VerificationSummary,
+} from '../../services/secureVerification';
+import type { RequestVerificationOptions } from '../../helpers/secureApiCall';
 import { showError, showSuccess, showWarning } from '../../helpers';
 
-const IDLE_METHODS = {
+type VerifiedCall<TResult> = (
+  proofToken: string,
+  proof: VerifiedProof,
+) => Promise<TResult>;
+
+export interface SecureVerificationOptions<TResult> {
+  onSuccess?: (result: TResult, method: VerificationMethod | null) => void;
+  onError?: (error: unknown) => void;
+  successMessage?: string;
+  autoReset?: boolean;
+}
+
+interface VerificationState<TResult> extends Required<VerificationInput> {
+  method: VerificationMethod | null;
+  loading: boolean;
+  apiCall: VerifiedCall<TResult> | null;
+  scope: string;
+  context?: object;
+  title?: string;
+  description?: string;
+}
+
+const IDLE_METHODS: VerificationSummary = {
   methods: [],
   availableMethods: [],
   oauthProviders: [],
@@ -37,7 +66,7 @@ const IDLE_METHODS = {
   passwordEncryptionEnabled: false,
 };
 
-export const emptyVerificationInput = () => ({
+export const emptyVerificationInput = (): Required<VerificationInput> => ({
   code: '',
   password: '',
   provider: '',
@@ -47,16 +76,18 @@ export const emptyVerificationInput = () => ({
  * 二次验证流程的状态机：先向 /api/verify/methods 询问该 scope 允许哪些方式，
  * 再按用户选择的方式取得 proof，最后用 proof 执行调用方传入的 apiCall。
  */
-export const useSecureVerification = ({
+export const useSecureVerification = <TResult = unknown>({
   onSuccess,
   onError,
   successMessage,
   autoReset = true,
-} = {}) => {
+}: SecureVerificationOptions<TResult> = {}) => {
   const { t } = useTranslation();
   const [verificationMethods, setVerificationMethods] = useState(IDLE_METHODS);
   const [isModalVisible, setIsModalVisible] = useState(false);
-  const [verificationState, setVerificationState] = useState({
+  const [verificationState, setVerificationState] = useState<
+    VerificationState<TResult>
+  >({
     method: null,
     loading: false,
     apiCall: null,
@@ -94,7 +125,10 @@ export const useSecureVerification = ({
   }, []);
 
   const startVerification = useCallback(
-    async (apiCall, options = {}) => {
+    async (
+      apiCall: VerifiedCall<TResult>,
+      options: RequestVerificationOptions = {},
+    ): Promise<boolean> => {
       const {
         preferredMethod,
         title,
@@ -138,7 +172,9 @@ export const useSecureVerification = ({
   );
 
   const executeVerification = useCallback(
-    async (overrides = {}) => {
+    async (
+      overrides: Pick<VerificationInput, 'provider'> = {},
+    ): Promise<TResult | undefined> => {
       if (!verificationState.apiCall) {
         showError(t('验证配置错误'));
         return;
@@ -176,7 +212,11 @@ export const useSecureVerification = ({
         if (autoReset) resetState();
         return result;
       } catch (error) {
-        showError(error.message || t('验证失败，请重试'));
+        showError(
+          error instanceof Error && error.message
+            ? error.message
+            : t('验证失败，请重试'),
+        );
         onError?.(error);
         throw error;
       } finally {
@@ -195,16 +235,16 @@ export const useSecureVerification = ({
     ],
   );
 
-  const setVerificationCode = useCallback((code) => {
+  const setVerificationCode = useCallback((code: string) => {
     setVerificationState((previous) => ({ ...previous, code }));
   }, []);
-  const setVerificationPassword = useCallback((password) => {
+  const setVerificationPassword = useCallback((password: string) => {
     setVerificationState((previous) => ({ ...previous, password }));
   }, []);
-  const setVerificationProvider = useCallback((provider) => {
+  const setVerificationProvider = useCallback((provider: string) => {
     setVerificationState((previous) => ({ ...previous, provider }));
   }, []);
-  const switchVerificationMethod = useCallback((method) => {
+  const switchVerificationMethod = useCallback((method: VerificationMethod) => {
     setVerificationState((previous) => ({
       ...previous,
       ...emptyVerificationInput(),
@@ -213,7 +253,8 @@ export const useSecureVerification = ({
   }, []);
   const cancelVerification = useCallback(() => resetState(), [resetState]);
   const canUseMethod = useCallback(
-    (method) => verificationMethods.availableMethods.includes(method),
+    (method: VerificationMethod) =>
+      verificationMethods.availableMethods.includes(method),
     [verificationMethods],
   );
   const getRecommendedMethod = useCallback(
@@ -221,7 +262,10 @@ export const useSecureVerification = ({
     [verificationMethods],
   );
   const withVerification = useCallback(
-    async (apiCall, options = {}) => startVerification(apiCall, options),
+    async (
+      apiCall: VerifiedCall<TResult>,
+      options: RequestVerificationOptions = {},
+    ) => startVerification(apiCall, options),
     [startVerification],
   );
 

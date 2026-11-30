@@ -15,8 +15,20 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import React, { useCallback, useMemo, useState } from 'react';
+import type { TFunction } from 'i18next';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table';
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+import type {
+  InstalledTaskPlugin,
+  TaskPluginMeta,
+} from '../../services/taskPlugins';
+import type {
+  PluginsTableProps,
+  PluginStatusConfirmation,
+  PluginUsageBlock,
+} from '../../types/task-plugins-pages';
+import { taskPluginErrorMessage } from '../../types/task-plugins-pages';
 import {
   Banner,
   Button,
@@ -27,13 +39,7 @@ import {
   Tooltip,
   Typography,
 } from '@douyinfe/semi-ui';
-import {
-  Eye,
-  Play,
-  Trash2,
-  Upload,
-  History,
-} from 'lucide-react';
+import { Eye, Play, Trash2, Upload, History } from 'lucide-react';
 
 import {
   deleteTaskPluginVersion,
@@ -41,7 +47,10 @@ import {
   TaskPluginUsageError,
 } from '../../services/taskPlugins';
 
-const RUNTIME_STATUS_META = {
+const RUNTIME_STATUS_META: Record<
+  string,
+  { color: TagProps['color']; label: string }
+> = {
   registered: { color: 'blue', label: '已注册' },
   compile_failed: { color: 'red', label: '编译失败' },
   disabled: { color: 'grey', label: '已禁用' },
@@ -49,7 +58,11 @@ const RUNTIME_STATUS_META = {
   not_registered: { color: 'grey', label: '未注册' },
 };
 
-export function renderPluginSource(source, factoryMeta, t) {
+export function renderPluginSource(
+  source: string | undefined,
+  factoryMeta: TaskPluginMeta | null | undefined,
+  t: TFunction,
+) {
   if (source === 'factory') {
     return (
       <Tag color='white' shape='circle'>
@@ -60,10 +73,9 @@ export function renderPluginSource(source, factoryMeta, t) {
   if (source === 'override_over_factory') {
     return (
       <Tooltip
-        content={t(
-          '内建版本 v{{version}}；删除自定义版本即可回到内建',
-          { version: factoryMeta?.version ?? '' },
-        )}
+        content={t('内建版本 v{{version}}；删除自定义版本即可回到内建', {
+          version: factoryMeta?.version ?? '',
+        })}
       >
         <Tag color='purple' shape='circle'>
           {t('自定义（覆盖内建 v{{version}}）', {
@@ -89,16 +101,23 @@ const PluginsTable = ({
   onUploadNewVersion,
   onChanged,
   t,
-}) => {
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const [statusConfirm, setStatusConfirm] = useState(null);
-  const [blocked, setBlocked] = useState(null); // { action, usage, plugin }
+}: PluginsTableProps) => {
+  const [deleteTarget, setDeleteTarget] = useState<InstalledTaskPlugin | null>(
+    null,
+  );
+  const [statusConfirm, setStatusConfirm] =
+    useState<PluginStatusConfirmation | null>(null);
+  const [blocked, setBlocked] = useState<PluginUsageBlock | null>(null); // { action, usage, plugin }
   const [busy, setBusy] = useState(false);
 
   const closeBlocked = useCallback(() => setBlocked(null), []);
 
   const handleStatus = useCallback(
-    async (plugin, enabled, options) => {
+    async (
+      plugin: InstalledTaskPlugin,
+      enabled: boolean,
+      options?: { cascade?: boolean; force?: boolean },
+    ) => {
       setBusy(true);
       try {
         await setTaskPluginStatus(plugin.meta.key, enabled, options);
@@ -112,7 +131,7 @@ const PluginsTable = ({
         } else {
           Modal.error({
             title: t('操作失败'),
-            content: error.message,
+            content: taskPluginErrorMessage(error),
           });
         }
       } finally {
@@ -123,10 +142,15 @@ const PluginsTable = ({
   );
 
   const handleDelete = useCallback(
-    async (plugin, force) => {
+    async (plugin: InstalledTaskPlugin, force: boolean) => {
+      if (!plugin.meta.version) return;
       setBusy(true);
       try {
-        await deleteTaskPluginVersion(plugin.meta.key, plugin.meta.version, force);
+        await deleteTaskPluginVersion(
+          plugin.meta.key,
+          plugin.meta.version,
+          force,
+        );
         setDeleteTarget(null);
         setBlocked(null);
         await onChanged();
@@ -134,7 +158,10 @@ const PluginsTable = ({
         if (error instanceof TaskPluginUsageError) {
           setBlocked({ action: 'delete', usage: error.usage, plugin });
         } else {
-          Modal.error({ title: t('操作失败'), content: error.message });
+          Modal.error({
+            title: t('操作失败'),
+            content: taskPluginErrorMessage(error),
+          });
         }
       } finally {
         setBusy(false);
@@ -143,65 +170,76 @@ const PluginsTable = ({
     [onChanged, t],
   );
 
-  const columns = useMemo(() => {
+  const columns = useMemo<ColumnProps<InstalledTaskPlugin>[]>(() => {
     return [
       {
         title: t('插件'),
         dataIndex: 'meta',
-        render: (meta) => (
-          <div className='min-w-0'>
-            <div className='font-medium'>{meta?.name}</div>
-            <Typography.Text
-              ellipsis={{ showTooltip: true }}
-              style={{ maxWidth: 220 }}
-              type='tertiary'
-              size='small'
-              copyable
-            >
-              {meta?.key}
-            </Typography.Text>
-            {meta?.description ? (
-              <div>
-                <Typography.Text type='tertiary' size='small' ellipsis={{ showTooltip: true }} style={{ maxWidth: 260 }}>
-                  {typeof meta.description === 'string'
-                    ? meta.description
-                    : (meta.description?.['zh'] ?? meta.description?.en ?? '')}
-                </Typography.Text>
-              </div>
-            ) : null}
-          </div>
-        ),
+        render: (_value: unknown, record?: InstalledTaskPlugin) => {
+          const meta = record?.meta;
+          return (
+            <div className='min-w-0'>
+              <div className='font-medium'>{meta?.name}</div>
+              <Typography.Text
+                ellipsis={{ showTooltip: true }}
+                style={{ maxWidth: 220 }}
+                type='tertiary'
+                size='small'
+                copyable
+              >
+                {meta?.key}
+              </Typography.Text>
+              {meta?.description ? (
+                <div>
+                  <Typography.Text
+                    type='tertiary'
+                    size='small'
+                    ellipsis={{ showTooltip: true }}
+                    style={{ maxWidth: 260 }}
+                  >
+                    {typeof meta.description === 'string'
+                      ? meta.description
+                      : (meta.description?.['zh'] ??
+                        meta.description?.en ??
+                        '')}
+                  </Typography.Text>
+                </div>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         title: t('当前版本'),
         dataIndex: 'meta',
-        render: (_, record) => (
-          <Typography.Text mono small>
-            {record.meta?.version}
+        render: (_value: unknown, record?: InstalledTaskPlugin) => (
+          <Typography.Text {...{ mono: true, small: true }}>
+            {record?.meta.version}
           </Typography.Text>
         ),
       },
       {
         title: t('来源'),
         dataIndex: 'source',
-        render: (source, record) =>
-          renderPluginSource(source, record.factory_meta, t),
+        render: (_source: unknown, record?: InstalledTaskPlugin) =>
+          renderPluginSource(record?.source, record?.factory_meta, t),
       },
       {
         title: t('模型数'),
         dataIndex: 'meta',
-        render: (_, record) => record.meta?.models?.length ?? 0,
+        render: (_value: unknown, record?: InstalledTaskPlugin) =>
+          record?.meta.models?.length ?? 0,
       },
       {
         title: t('绑定渠道'),
         dataIndex: 'channel_count',
-        render: (value, record) => (
+        render: (_value: unknown, record?: InstalledTaskPlugin) => (
           <span>
-            {value}
-            {record.in_flight_count > 0 ? (
+            {record?.channel_count}
+            {(record?.in_flight_count ?? 0) > 0 ? (
               <Typography.Text type='warning' size='small'>
                 {' '}
-                / {t('进行中 {{count}}', { count: record.in_flight_count })}
+                / {t('进行中 {{count}}', { count: record?.in_flight_count })}
               </Typography.Text>
             ) : null}
           </span>
@@ -210,22 +248,27 @@ const PluginsTable = ({
       {
         title: t('启用'),
         dataIndex: 'enabled',
-        render: (enabled, record) => (
-          <Switch
-            checked={enabled}
-            loading={busy}
-            aria-label={t('启用插件 {{key}}', { key: record.meta?.key })}
-            onChange={(checked) => setStatusConfirm({ plugin: record, enabled: checked })}
-          />
-        ),
+        render: (_enabled: unknown, record?: InstalledTaskPlugin) =>
+          record ? (
+            <Switch
+              checked={record.enabled}
+              loading={busy}
+              aria-label={t('启用插件 {{key}}', { key: record.meta?.key })}
+              onChange={(checked) =>
+                setStatusConfirm({ plugin: record, enabled: checked })
+              }
+            />
+          ) : null,
       },
       {
         title: t('运行状态'),
         dataIndex: 'runtime_status',
-        render: (status, record) => {
-          const meta = RUNTIME_STATUS_META[status] || RUNTIME_STATUS_META.not_registered;
+        render: (_status: unknown, record?: InstalledTaskPlugin) => {
+          const meta =
+            RUNTIME_STATUS_META[record?.runtime_status || ''] ||
+            RUNTIME_STATUS_META.not_registered;
           return (
-            <Tooltip content={record.runtime_error || ''}>
+            <Tooltip content={record?.runtime_error || ''}>
               <Tag color={meta.color} shape='circle'>
                 {t(meta.label)}
               </Tag>
@@ -236,61 +279,62 @@ const PluginsTable = ({
       {
         title: t('操作'),
         dataIndex: 'operation',
-        render: (_, record) => (
-          <div className='flex flex-wrap gap-1'>
-            <Button
-              theme='borderless'
-              type='tertiary'
-              icon={<Eye size={14} />}
-              onClick={() => onDetails(record)}
-            >
-              {t('详情')}
-            </Button>
-            <Button
-              theme='borderless'
-              type='tertiary'
-              icon={<History size={14} />}
-              onClick={() => onVersions(record)}
-            >
-              {t('版本')}
-            </Button>
-            <Button
-              theme='borderless'
-              type='tertiary'
-              icon={<Play size={14} />}
-              onClick={() => onDryRun(record)}
-            >
-              {t('试运行')}
-            </Button>
-            <Button
-              theme='borderless'
-              type='tertiary'
-              icon={<Upload size={14} />}
-              onClick={() => onUploadNewVersion(record.meta.key)}
-            >
-              {t('上传新版本')}
-            </Button>
-            <Button
-              theme='borderless'
-              type='danger'
-              icon={<Trash2 size={14} />}
-              disabled={record.source === 'factory'}
-              onClick={() => setDeleteTarget(record)}
-            >
-              {t('删除')}
-            </Button>
-          </div>
-        ),
+        render: (_value: unknown, record?: InstalledTaskPlugin) =>
+          record ? (
+            <div className='flex flex-wrap gap-1'>
+              <Button
+                theme='borderless'
+                type='tertiary'
+                icon={<Eye size={14} />}
+                onClick={() => onDetails(record)}
+              >
+                {t('详情')}
+              </Button>
+              <Button
+                theme='borderless'
+                type='tertiary'
+                icon={<History size={14} />}
+                onClick={() => onVersions(record)}
+              >
+                {t('版本')}
+              </Button>
+              <Button
+                theme='borderless'
+                type='tertiary'
+                icon={<Play size={14} />}
+                onClick={() => onDryRun(record)}
+              >
+                {t('试运行')}
+              </Button>
+              <Button
+                theme='borderless'
+                type='tertiary'
+                icon={<Upload size={14} />}
+                onClick={() => onUploadNewVersion(record.meta.key)}
+              >
+                {t('上传新版本')}
+              </Button>
+              <Button
+                theme='borderless'
+                type='danger'
+                icon={<Trash2 size={14} />}
+                disabled={record.source === 'factory'}
+                onClick={() => setDeleteTarget(record)}
+              >
+                {t('删除')}
+              </Button>
+            </div>
+          ) : null,
       },
     ];
   }, [busy, onDetails, onDryRun, onUploadNewVersion, onVersions, t]);
 
   return (
     <>
-      <Table
+      <Table<InstalledTaskPlugin>
         columns={columns}
         dataSource={plugins}
-        rowKey={(record) => record.meta?.key}
+        rowKey={(record) => record?.meta.key || ''}
         loading={loading}
         pagination={false}
         size='middle'
@@ -311,10 +355,10 @@ const PluginsTable = ({
             theme='solid'
             type={statusConfirm?.enabled ? 'primary' : 'danger'}
             loading={busy}
-            onClick={() =>
-              statusConfirm &&
-              handleStatus(statusConfirm.plugin, statusConfirm.enabled)
-            }
+            onClick={() => {
+              if (statusConfirm)
+                void handleStatus(statusConfirm.plugin, statusConfirm.enabled);
+            }}
           >
             {statusConfirm?.enabled ? t('启用') : t('禁用')}
           </Button>,
@@ -326,10 +370,13 @@ const PluginsTable = ({
                 name: statusConfirm?.plugin.meta.name,
                 key: statusConfirm?.plugin.meta.key,
               })
-            : t('禁用插件 {{name}}（{{key}}）？使用该插件的任务请求可能受影响。', {
-                name: statusConfirm?.plugin.meta.name,
-                key: statusConfirm?.plugin.meta.key,
-              })}
+            : t(
+                '禁用插件 {{name}}（{{key}}）？使用该插件的任务请求可能受影响。',
+                {
+                  name: statusConfirm?.plugin.meta.name,
+                  key: statusConfirm?.plugin.meta.key,
+                },
+              )}
         </p>
       </Modal>
 
@@ -347,7 +394,9 @@ const PluginsTable = ({
             theme='solid'
             type='danger'
             loading={busy}
-            onClick={() => deleteTarget && handleDelete(deleteTarget, false)}
+            onClick={() => {
+              if (deleteTarget) void handleDelete(deleteTarget, false);
+            }}
           >
             {t('删除')}
           </Button>,
@@ -386,7 +435,9 @@ const PluginsTable = ({
               theme='solid'
               type='danger'
               loading={busy}
-              onClick={() => blocked?.plugin && handleDelete(blocked.plugin, true)}
+              onClick={() => {
+                if (blocked?.plugin) void handleDelete(blocked.plugin, true);
+              }}
             >
               {t('强制删除')}
             </Button>
@@ -396,10 +447,13 @@ const PluginsTable = ({
               theme='solid'
               type='danger'
               loading={busy}
-              onClick={() =>
-                blocked?.plugin &&
-                handleStatus(blocked.plugin, false, { cascade: true, force: true })
-              }
+              onClick={() => {
+                if (blocked?.plugin)
+                  void handleStatus(blocked.plugin, false, {
+                    cascade: true,
+                    force: true,
+                  });
+              }}
             >
               {t('级联禁用渠道并强制禁用')}
             </Button>

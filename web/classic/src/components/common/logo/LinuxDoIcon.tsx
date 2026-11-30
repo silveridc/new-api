@@ -20,7 +20,9 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Icon } from '@douyinfe/semi-ui';
 
-const LinuxDoIcon = (props) => {
+const LinuxDoIcon = (
+  props: React.SVGProps<SVGSVGElement>,
+): React.ReactElement => {
   function CustomIcon() {
     return (
       <svg

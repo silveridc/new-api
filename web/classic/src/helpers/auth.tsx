@@ -17,20 +17,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactNode } from 'react';
+import type { AuthHeaders } from '../types/auth';
+
+interface AuthRouteProps {
+  children: ReactNode;
+}
 import { Navigate } from 'react-router-dom';
 import { history } from './history';
+import { useAdminCapabilities } from '../hooks/common/useAdminCapabilities';
+import type { AdminPage } from '../lib/admin-permissions';
 import {
   getAuthBundle,
   getAuthUser,
   getCommonAuthHeaders,
 } from './authSession';
 
-export function authHeader() {
+export function authHeader(): AuthHeaders {
   return getCommonAuthHeaders();
 }
 
-export const AuthRedirect = ({ children }) => {
+export const AuthRedirect = ({ children }: AuthRouteProps): ReactNode => {
   if (getAuthBundle()) {
     return <Navigate to='/console' replace />;
   }
@@ -38,19 +45,28 @@ export const AuthRedirect = ({ children }) => {
   return children;
 };
 
-function PrivateRoute({ children }) {
+function PrivateRoute({ children }: AuthRouteProps): ReactNode {
   if (!getAuthBundle()) {
     return <Navigate to='/login' state={{ from: history.location }} />;
   }
   return children;
 }
 
-export function AdminRoute({ children }) {
+export function AdminRoute({
+  children,
+  page,
+}: AuthRouteProps & { page?: AdminPage }): ReactNode {
+  const { canAccessPage } = useAdminCapabilities();
   const user = getAuthUser(getAuthBundle());
   if (!user) {
     return <Navigate to='/login' state={{ from: history.location }} />;
   }
-  if (typeof user.role === 'number' && user.role >= 10) return children;
+  if (
+    typeof user.role === 'number' &&
+    user.role >= 10 &&
+    (!page || canAccessPage(page))
+  )
+    return children;
   return <Navigate to='/forbidden' replace />;
 }
 

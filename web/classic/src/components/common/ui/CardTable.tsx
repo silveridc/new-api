@@ -17,18 +17,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
+import type { Key, ReactNode } from 'react';
+import type { TableProps } from '@douyinfe/semi-ui/lib/es/table/interface';
 import { useTranslation } from 'react-i18next';
 import {
   Table,
   Card,
   Skeleton,
   Pagination,
-  Empty,
   Button,
   Collapsible,
 } from '@douyinfe/semi-ui';
 import { IconChevronDown, IconChevronUp } from '@douyinfe/semi-icons';
+import EmptyState from '../EmptyState';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 import { useMinimumLoadingTime } from '../../../hooks/common/useMinimumLoadingTime';
 
@@ -38,26 +40,60 @@ import { useMinimumLoadingTime } from '../../../hooks/common/useMinimumLoadingTi
  * 在桌面端渲染 Semi-UI 的 Table 组件，在移动端则将每一行数据渲染成 Card 形式。
  * 该组件与 Table 组件的大部分 API 保持一致，只需将原 Table 换成 CardTable 即可。
  */
-const CardTable = ({
+export interface CardTableProps<Row extends object> extends TableProps<Row> {
+  rowKey?:
+    Extract<keyof Row, string> | Exclude<TableProps<Row>['rowKey'], string>;
+  hidePagination?: boolean;
+  visibleColumns?: Record<string, boolean>;
+}
+
+function renderCellContent(value: unknown): ReactNode {
+  if (
+    value == null ||
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'bigint' ||
+    typeof value === 'boolean' ||
+    React.isValidElement(value)
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    const children: unknown[] = value;
+    return children.map(renderCellContent);
+  }
+  if (typeof value === 'object' && 'children' in value) {
+    return renderCellContent(value.children);
+  }
+  return null;
+}
+
+const CardTable = <Row extends object>({
   columns = [],
   dataSource = [],
   loading = false,
-  rowKey = 'key',
+  rowKey,
   hidePagination = false,
+  empty = <EmptyState />,
   ...tableProps
-}) => {
+}: CardTableProps<Row>): ReactNode => {
   const isMobile = useIsMobile();
   const { t } = useTranslation();
 
   const showSkeleton = useMinimumLoadingTime(loading);
 
-  const getRowKey = (record, index) => {
+  const getRowKey = (record: Row, index: number): Key => {
     if (typeof rowKey === 'function') return rowKey(record);
-    return record[rowKey] !== undefined ? record[rowKey] : index;
+    const key: unknown = Reflect.get(record, rowKey ?? 'key');
+    return typeof key === 'string' ||
+      typeof key === 'number' ||
+      typeof key === 'bigint'
+      ? key
+      : index;
   };
 
   if (!isMobile) {
-    const finalTableProps = hidePagination
+    const finalTableProps: TableProps<Row> = hidePagination
       ? { ...tableProps, pagination: false }
       : tableProps;
 
@@ -67,6 +103,7 @@ const CardTable = ({
         dataSource={dataSource}
         loading={loading}
         rowKey={rowKey}
+        empty={empty}
         {...finalTableProps}
       />
     );
@@ -75,19 +112,19 @@ const CardTable = ({
   if (showSkeleton) {
     const visibleCols = columns.filter((col) => {
       if (tableProps?.visibleColumns && col.key) {
-        return tableProps.visibleColumns[col.key];
+        return tableProps.visibleColumns[String(col.key)];
       }
       return true;
     });
 
-    const renderSkeletonCard = (key) => {
+    const renderSkeletonCard = (key: Key): ReactNode => {
       const placeholder = (
         <div className='p-2'>
           {visibleCols.map((col, idx) => {
             if (!col.title) {
               return (
                 <div key={idx} className='mt-2 flex justify-end'>
-                  <Skeleton.Title active style={{ width: 100, height: 24 }} />
+                  <Skeleton.Title style={{ width: 100, height: 24 }} />
                 </div>
               );
             }
@@ -95,12 +132,11 @@ const CardTable = ({
             return (
               <div
                 key={idx}
-                className='flex justify-between items-center py-1 border-b last:border-b-0 border-dashed'
+                className='flex justify-between items-center py-1 border-b last:border-b-0 border-solid'
                 style={{ borderColor: 'var(--semi-color-border)' }}
               >
-                <Skeleton.Title active style={{ width: 80, height: 14 }} />
+                <Skeleton.Title style={{ width: 80, height: 14 }} />
                 <Skeleton.Title
-                  active
                   style={{
                     width: `${50 + (idx % 3) * 10}%`,
                     maxWidth: 180,
@@ -129,7 +165,7 @@ const CardTable = ({
 
   const isEmpty = !showSkeleton && (!dataSource || dataSource.length === 0);
 
-  const MobileRowCard = ({ record, index }) => {
+  const MobileRowCard = ({ record, index }: { record: Row; index: number }) => {
     const [showDetails, setShowDetails] = useState(false);
     const rowKeyVal = getRowKey(record, index);
 
@@ -142,20 +178,38 @@ const CardTable = ({
         {columns.map((col, colIdx) => {
           if (
             tableProps?.visibleColumns &&
-            !tableProps.visibleColumns[col.key]
+            !tableProps.visibleColumns[String(col.key)]
           ) {
             return null;
           }
 
           const title = col.title;
+          const text: unknown =
+            col.dataIndex === undefined
+              ? undefined
+              : Reflect.get(record, col.dataIndex);
           const cellContent = col.render
-            ? col.render(record[col.dataIndex], record, index)
-            : record[col.dataIndex];
+            ? col.render(text, record, index)
+            : renderCellContent(text);
+          // Semi cell-span descriptors carry their content in children. Other
+          // render results (including portals) remain ordinary React nodes.
+          let content: ReactNode;
+          if (
+            cellContent !== null &&
+            typeof cellContent === 'object' &&
+            !React.isValidElement(cellContent) &&
+            'props' in cellContent &&
+            'children' in cellContent
+          ) {
+            content = cellContent.children;
+          } else {
+            content = cellContent;
+          }
 
           if (!title) {
             return (
               <div key={col.key || colIdx} className='mt-2 flex justify-end'>
-                {cellContent}
+                {content}
               </div>
             );
           }
@@ -163,16 +217,14 @@ const CardTable = ({
           return (
             <div
               key={col.key || colIdx}
-              className='flex justify-between items-start py-1 border-b last:border-b-0 border-dashed'
+              className='flex justify-between items-start py-1 border-b last:border-b-0 border-solid'
               style={{ borderColor: 'var(--semi-color-border)' }}
             >
               <span className='font-medium text-gray-600 mr-2 whitespace-nowrap select-none'>
-                {title}
+                {typeof title === 'function' ? title() : title}
               </span>
               <div className='flex-1 break-all flex justify-end items-center gap-1'>
-                {cellContent !== undefined && cellContent !== null
-                  ? cellContent
-                  : '-'}
+                {content !== undefined && content !== null ? content : '-'}
               </div>
             </div>
           );
@@ -194,7 +246,7 @@ const CardTable = ({
             </Button>
             <Collapsible isOpen={showDetails} keepDOM>
               <div className='pt-2'>
-                {tableProps.expandedRowRender(record, index)}
+                {tableProps.expandedRowRender?.(record, index)}
               </div>
             </Collapsible>
           </>
@@ -204,12 +256,7 @@ const CardTable = ({
   };
 
   if (isEmpty) {
-    if (tableProps.empty) return tableProps.empty;
-    return (
-      <div className='flex justify-center p-4'>
-        <Empty description='No Data' />
-      </div>
-    );
+    return empty;
   }
 
   return (
@@ -223,7 +270,11 @@ const CardTable = ({
       ))}
       {!hidePagination && tableProps.pagination && dataSource.length > 0 && (
         <div className='mt-2 flex justify-center'>
-          <Pagination {...tableProps.pagination} />
+          <Pagination
+            {...(typeof tableProps.pagination === 'object'
+              ? tableProps.pagination
+              : {})}
+          />
         </div>
       )}
     </div>

@@ -58,6 +58,20 @@ import {
 import Title from '@douyinfe/semi-ui/lib/es/typography/title';
 import Text from '@douyinfe/semi-ui/lib/es/typography/text';
 import TelegramLoginButton from 'react-telegram-login';
+import type { TelegramLoginUser } from 'react-telegram-login';
+import type { Profile } from '../../types/auth';
+import type { StatusOAuthProvider } from '../../types/status';
+import type {
+  GitHubButtonState,
+  LoginInputs,
+  LoginVerificationChallenge,
+} from '../../types/auth-layout';
+import {
+  isLoginVerificationChallenge,
+  isRecord,
+  readApiBody,
+  readStoredAuthStatus,
+} from '../../types/auth-layout';
 
 import {
   IconGithubLogo,
@@ -72,33 +86,37 @@ import TwoFAVerification from './TwoFAVerification';
 import { useTranslation } from 'react-i18next';
 import { SiDiscord } from 'react-icons/si';
 
-const LoginForm = () => {
-  let navigate = useNavigate();
+const LoginForm = (): React.JSX.Element => {
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const githubButtonTextKeyByState = {
     idle: '使用 GitHub 继续',
     redirecting: '正在跳转 GitHub...',
     timeout: '请求超时，请刷新页面后重新发起 GitHub 登录',
   };
-  const [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<LoginInputs>({
     username: '',
     password: '',
     wechat_verification_code: '',
   });
   const { username, password } = inputs;
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   // OIDC 登录出口在未登录时会带 redirect 参数跳回登录页；只接受站内相对路径。
   const navigateAfterLogin = () => {
     const target = searchParams.get('redirect');
-    if (target && target.startsWith('/') && !target.startsWith('//')) {
+    if (
+      target &&
+      target.startsWith('/') &&
+      !target.startsWith('//') &&
+      !/[\\\x00-\x1f\x7f]/.test(target)
+    ) {
       // OIDC 出口指向后端页面，必须整页跳转而不是前端路由。
       window.location.assign(target);
       return;
     }
     navigate('/console');
   };
-  const [submitted, setSubmitted] = useState(false);
-  const [userState, userDispatch] = useContext(UserContext);
+  const [, userDispatch] = useContext(UserContext);
   const [statusState] = useContext(StatusContext);
   const [turnstileEnabled, setTurnstileEnabled] = useState(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
@@ -120,56 +138,54 @@ const LoginForm = () => {
     useState(false);
   const [wechatCodeSubmitLoading, setWechatCodeSubmitLoading] = useState(false);
   const [showTwoFA, setShowTwoFA] = useState(false);
-  const [loginChallenge, setLoginChallenge] = useState(null);
+  const [loginChallenge, setLoginChallenge] =
+    useState<LoginVerificationChallenge | null>(null);
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [hasUserAgreement, setHasUserAgreement] = useState(false);
   const [hasPrivacyPolicy, setHasPrivacyPolicy] = useState(false);
-  const [githubButtonState, setGithubButtonState] = useState('idle');
+  const [githubButtonState, setGithubButtonState] =
+    useState<GitHubButtonState>('idle');
   const [githubButtonDisabled, setGithubButtonDisabled] = useState(false);
-  const githubTimeoutRef = useRef(null);
+  const githubTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const githubButtonText = t(githubButtonTextKeyByState[githubButtonState]);
-  const [customOAuthLoading, setCustomOAuthLoading] = useState({});
+  const [customOAuthLoading, setCustomOAuthLoading] = useState<
+    Record<string, boolean>
+  >({});
 
   const logo = getLogo();
   const systemName = getSystemName();
 
-  let affCode = new URLSearchParams(window.location.search).get('aff');
+  const affCode = new URLSearchParams(window.location.search).get('aff');
   if (affCode) {
     localStorage.setItem('aff', affCode);
   }
 
   const status = useMemo(() => {
     if (statusState?.status) return statusState.status;
-    const savedStatus = localStorage.getItem('status');
-    if (!savedStatus) return {};
-    try {
-      return JSON.parse(savedStatus) || {};
-    } catch (err) {
-      return {};
-    }
+    return readStoredAuthStatus();
   }, [statusState?.status]);
   const hasCustomOAuthProviders =
     (status.custom_oauth_providers || []).length > 0;
   const hasOAuthLoginOptions = Boolean(
     status.github_oauth ||
-      status.discord_oauth ||
-      status.oidc_enabled ||
-      status.wechat_login ||
-      status.linuxdo_oauth ||
-      status.telegram_oauth ||
-      hasCustomOAuthProviders,
+    status.discord_oauth ||
+    status.oidc_enabled ||
+    status.wechat_login ||
+    status.linuxdo_oauth ||
+    status.telegram_oauth ||
+    hasCustomOAuthProviders,
   );
 
   useEffect(() => {
     if (status?.turnstile_check) {
       setTurnstileEnabled(true);
-      setTurnstileSiteKey(status.turnstile_site_key);
+      setTurnstileSiteKey(status.turnstile_site_key || '');
     }
     if (status?.recaptcha_check) {
       setRecaptchaEnabled(true);
-      setRecaptchaSiteKey(status.recaptcha_site_key);
+      setRecaptchaSiteKey(status.recaptcha_site_key || '');
     }
 
     // 从 status 获取用户协议和隐私政策的启用状态
@@ -219,7 +235,7 @@ const LoginForm = () => {
       const res = await API.get(
         `/api/oauth/wechat?code=${inputs.wechat_verification_code}`,
       );
-      const { success, message, data } = res.data;
+      const { success, message, data } = readApiBody(res.data);
       if (success) {
         const user = applyAuthBundle(data);
         if (!user) throw new Error('登录响应无效');
@@ -232,18 +248,18 @@ const LoginForm = () => {
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch {
       showError('登录失败，请重试');
     } finally {
       setWechatCodeSubmitLoading(false);
     }
   };
 
-  function handleChange(name, value) {
+  function handleChange(name: keyof LoginInputs, value: string): void {
     setInputs((inputs) => ({ ...inputs, [name]: value }));
   }
 
-  async function handleSubmit(e) {
+  async function handleSubmit(): Promise<void> {
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
@@ -256,7 +272,6 @@ const LoginForm = () => {
       showInfo(t('请稍后几秒重试，reCAPTCHA 正在检查用户环境！'));
       return;
     }
-    setSubmitted(true);
     setLoginLoading(true);
     try {
       if (username && password) {
@@ -267,9 +282,9 @@ const LoginForm = () => {
             password,
           },
         );
-        const { success, message, data } = res.data;
+        const { success, message, data } = readApiBody(res.data);
         if (success) {
-          if (data?.require_verification && data?.flow_token) {
+          if (isLoginVerificationChallenge(data)) {
             setLoginChallenge(data);
             setShowTwoFA(true);
             setLoginLoading(false);
@@ -289,7 +304,7 @@ const LoginForm = () => {
       } else {
         showError('请输入用户名和密码！');
       }
-    } catch (error) {
+    } catch {
       showError('登录失败，请重试');
     } finally {
       setLoginLoading(false);
@@ -297,7 +312,9 @@ const LoginForm = () => {
   }
 
   // 添加Telegram登录处理函数
-  const onTelegramLoginClicked = async (response) => {
+  const onTelegramLoginClicked = async (
+    response: TelegramLoginUser,
+  ): Promise<void> => {
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
@@ -311,8 +328,8 @@ const LoginForm = () => {
       'auth_date',
       'hash',
       'lang',
-    ];
-    const params = {};
+    ] as const;
+    const params: Record<string, string | number> = {};
     fields.forEach((field) => {
       if (response[field]) {
         params[field] = response[field];
@@ -320,7 +337,7 @@ const LoginForm = () => {
     });
     try {
       const res = await API.get(`/api/oauth/telegram/login`, { params });
-      const { success, message, data } = res.data;
+      const { success, message, data } = readApiBody(res.data);
       if (success) {
         const user = applyAuthBundle(data);
         if (!user) throw new Error('登录响应无效');
@@ -331,7 +348,7 @@ const LoginForm = () => {
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch {
       showError('登录失败，请重试');
     }
   };
@@ -357,7 +374,9 @@ const LoginForm = () => {
       setGithubButtonDisabled(true);
     }, 20000);
     try {
-      onGitHubOAuthClicked(status.github_client_id, { shouldLogout: true });
+      void onGitHubOAuthClicked(status.github_client_id || '', {
+        shouldLogout: true,
+      });
     } finally {
       // 由于重定向，这里不会执行到，但为了完整性添加
       setTimeout(() => setGithubLoading(false), 3000);
@@ -372,7 +391,9 @@ const LoginForm = () => {
     }
     setDiscordLoading(true);
     try {
-      onDiscordOAuthClicked(status.discord_client_id, { shouldLogout: true });
+      void onDiscordOAuthClicked(status.discord_client_id || '', {
+        shouldLogout: true,
+      });
     } finally {
       // 由于重定向，这里不会执行到，但为了完整性添加
       setTimeout(() => setDiscordLoading(false), 3000);
@@ -387,9 +408,9 @@ const LoginForm = () => {
     }
     setOidcLoading(true);
     try {
-      onOIDCClicked(
-        status.oidc_authorization_endpoint,
-        status.oidc_client_id,
+      void onOIDCClicked(
+        status.oidc_authorization_endpoint || '',
+        status.oidc_client_id || '',
         false,
         { shouldLogout: true },
       );
@@ -407,7 +428,9 @@ const LoginForm = () => {
     }
     setLinuxdoLoading(true);
     try {
-      onLinuxDOOAuthClicked(status.linuxdo_client_id, { shouldLogout: true });
+      void onLinuxDOOAuthClicked(status.linuxdo_client_id || '', {
+        shouldLogout: true,
+      });
     } finally {
       // 由于重定向，这里不会执行到，但为了完整性添加
       setTimeout(() => setLinuxdoLoading(false), 3000);
@@ -415,14 +438,14 @@ const LoginForm = () => {
   };
 
   // 包装的自定义OAuth登录点击处理
-  const handleCustomOAuthClick = (provider) => {
+  const handleCustomOAuthClick = (provider: StatusOAuthProvider): void => {
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
     setCustomOAuthLoading((prev) => ({ ...prev, [provider.slug]: true }));
     try {
-      onCustomOAuthClicked(provider, { shouldLogout: true });
+      void onCustomOAuthClicked(provider, { shouldLogout: true });
     } finally {
       // 由于重定向，这里不会执行到，但为了完整性添加
       setTimeout(() => {
@@ -455,13 +478,13 @@ const LoginForm = () => {
     setPasskeyLoading(true);
     try {
       const beginRes = await API.post('/api/user/passkey/login/begin');
-      const { success, message, data } = beginRes.data;
+      const { success, message, data } = readApiBody(beginRes.data);
       if (!success) {
         showError(message || '无法发起 Passkey 登录');
         return;
       }
 
-      const beginData = data;
+      const beginData = readApiBody(data);
       const publicKeyOptions = prepareCredentialRequestOptions(
         beginData?.options || beginData?.publicKey || beginData,
       );
@@ -474,14 +497,11 @@ const LoginForm = () => {
         return;
       }
 
-      const finishRes = await API.post(
-        '/api/user/passkey/login/finish',
-        {
-          flow_token: beginData?.flow_token,
-          credential: payload,
-        },
-      );
-      const finish = finishRes.data;
+      const finishRes = await API.post('/api/user/passkey/login/finish', {
+        flow_token: beginData?.flow_token,
+        credential: payload,
+      });
+      const finish = readApiBody(finishRes.data);
       if (finish.success) {
         const user = applyAuthBundle(finish.data);
         if (!user) throw new Error('登录响应无效');
@@ -494,7 +514,7 @@ const LoginForm = () => {
         showError(finish.message || 'Passkey 登录失败，请重试');
       }
     } catch (error) {
-      if (error?.name === 'AbortError') {
+      if (isRecord(error) && error.name === 'AbortError') {
         showInfo('已取消 Passkey 登录');
       } else {
         showError('Passkey 登录失败，请重试');
@@ -519,8 +539,9 @@ const LoginForm = () => {
   };
 
   // 2FA验证成功处理
-  const handle2FASuccess = (data) => {
+  const handle2FASuccess = (data: Profile): void => {
     const user = getAuthUser(data);
+    if (!user) return;
     userDispatch({ type: 'login', payload: user });
     storeUserProfile(user);
     setUserData(user);
@@ -658,8 +679,10 @@ const LoginForm = () => {
                 {status.telegram_oauth && (
                   <div className='flex justify-center my-2'>
                     <TelegramLoginButton
-                      dataOnauth={onTelegramLoginClicked}
-                      botName={status.telegram_bot_name}
+                      dataOnauth={(response) => {
+                        void onTelegramLoginClicked(response);
+                      }}
+                      botName={status.telegram_bot_name || ''}
                     />
                   </div>
                 )}
@@ -670,7 +693,9 @@ const LoginForm = () => {
                     className='w-full h-12 flex items-center justify-center !rounded-full border border-gray-200 hover:bg-gray-50 transition-colors'
                     type='tertiary'
                     icon={<IconKey size='large' />}
-                    onClick={handlePasskeyLogin}
+                    onClick={() => {
+                      void handlePasskeyLogin();
+                    }}
                     loading={passkeyLoading}
                   >
                     <span className='ml-3'>{t('使用 Passkey 登录')}</span>
@@ -697,7 +722,9 @@ const LoginForm = () => {
                 <div className='mt-6'>
                   <Checkbox
                     checked={agreedToTerms}
-                    onChange={(e) => setAgreedToTerms(e.target.checked)}
+                    onChange={(e) =>
+                      setAgreedToTerms(e.target.checked === true)
+                    }
                   >
                     <Text size='small' className='text-gray-600'>
                       {t('我已阅读并同意')}
@@ -773,7 +800,9 @@ const LoginForm = () => {
                   type='tertiary'
                   className='w-full h-12 flex items-center justify-center !rounded-full border border-gray-200 hover:bg-gray-50 transition-colors mb-4'
                   icon={<IconKey size='large' />}
-                  onClick={handlePasskeyLogin}
+                  onClick={() => {
+                    void handlePasskeyLogin();
+                  }}
                   loading={passkeyLoading}
                 >
                   <span className='ml-3'>{t('使用 Passkey 登录')}</span>
@@ -803,7 +832,9 @@ const LoginForm = () => {
                   <div className='pt-4'>
                     <Checkbox
                       checked={agreedToTerms}
-                      onChange={(e) => setAgreedToTerms(e.target.checked)}
+                      onChange={(e) =>
+                        setAgreedToTerms(e.target.checked === true)
+                      }
                     >
                       <Text size='small' className='text-gray-600'>
                         {t('我已阅读并同意')}
@@ -843,7 +874,9 @@ const LoginForm = () => {
                     className='w-full !rounded-full'
                     type='primary'
                     htmlType='submit'
-                    onClick={handleSubmit}
+                    onClick={() => {
+                      void handleSubmit();
+                    }}
                     loading={loginLoading}
                     disabled={
                       (hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms
@@ -934,7 +967,6 @@ const LoginForm = () => {
             field='wechat_verification_code'
             placeholder={t('验证码')}
             label={t('验证码')}
-            value={inputs.wechat_verification_code}
             onChange={(value) =>
               handleChange('wechat_verification_code', value)
             }
@@ -994,8 +1026,7 @@ const LoginForm = () => {
         style={{ top: '50%', left: '-120px' }}
       />
       <div className='w-full max-w-sm mt-[60px]'>
-        {showEmailLogin ||
-        !hasOAuthLoginOptions
+        {showEmailLogin || !hasOAuthLoginOptions
           ? renderEmailLoginForm()
           : renderOAuthOptions()}
         {renderWeChatLoginModal()}

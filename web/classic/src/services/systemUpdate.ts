@@ -17,6 +17,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import { isObject } from './dto';
+
+export type SystemUpdateErrorCode =
+  'network' | 'rate-limit' | 'timeout' | 'payload';
+export interface SystemRelease {
+  tag_name: string;
+  name: string | null;
+  body: string | null;
+  published_at: string | null;
+  prerelease: boolean;
+  draft?: boolean;
+}
+export interface SystemVersion {
+  core: bigint[];
+  stage: number;
+  sequence: bigint;
+  revision: bigint;
+}
+
 /**
  * 系统更新检查服务（纯逻辑，不依赖 React / Semi，便于单测）。
  * 契约来源：新版前端 web/src/features/system-update/{releases.ts,api.ts}，
@@ -41,14 +60,14 @@ export const GITHUB_RELEASES_API =
 
 export const UPDATE_CHECK_TIMEOUT_MS = 10000;
 
-export const UPDATE_CHECK_ERROR_CODES = [
+export const UPDATE_CHECK_ERROR_CODES: SystemUpdateErrorCode[] = [
   'network',
   'rate-limit',
   'timeout',
   'payload',
 ];
 
-const RELEASE_STAGES = {
+const RELEASE_STAGES: Record<string, number> = {
   alpha: 0,
   beta: 1,
   rc: 2,
@@ -60,7 +79,8 @@ const VERSION_PATTERN =
   /^v?(\d+(?:\.\d+){2,})(?:-(alpha|beta|rc|patch)(?:\.(\d+))?(?:-i18nfix\.(\d+))?)?(?:\+[\da-zA-Z.-]+)?$/;
 
 export class UpdateCheckError extends Error {
-  constructor(code) {
+  readonly code: SystemUpdateErrorCode;
+  constructor(code: SystemUpdateErrorCode) {
     super(code);
     this.name = 'UpdateCheckError';
     this.code = code;
@@ -71,7 +91,7 @@ export class UpdateCheckError extends Error {
  * 解析版本号，返回 { core: bigint[], stage, sequence, revision } 或 null。
  * stage 用数字表示，是为了让 alpha<beta<rc<stable<patch 直接可比。
  */
-export function parseSystemVersion(value) {
+export function parseSystemVersion(value: unknown): SystemVersion | null {
   if (typeof value !== 'string') return null;
   const match = value.trim().match(VERSION_PATTERN);
   // `-i18nfix.N` 只是 rc 的历史修订号，挂在别的阶段上是坏数据。
@@ -92,7 +112,10 @@ export function parseSystemVersion(value) {
  * 比较两个版本号：-1 / 0 / 1，任一无法解析返回 null（未知）。
  * 核心段长度不等时短的一侧补 0，所以 1.2.3 与 1.2.3.0 相等。
  */
-export function compareSystemVersions(left, right) {
+export function compareSystemVersions(
+  left: unknown,
+  right: unknown,
+): -1 | 0 | 1 | null {
   const a = parseSystemVersion(left);
   const b = parseSystemVersion(right);
   if (!a || !b) return null;
@@ -109,15 +132,18 @@ export function compareSystemVersions(left, right) {
   return 0;
 }
 
-const optionalString = (value) =>
+const optionalString = (value: unknown): value is string | null | undefined =>
   value === null || value === undefined || typeof value === 'string';
 
 /**
  * 校验单个 release 的形状（对齐新版 systemReleaseSchema）。
  * 返回规范化后的对象，字段缺失/类型不符返回 null。
  */
-function normalizeRelease(item, { requireDraft = false } = {}) {
-  if (!item || typeof item !== 'object') return null;
+function normalizeRelease(
+  item: unknown,
+  { requireDraft = false }: { requireDraft?: boolean } = {},
+): SystemRelease | null {
+  if (!isObject(item)) return null;
   if (typeof item.tag_name !== 'string') return null;
   const tagName = item.tag_name.trim();
   if (!tagName) return null;
@@ -136,7 +162,9 @@ function normalizeRelease(item, { requireDraft = false } = {}) {
     body: item.body ?? null,
     published_at: item.published_at ?? null,
     prerelease: item.prerelease,
-    ...(requireDraft ? { draft: item.draft } : {}),
+    ...(requireDraft && typeof item.draft === 'boolean'
+      ? { draft: item.draft }
+      : {}),
   };
 }
 
@@ -144,12 +172,12 @@ function normalizeRelease(item, { requireDraft = false } = {}) {
  * 从 GitHub releases 数组里挑出最新的一个。
  * 入参不是数组要抛错——「空数组」（真没有发行版）和「响应形状不对」必须能区分开。
  */
-export function selectLatestRelease(payload) {
+export function selectLatestRelease(payload: unknown): SystemRelease | null {
   if (!Array.isArray(payload)) {
     throw new Error('Unexpected release payload');
   }
 
-  let latest = null;
+  let latest: SystemRelease | null = null;
   let validPayload = payload.length === 0;
   for (const item of payload) {
     const release = normalizeRelease(item, { requireDraft: true });
@@ -169,7 +197,9 @@ export function selectLatestRelease(payload) {
   return latest;
 }
 
-export function getSystemReleaseUrl(release) {
+export function getSystemReleaseUrl(
+  release: Pick<SystemRelease, 'tag_name'>,
+): string {
   return `https://github.com/silveridc/new-api/releases/tag/${encodeURIComponent(
     release.tag_name,
   )}`;
@@ -179,7 +209,9 @@ export function getSystemReleaseUrl(release) {
  * 拉最新发行版。signal 由调用方持有（切页/卸载要能取消），内部再叠一层超时。
  * 失败一律抛 UpdateCheckError；只有调用方主动取消时才向外抛原始 abort 错误。
  */
-export async function fetchLatestSystemRelease(externalSignal) {
+export async function fetchLatestSystemRelease(
+  externalSignal?: AbortSignal,
+): Promise<SystemRelease | null> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (externalSignal) {
@@ -200,7 +232,8 @@ export async function fetchLatestSystemRelease(externalSignal) {
     if (!response.ok) throw new UpdateCheckError('network');
 
     try {
-      return selectLatestRelease(await response.json());
+      const payload: unknown = await response.json();
+      return selectLatestRelease(payload);
     } catch (error) {
       if (controller.signal.aborted) throw error;
       throw new UpdateCheckError('payload');
@@ -218,7 +251,10 @@ export async function fetchLatestSystemRelease(externalSignal) {
   }
 }
 
-export function getUpdateErrorMessage(code, t) {
+export function getUpdateErrorMessage(
+  code: unknown,
+  t: (key: string) => string,
+): string {
   switch (code) {
     case 'rate-limit':
       return t('GitHub 接口限流，请稍后再试');
@@ -237,7 +273,7 @@ export function getUpdateErrorMessage(code, t) {
  * 合法版本号，所以比较结果是 null —— 这里不要特殊放行，否则会拿 fork 标识去
  * 和上游 tag 比大小，得出「有更新」的错误结论。
  */
-export function resolveRunningVersion(version) {
+export function resolveRunningVersion(version: unknown): string | undefined {
   const trimmed = typeof version === 'string' ? version.trim() : '';
   if (trimmed === 'v0.0.0' || trimmed === '0.0.0') return undefined;
   return trimmed || undefined;

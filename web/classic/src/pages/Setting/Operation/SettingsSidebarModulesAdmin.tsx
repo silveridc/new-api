@@ -17,63 +17,71 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useContext } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
-  Card,
-  Form,
   Button,
-  Switch,
-  Row,
+  Card,
   Col,
+  Form,
+  Row,
+  Switch,
   Typography,
 } from '@douyinfe/semi-ui';
-import { API, showSuccess, showError } from '../../../helpers';
+import { useContext, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { StatusContext } from '../../../context/Status';
+import { API, showError, showSuccess } from '../../../helpers';
+import type { SidebarConfig } from '../../../types/dashboard-hooks';
+import { isDashboardRecord } from '../../../types/dashboard-hooks';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
-export default function SettingsSidebarModulesAdmin(props) {
+export default function SettingsSidebarModulesAdmin(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [statusState, statusDispatch] = useContext(StatusContext);
 
   // 左侧边栏模块管理状态（管理员全局控制）
-  const [sidebarModulesAdmin, setSidebarModulesAdmin] = useState({
-    chat: {
-      enabled: true,
-      playground: true,
-      chat: true,
+  const [sidebarModulesAdmin, setSidebarModulesAdmin] = useState<SidebarConfig>(
+    {
+      chat: {
+        enabled: true,
+        playground: true,
+        chat: true,
+      },
+      console: {
+        enabled: true,
+        detail: true,
+        token: true,
+        log: true,
+        midjourney: true,
+        task: true,
+      },
+      personal: {
+        enabled: true,
+        topup: true,
+        personal: true,
+      },
+      admin: {
+        enabled: true,
+        channel: true,
+        models: true,
+        deployment: true,
+        redemption: true,
+        user: true,
+        subscription: true,
+        systemInfo: true,
+        setting: true,
+      },
     },
-    console: {
-      enabled: true,
-      detail: true,
-      token: true,
-      log: true,
-      midjourney: true,
-      task: true,
-    },
-    personal: {
-      enabled: true,
-      topup: true,
-      personal: true,
-    },
-    admin: {
-      enabled: true,
-      channel: true,
-      models: true,
-      deployment: true,
-      redemption: true,
-      user: true,
-      subscription: true,
-      systemInfo: true,
-      setting: true,
-    },
-  });
+  );
 
   // 处理区域级别开关变更
-  function handleSectionChange(sectionKey) {
-    return (checked) => {
+  function handleSectionChange(sectionKey: string) {
+    return (checked: boolean) => {
       const newModules = {
         ...sidebarModulesAdmin,
         [sectionKey]: {
@@ -86,8 +94,8 @@ export default function SettingsSidebarModulesAdmin(props) {
   }
 
   // 处理功能级别开关变更
-  function handleModuleChange(sectionKey, moduleKey) {
-    return (checked) => {
+  function handleModuleChange(sectionKey: string, moduleKey: string) {
+    return (checked: boolean) => {
       const newModules = {
         ...sidebarModulesAdmin,
         [sectionKey]: {
@@ -128,7 +136,7 @@ export default function SettingsSidebarModulesAdmin(props) {
         redemption: true,
         user: true,
         subscription: true,
-          systemInfo: true,
+        systemInfo: true,
         setting: true,
       },
     };
@@ -140,7 +148,7 @@ export default function SettingsSidebarModulesAdmin(props) {
   async function onSubmit() {
     setLoading(true);
     try {
-      const res = await API.put('/api/option/', {
+      const res = await API.put<SettingsMutationResponse>('/api/option/', {
         key: 'SidebarModulesAdmin',
         value: JSON.stringify(sidebarModulesAdmin),
       });
@@ -164,7 +172,7 @@ export default function SettingsSidebarModulesAdmin(props) {
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('保存失败，请重试'));
     } finally {
       setLoading(false);
@@ -175,7 +183,10 @@ export default function SettingsSidebarModulesAdmin(props) {
     // 从 props.options 中获取配置
     if (props.options && props.options.SidebarModulesAdmin) {
       try {
-        const modules = JSON.parse(props.options.SidebarModulesAdmin);
+        const parsed: unknown = JSON.parse(
+          String(props.options.SidebarModulesAdmin),
+        );
+        const modules = isDashboardRecord(parsed) ? parsed : {};
         // 与 useSidebar 的 mergeAdminConfig 一致：已保存配置合并到默认值之上，
         // 保证新增模块（performance/systemInfo 等）在旧配置下仍能展示并正确回显。
         const merged = {
@@ -183,12 +194,17 @@ export default function SettingsSidebarModulesAdmin(props) {
           ...Object.fromEntries(
             Object.entries(sidebarModulesAdmin).map(([sectionKey, section]) => [
               sectionKey,
-              { ...section, ...(modules[sectionKey] || {}) },
+              {
+                ...section,
+                ...(isDashboardRecord(modules[sectionKey])
+                  ? modules[sectionKey]
+                  : {}),
+              },
             ]),
           ),
         };
         setSidebarModulesAdmin(merged);
-      } catch (error) {
+      } catch (_error) {
         // 使用默认配置
         const defaultModules = {
           chat: { enabled: true, playground: true, chat: true },
@@ -209,7 +225,7 @@ export default function SettingsSidebarModulesAdmin(props) {
             redemption: true,
             user: true,
             subscription: true,
-                  systemInfo: true,
+            systemInfo: true,
             setting: true,
           },
         };
@@ -301,12 +317,7 @@ export default function SettingsSidebarModulesAdmin(props) {
 
   return (
     <Card>
-      <Form.Section
-        text={t('侧边栏管理（全局控制）')}
-        extraText={t(
-          '全局控制侧边栏区域和功能显示，管理员隐藏的功能用户无法启用',
-        )}
-      >
+      <Form.Section text={t('侧边栏管理（全局控制）')}>
         {sectionConfigs.map((section) => (
           <div key={section.key} style={{ marginBottom: '32px' }}>
             {/* 区域标题和总开关 */}
@@ -346,7 +357,7 @@ export default function SettingsSidebarModulesAdmin(props) {
                 </Text>
               </div>
               <Switch
-                checked={sidebarModulesAdmin[section.key]?.enabled}
+                checked={Boolean(sidebarModulesAdmin[section.key]?.enabled)}
                 onChange={handleSectionChange(section.key)}
                 size='default'
               />
@@ -358,7 +369,6 @@ export default function SettingsSidebarModulesAdmin(props) {
                 <Col key={module.key} xs={24} sm={12} md={8} lg={6} xl={6}>
                   <Card
                     bodyStyle={{ padding: '16px' }}
-                    hoverable
                     style={{
                       opacity: sidebarModulesAdmin[section.key]?.enabled
                         ? 1
@@ -400,9 +410,9 @@ export default function SettingsSidebarModulesAdmin(props) {
                       </div>
                       <div style={{ marginLeft: '16px' }}>
                         <Switch
-                          checked={
-                            sidebarModulesAdmin[section.key]?.[module.key]
-                          }
+                          checked={Boolean(
+                            sidebarModulesAdmin[section.key]?.[module.key],
+                          )}
                           onChange={handleModuleChange(section.key, module.key)}
                           size='default'
                           disabled={!sidebarModulesAdmin[section.key]?.enabled}
@@ -440,7 +450,9 @@ export default function SettingsSidebarModulesAdmin(props) {
           <Button
             size='default'
             type='primary'
-            onClick={onSubmit}
+            onClick={() => {
+              void onSubmit();
+            }}
             loading={loading}
             style={{
               borderRadius: '6px',

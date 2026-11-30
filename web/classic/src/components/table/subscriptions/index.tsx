@@ -31,6 +31,12 @@ import { createCardProPagination } from '../../../helpers/utils';
 import { StatusContext } from '../../../context/Status';
 import { API } from '../../../helpers';
 
+import type { SubscriptionPlanRow } from '../../../types/users-payments';
+import {
+  readDomainResponse,
+  isDomainRecord,
+} from '../../../types/models-tokens';
+
 const SubscriptionsPage = () => {
   const subscriptionsData = useSubscriptionsData();
   const isMobile = useIsMobile();
@@ -50,7 +56,7 @@ const SubscriptionsPage = () => {
     resetPlanQuota,
     t,
   } = subscriptionsData;
-  const [resetPlan, setResetPlan] = useState(null);
+  const [resetPlan, setResetPlan] = useState<SubscriptionPlanRow | null>(null);
   const resetPlanTitle =
     resetPlan?.plan?.title ||
     (resetPlan?.plan?.id ? `#${resetPlan.plan.id}` : '-');
@@ -59,16 +65,18 @@ const SubscriptionsPage = () => {
     const loadComplianceStatus = async () => {
       try {
         const res = await API.get('/api/user/topup/info');
-        if (res.data?.success) {
+        const body = readDomainResponse(res.data);
+        if (body.success) {
           setComplianceConfirmed(
-            res.data.data?.payment_compliance_confirmed !== false,
+            !isDomainRecord(body.data) ||
+              body.data.payment_compliance_confirmed !== false,
           );
         }
-      } catch (error) {
+      } catch (_error) {
         // Keep the page usable if status loading fails; backend still enforces.
       }
     };
-    loadComplianceStatus();
+    void loadComplianceStatus();
   }, []);
 
   return (
@@ -89,6 +97,7 @@ const SubscriptionsPage = () => {
         })}
         onCancel={() => setResetPlan(null)}
         onConfirm={async (advanceResetTime) => {
+          if (!resetPlan) return;
           const ok = await resetPlanQuota(resetPlan, advanceResetTime);
           if (ok) setResetPlan(null);
         }}

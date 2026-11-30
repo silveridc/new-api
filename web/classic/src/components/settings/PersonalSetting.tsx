@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import AvatarSetting from './personal/components/AvatarSetting';
 import React, { useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -50,14 +51,35 @@ import AccountDeleteModal from './personal/modals/AccountDeleteModal';
 import ChangePasswordModal from './personal/modals/ChangePasswordModal';
 import SecureVerificationModal from '../common/modals/SecureVerificationModal';
 import { useSecureVerification } from '../../hooks/common/useSecureVerification';
-import { getAuthBundle, applyAuthRotation } from '../../helpers/authSession';
+
+import type { MouseEvent } from 'react';
+import type {
+  PersonalInputs,
+  PersonalStatus,
+  PasskeyStatus,
+  NotificationValues,
+  NotificationChange,
+} from '../../types/settings-components';
+import type { RequestVerificationOptions } from '../../helpers/secureApiCall';
+import type {
+  VerificationMethod,
+  VerifiedProof,
+} from '../../services/secureVerification';
+import {
+  isSettingsRecord,
+  isPersonalStatus,
+  isPasskeyStatus,
+  isProfileRecord,
+  readSettingsResponse,
+  settingsErrorMessage,
+} from './settingsData';
 
 const PersonalSetting = () => {
   const [userState, userDispatch] = useContext(UserContext);
-  let navigate = useNavigate();
+  const navigate = useNavigate();
   const { t } = useTranslation();
 
-  const [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<PersonalInputs>({
     wechat_verification_code: '',
     email_verification_code: '',
     email: '',
@@ -66,7 +88,7 @@ const PersonalSetting = () => {
     set_new_password: '',
     set_new_password_confirmation: '',
   });
-  const [status, setStatus] = useState({});
+  const [status, setStatus] = useState<PersonalStatus>({});
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showWeChatBindModal, setShowWeChatBindModal] = useState(false);
   const [showEmailBindModal, setShowEmailBindModal] = useState(false);
@@ -81,32 +103,35 @@ const PersonalSetting = () => {
   const [disableButton, setDisableButton] = useState(false);
   const [countdown, setCountdown] = useState(30);
   const [systemToken, setSystemToken] = useState('');
-  const [passkeyStatus, setPasskeyStatus] = useState({ enabled: false });
+  const [passkeyStatus, setPasskeyStatus] = useState<PasskeyStatus>({
+    enabled: false,
+  });
   const [passkeyRegisterLoading, setPasskeyRegisterLoading] = useState(false);
   const [passkeyDeleteLoading, setPasskeyDeleteLoading] = useState(false);
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [
     passkeyRequiredVerificationMethod,
     setPasskeyRequiredVerificationMethod,
-  ] = useState(null);
-  const [notificationSettings, setNotificationSettings] = useState({
-    warningType: 'email',
-    warningThreshold: 100000,
-    webhookUrl: '',
-    webhookSecret: '',
-    notificationEmail: '',
-    barkUrl: '',
-    gotifyUrl: '',
-    gotifyToken: '',
-    gotifyPriority: 5,
-    upstreamModelUpdateNotifyEnabled: false,
-    // 后端是 *bool：undefined 表示「用户从没选过」，保存时要整个键省略，
-    // 让服务端继续按角色给默认值（额度预警默认开、渠道通知默认只给 Root）。
-    quotaWarningEnabled: undefined,
-    channelNotifyEnabled: undefined,
-    acceptUnsetModelRatioModel: false,
-    recordIpLog: false,
-  });
+  ] = useState<VerificationMethod | null>(null);
+  const [notificationSettings, setNotificationSettings] =
+    useState<NotificationValues>({
+      warningType: 'email',
+      warningThreshold: 100000,
+      webhookUrl: '',
+      webhookSecret: '',
+      notificationEmail: '',
+      barkUrl: '',
+      gotifyUrl: '',
+      gotifyToken: '',
+      gotifyPriority: 5,
+      upstreamModelUpdateNotifyEnabled: false,
+      // 后端是 *bool：undefined 表示「用户从没选过」，保存时要整个键省略，
+      // 让服务端继续按角色给默认值（额度预警默认开、渠道通知默认只给 Root）。
+      quotaWarningEnabled: undefined,
+      channelNotifyEnabled: undefined,
+      acceptUnsetModelRatioModel: false,
+      recordIpLog: false,
+    });
 
   const {
     isModalVisible: isPasskeyVerificationModalVisible,
@@ -136,48 +161,53 @@ const PersonalSetting = () => {
     : passkeyVerificationMethods;
 
   useEffect(() => {
-    let saved = localStorage.getItem('status');
+    const saved = localStorage.getItem('status');
     if (saved) {
-      const parsed = JSON.parse(saved);
-      setStatus(parsed);
-      if (parsed.turnstile_check) {
-        setTurnstileEnabled(true);
-        setTurnstileSiteKey(parsed.turnstile_site_key);
-      } else {
-        setTurnstileEnabled(false);
-        setTurnstileSiteKey('');
+      const parsed: unknown = JSON.parse(saved);
+      if (isPersonalStatus(parsed)) {
+        setStatus(parsed);
+        if (parsed.turnstile_check) {
+          setTurnstileEnabled(true);
+          setTurnstileSiteKey(parsed.turnstile_site_key || '');
+        } else {
+          setTurnstileEnabled(false);
+          setTurnstileSiteKey('');
+        }
+        setRecaptchaEnabled(!!parsed.recaptcha_check);
+        setRecaptchaSiteKey(
+          parsed.recaptcha_check ? parsed.recaptcha_site_key || '' : '',
+        );
       }
-      setRecaptchaEnabled(!!parsed.recaptcha_check);
-      setRecaptchaSiteKey(
-        parsed.recaptcha_check ? parsed.recaptcha_site_key : '',
-      );
     }
     // Always refresh status from server to avoid stale flags (e.g., admin just enabled OAuth)
-    (async () => {
+    void (async () => {
       try {
         const res = await API.get('/api/status');
-        const { success, data } = res.data;
+        const { success, data } = readSettingsResponse(
+          res.data,
+          isPersonalStatus,
+        );
         if (success && data) {
           setStatus(data);
           setStatusData(data);
           if (data.turnstile_check) {
             setTurnstileEnabled(true);
-            setTurnstileSiteKey(data.turnstile_site_key);
+            setTurnstileSiteKey(data.turnstile_site_key || '');
           } else {
             setTurnstileEnabled(false);
             setTurnstileSiteKey('');
           }
           setRecaptchaEnabled(!!data.recaptcha_check);
           setRecaptchaSiteKey(
-            data.recaptcha_check ? data.recaptcha_site_key : '',
+            data.recaptcha_check ? data.recaptcha_site_key || '' : '',
           );
         }
-      } catch (e) {
+      } catch {
         // ignore and keep local status
       }
     })();
 
-    getUserData();
+    void getUserData();
 
     isPasskeySupported()
       .then(setPasskeySupported)
@@ -185,7 +215,7 @@ const PersonalSetting = () => {
   }, []);
 
   useEffect(() => {
-    let countdownInterval = null;
+    let countdownInterval: ReturnType<typeof setInterval> | undefined;
     if (disableButton && countdown > 0) {
       countdownInterval = setInterval(() => {
         setCountdown(countdown - 1);
@@ -199,37 +229,71 @@ const PersonalSetting = () => {
 
   useEffect(() => {
     if (userState?.user?.setting) {
-      const settings = JSON.parse(userState.user.setting);
+      const settings: unknown = JSON.parse(
+        typeof userState.user.setting === 'string'
+          ? userState.user.setting
+          : 'null',
+      );
+      if (!isSettingsRecord(settings)) return;
       setNotificationSettings({
-        warningType: settings.notify_type || 'email',
-        warningThreshold: settings.quota_warning_threshold || 500000,
-        webhookUrl: settings.webhook_url || '',
-        webhookSecret: settings.webhook_secret || '',
-        notificationEmail: settings.notification_email || '',
-        barkUrl: settings.bark_url || '',
-        gotifyUrl: settings.gotify_url || '',
-        gotifyToken: settings.gotify_token || '',
+        warningType:
+          (typeof settings.notify_type === 'string' && settings.notify_type) ||
+          'email',
+        warningThreshold:
+          ((typeof settings.quota_warning_threshold === 'number' ||
+            typeof settings.quota_warning_threshold === 'string') &&
+            settings.quota_warning_threshold) ||
+          500000,
+        webhookUrl:
+          typeof settings.webhook_url === 'string' ? settings.webhook_url : '',
+        webhookSecret:
+          typeof settings.webhook_secret === 'string'
+            ? settings.webhook_secret
+            : '',
+        notificationEmail:
+          typeof settings.notification_email === 'string'
+            ? settings.notification_email
+            : '',
+        barkUrl: typeof settings.bark_url === 'string' ? settings.bark_url : '',
+        gotifyUrl:
+          typeof settings.gotify_url === 'string' ? settings.gotify_url : '',
+        gotifyToken:
+          typeof settings.gotify_token === 'string'
+            ? settings.gotify_token
+            : '',
         gotifyPriority:
-          settings.gotify_priority !== undefined ? settings.gotify_priority : 5,
+          typeof settings.gotify_priority === 'number' ||
+          typeof settings.gotify_priority === 'string'
+            ? settings.gotify_priority
+            : 5,
         upstreamModelUpdateNotifyEnabled:
           settings.upstream_model_update_notify_enabled === true,
         // 有意不做 `|| false`：键不存在时要保持 undefined
-        quotaWarningEnabled: settings.quota_warning_enabled,
-        channelNotifyEnabled: settings.channel_notify_enabled,
+        quotaWarningEnabled:
+          typeof settings.quota_warning_enabled === 'boolean'
+            ? settings.quota_warning_enabled
+            : undefined,
+        channelNotifyEnabled:
+          typeof settings.channel_notify_enabled === 'boolean'
+            ? settings.channel_notify_enabled
+            : undefined,
         acceptUnsetModelRatioModel:
-          settings.accept_unset_model_ratio_model || false,
-        recordIpLog: settings.record_ip_log || false,
+          settings.accept_unset_model_ratio_model === true,
+        recordIpLog: settings.record_ip_log === true,
       });
     }
   }, [userState?.user?.setting]);
 
-  const handleInputChange = (name, value) => {
+  const handleInputChange = (name: keyof PersonalInputs, value: string) => {
     setInputs((inputs) => ({ ...inputs, [name]: value }));
   };
 
   const generateAccessToken = async () => {
     const res = await API.get('/api/user/token');
-    const { success, message, data } = res.data;
+    const { success, message, data } = readSettingsResponse(
+      res.data,
+      (value): value is string => typeof value === 'string',
+    );
     if (success) {
       setSystemToken(data);
       await copy(data);
@@ -242,7 +306,10 @@ const PersonalSetting = () => {
   const loadPasskeyStatus = async () => {
     try {
       const res = await API.get('/api/user/passkey');
-      const { success, data, message } = res.data;
+      const { success, data, message } = readSettingsResponse(
+        res.data,
+        isPasskeyStatus,
+      );
       if (success) {
         setPasskeyStatus({
           enabled: data?.enabled || false,
@@ -253,12 +320,15 @@ const PersonalSetting = () => {
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch {
       // 忽略错误，保留默认状态
     }
   };
 
-  const startPasskeyManagementVerification = async (apiCall, options = {}) => {
+  const startPasskeyManagementVerification = async (
+    apiCall: (proofToken: string, proof: VerifiedProof) => Promise<unknown>,
+    options: RequestVerificationOptions = {},
+  ) => {
     const methods = await checkPasskeyVerificationMethods(options.scope);
     const requiredMethod = methods.has2FA
       ? '2fa'
@@ -291,7 +361,7 @@ const PersonalSetting = () => {
     });
   };
 
-  const registerPasskey = async (proofToken) => {
+  const registerPasskey = async (proofToken: string) => {
     setPasskeyRegisterLoading(true);
     try {
       const beginRes = await API.post(
@@ -302,7 +372,10 @@ const PersonalSetting = () => {
           singleUseAuthorization: true,
         },
       );
-      const { success, message, data } = beginRes.data;
+      const { success, message, data } = readSettingsResponse(
+        beginRes.data,
+        isSettingsRecord,
+      );
       if (!success) {
         throw new Error(message || t('无法发起 Passkey 注册'));
       }
@@ -321,21 +394,22 @@ const PersonalSetting = () => {
         { flow_token: data?.flow_token, credential: payload },
         { acceptAuthRotation: true, singleUseAuthorization: true },
       );
-      if (!finishRes.data.success) {
-        throw new Error(
-          finishRes.data.message || t('Passkey 注册失败，请重试'),
-        );
+      const finishBody = readSettingsResponse(finishRes.data);
+      if (!finishBody.success) {
+        throw new Error(finishBody.message || t('Passkey 注册失败，请重试'));
       }
 
       showSuccess(t('Passkey 注册成功'));
       await loadPasskeyStatus();
       return finishRes.data;
     } catch (error) {
-      if (error?.name === 'AbortError') {
+      if (isSettingsRecord(error) && error.name === 'AbortError') {
         showInfo(t('已取消 Passkey 注册'));
         return { cancelled: true };
       }
-      throw new Error(error?.message || t('Passkey 注册失败，请重试'));
+      throw new Error(
+        settingsErrorMessage(error, t('Passkey 注册失败，请重试')),
+      );
     } finally {
       setPasskeyRegisterLoading(false);
     }
@@ -349,7 +423,7 @@ const PersonalSetting = () => {
     await startPasskeyRegistration();
   };
 
-  const removePasskey = async (proofToken) => {
+  const removePasskey = async (proofToken: string) => {
     setPasskeyDeleteLoading(true);
     try {
       const res = await API.delete('/api/user/passkey', {
@@ -357,7 +431,7 @@ const PersonalSetting = () => {
         acceptAuthRotation: true,
         singleUseAuthorization: true,
       });
-      const { success, message } = res.data;
+      const { success, message } = readSettingsResponse(res.data);
       if (!success) {
         throw new Error(message || t('操作失败，请重试'));
       }
@@ -366,7 +440,7 @@ const PersonalSetting = () => {
       await loadPasskeyStatus();
       return res.data;
     } catch (error) {
-      throw new Error(error?.message || t('操作失败，请重试'));
+      throw new Error(settingsErrorMessage(error, t('操作失败，请重试')));
     } finally {
       setPasskeyDeleteLoading(false);
     }
@@ -384,8 +458,11 @@ const PersonalSetting = () => {
   };
 
   const getUserData = async () => {
-    let res = await API.get(`/api/user/self`);
-    const { success, message, data } = res.data;
+    const res = await API.get(`/api/user/self`);
+    const { success, message, data } = readSettingsResponse(
+      res.data,
+      isProfileRecord,
+    );
     if (success) {
       userDispatch({ type: 'login', payload: data });
       setUserData(data);
@@ -395,14 +472,18 @@ const PersonalSetting = () => {
     }
   };
 
-  const handleSystemTokenClick = async (e) => {
-    e.target.select();
-    await copy(e.target.value);
+  const handleSystemTokenClick = async (e: MouseEvent) => {
+    const target = e.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    target.select();
+    await copy(target.value);
     showSuccess(t('系统令牌已复制到剪切板'));
   };
 
   const deleteAccount = async () => {
-    if (inputs.self_account_deletion_confirmation !== userState.user.username) {
+    if (
+      inputs.self_account_deletion_confirmation !== userState.user?.username
+    ) {
       showError(t('请输入你的账户名以确认删除！'));
       return;
     }
@@ -414,7 +495,7 @@ const PersonalSetting = () => {
       headers: { 'X-Security-Proof': proofToken },
       singleUseAuthorization: true,
     });
-    const { success, message } = res.data;
+    const { success, message } = readSettingsResponse(res.data);
 
     if (success) {
       showSuccess(t('账户已删除！'));
@@ -434,7 +515,7 @@ const PersonalSetting = () => {
     const res = await API.post('/api/oauth/wechat/bind', {
       code: inputs.wechat_verification_code,
     });
-    const { success, message } = res.data;
+    const { success, message } = readSettingsResponse(res.data);
     if (success) {
       showSuccess(t('微信账户绑定成功！'));
       setShowWeChatBindModal(false);
@@ -464,7 +545,7 @@ const PersonalSetting = () => {
       original_password: inputs.original_password,
       password: inputs.set_new_password,
     });
-    const { success, message } = res.data;
+    const { success, message } = readSettingsResponse(res.data);
     if (success) {
       showSuccess(t('密码修改成功！'));
       setShowWeChatBindModal(false);
@@ -493,13 +574,13 @@ const PersonalSetting = () => {
       const res = await API.get(
         `/api/verification?email=${inputs.email}&turnstile=${turnstileToken}&recaptcha=${recaptchaToken}`,
       );
-      const { success, message } = res.data;
+      const { success, message } = readSettingsResponse(res.data);
       if (success) {
         showSuccess(t('验证码发送成功，请检查邮箱！'));
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch {
       // 失败提示由请求拦截器统一展示（含限流响应里的剩余等待时间）
     } finally {
       setLoading(false);
@@ -516,18 +597,18 @@ const PersonalSetting = () => {
       email: inputs.email,
       code: inputs.email_verification_code,
     });
-    const { success, message } = res.data;
+    const { success, message } = readSettingsResponse(res.data);
     if (success) {
       showSuccess(t('邮箱账户绑定成功！'));
       setShowEmailBindModal(false);
-      userState.user.email = inputs.email;
+      if (userState.user) userState.user.email = inputs.email;
     } else {
       showError(message);
     }
     setLoading(false);
   };
 
-  const copyText = async (text) => {
+  const _copyText = async (text: string) => {
     if (await copy(text)) {
       showSuccess(t('已复制：') + text);
     } else {
@@ -536,15 +617,8 @@ const PersonalSetting = () => {
     }
   };
 
-  const handleNotificationSettingChange = (type, value) => {
-    setNotificationSettings((prev) => ({
-      ...prev,
-      [type]: value.target
-        ? value.target.value !== undefined
-          ? value.target.value
-          : value.target.checked
-        : value, // handle checkbox properly
-    }));
+  const handleNotificationSettingChange: NotificationChange = (type, value) => {
+    setNotificationSettings((prev) => ({ ...prev, [type]: value }));
   };
 
   const saveNotificationSettings = async () => {
@@ -564,7 +638,7 @@ const PersonalSetting = () => {
       const res = await API.put('/api/user/setting', {
         notify_type: notificationSettings.warningType,
         quota_warning_threshold: parseFloat(
-          notificationSettings.warningThreshold,
+          String(notificationSettings.warningThreshold),
         ),
         webhook_url: notificationSettings.webhookUrl,
         webhook_secret: notificationSettings.webhookSecret,
@@ -573,7 +647,7 @@ const PersonalSetting = () => {
         gotify_url: notificationSettings.gotifyUrl,
         gotify_token: notificationSettings.gotifyToken,
         gotify_priority: (() => {
-          const parsed = parseInt(notificationSettings.gotifyPriority);
+          const parsed = parseInt(String(notificationSettings.gotifyPriority));
           return isNaN(parsed) ? 5 : parsed;
         })(),
         upstream_model_update_notify_enabled:
@@ -584,13 +658,14 @@ const PersonalSetting = () => {
         ...defaultedSwitches,
       });
 
-      if (res.data.success) {
+      const { success, message } = readSettingsResponse(res.data);
+      if (success) {
         showSuccess(t('设置保存成功'));
         await getUserData();
       } else {
-        showError(res.data.message);
+        showError(message);
       }
-    } catch (error) {
+    } catch {
       showError(t('设置保存失败'));
     }
   };
@@ -601,6 +676,7 @@ const PersonalSetting = () => {
         <div className='w-full max-w-7xl mx-auto px-2'>
           {/* 顶部用户信息区域 */}
           <UserInfoHeader t={t} userState={userState} />
+          <AvatarSetting />
 
           {/* 签到日历 - 仅在启用时显示 */}
           {status?.checkin_enabled && (
@@ -618,7 +694,7 @@ const PersonalSetting = () => {
 
           {/* 账户管理和其他设置 */}
           <div className='grid grid-cols-1 xl:grid-cols-2 items-start gap-4 md:gap-6 mt-4 md:mt-6'>
-            {/* 左侧：账户管理设置 */}
+            {/* 左侧：账户管理、偏好和登录会话 */}
             <div className='flex flex-col gap-4 md:gap-6'>
               <AccountManagement
                 t={t}
@@ -628,7 +704,9 @@ const PersonalSetting = () => {
                 setShowEmailBindModal={setShowEmailBindModal}
                 setShowWeChatBindModal={setShowWeChatBindModal}
                 generateAccessToken={generateAccessToken}
-                handleSystemTokenClick={handleSystemTokenClick}
+                handleSystemTokenClick={(event) => {
+                  void handleSystemTokenClick(event);
+                }}
                 setShowChangePasswordModal={setShowChangePasswordModal}
                 setShowAccountDeleteModal={setShowAccountDeleteModal}
                 passkeyStatus={passkeyStatus}
@@ -641,6 +719,9 @@ const PersonalSetting = () => {
 
               {/* 偏好设置（语言等） */}
               <PreferencesSettings t={t} />
+
+              {/* 登录会话管理 */}
+              <LoginSessionsCard t={t} />
             </div>
 
             {/* 右侧：其他设置 */}
@@ -653,8 +734,6 @@ const PersonalSetting = () => {
                 }
                 saveNotificationSettings={saveNotificationSettings}
               />
-              {/* 登录会话管理 */}
-              <LoginSessionsCard t={t} />
             </div>
           </div>
 

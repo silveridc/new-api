@@ -18,8 +18,28 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { Toast, Pagination } from '@douyinfe/semi-ui';
-import { toastConstants, BILLING_PRICING_VARS, BILLING_VAR_REGEX } from '../constants';
+import {
+  toastConstants,
+  BILLING_PRICING_VARS,
+  BILLING_VAR_REGEX,
+} from '../constants';
 import React from 'react';
+import type { ReactElement } from 'react';
+import type { ToastOptions } from 'react-toastify';
+import type {
+  ApiMessage,
+  MessageContent,
+  MessageOptions,
+  MessageRole,
+  PlaygroundMessage,
+  TextMessagePart,
+} from '../types/playground-message';
+import type {
+  PricingCurrency,
+  PricingTokenUnit,
+  PricingViewMode,
+  PricingQuotaFilter,
+} from '../types/model-pricing';
 import { toast } from 'react-toastify';
 import {
   THINK_TAG_REGEX,
@@ -30,28 +50,66 @@ import { MOBILE_BREAKPOINT } from '../hooks/common/useIsMobile';
 import { getAuthUser, getAuthBundle } from './authSession';
 import { getServerMessage, translateServerText } from './serverMessage';
 
-const HTMLToastContent = ({ htmlContent }) => {
+import type {
+  CalculatedModelPrice,
+  CalculateModelPriceOptions,
+  ModelPriceItem,
+} from '../types/pricing-display';
+
+type HelperTranslator = (key: string) => string;
+
+export interface CardProPaginationOptions {
+  currentPage: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+  isMobile?: boolean;
+  pageSizeOpts?: number[];
+  showSizeChanger?: boolean;
+  t?: HelperTranslator;
+}
+export interface PricingFilterResetActions {
+  handleChange?: (value: string) => void;
+  setShowWithRecharge?: (value: boolean) => void;
+  setCurrency?: (value: PricingCurrency) => void;
+  setShowRatio?: (value: boolean) => void;
+  setViewMode?: (value: PricingViewMode) => void;
+  setFilterGroup?: (value: string) => void;
+  setFilterQuotaType?: (value: PricingQuotaFilter) => void;
+  setFilterEndpointType?: (value: string) => void;
+  setFilterVendor?: (value: string) => void;
+  setFilterTag?: (value: string) => void;
+  setCurrentPage?: (value: number) => void;
+  setTokenUnit?: (value: PricingTokenUnit) => void;
+}
+
+const HTMLToastContent = ({
+  htmlContent,
+}: {
+  htmlContent: string;
+}): ReactElement => {
   return <div dangerouslySetInnerHTML={{ __html: htmlContent }} />;
 };
 export default HTMLToastContent;
 export function isAdmin() {
   const user = getAuthUser(getAuthBundle());
-  return Boolean(user && user.role >= 10);
+  return Boolean(user && Number(user.role) >= 10);
 }
 
 export function isRoot() {
   const user = getAuthUser(getAuthBundle());
-  return Boolean(user && user.role >= 100);
+  return Boolean(user && Number(user.role) >= 100);
 }
 
 export function getSystemName() {
-  let system_name = localStorage.getItem('system_name');
+  const system_name = localStorage.getItem('system_name');
   if (!system_name) return 'New API';
   return system_name;
 }
 
 export function getLogo() {
-  let logo = localStorage.getItem('logo');
+  const logo = localStorage.getItem('logo');
   if (!logo) return '/logo.png';
   return logo;
 }
@@ -64,11 +122,11 @@ export function getFooterHTML() {
   return localStorage.getItem('footer_html');
 }
 
-export async function copy(text) {
+export async function copy(text: string): Promise<boolean> {
   let okay = true;
   try {
     await navigator.clipboard.writeText(text);
-  } catch (e) {
+  } catch (_e) {
     try {
       // 构建 textarea 执行复制命令，保留多行文本格式
       const textarea = window.document.createElement('textarea');
@@ -81,9 +139,9 @@ export async function copy(text) {
       textarea.select();
       window.document.execCommand('copy');
       window.document.body.removeChild(textarea);
-    } catch (e) {
+    } catch (_e) {
       okay = false;
-      console.error(e);
+      console.error(_e);
     }
   }
   return okay;
@@ -91,11 +149,19 @@ export async function copy(text) {
 
 // isMobile 函数已移除，请改用 useIsMobile Hook
 
-let showErrorOptions = { autoClose: toastConstants.ERROR_TIMEOUT };
-let showWarningOptions = { autoClose: toastConstants.WARNING_TIMEOUT };
-let showSuccessOptions = { autoClose: toastConstants.SUCCESS_TIMEOUT };
-let showInfoOptions = { autoClose: toastConstants.INFO_TIMEOUT };
-let showNoticeOptions = { autoClose: false };
+const showErrorOptions: ToastOptions = {
+  autoClose: toastConstants.ERROR_TIMEOUT,
+};
+const _showWarningOptions: ToastOptions = {
+  autoClose: toastConstants.WARNING_TIMEOUT,
+};
+const showSuccessOptions: ToastOptions = {
+  autoClose: toastConstants.SUCCESS_TIMEOUT,
+};
+const showInfoOptions: ToastOptions = {
+  autoClose: toastConstants.INFO_TIMEOUT,
+};
+const showNoticeOptions: ToastOptions = { autoClose: false };
 
 const isMobileScreen = window.matchMedia(
   `(max-width: ${MOBILE_BREAKPOINT - 1}px)`,
@@ -114,28 +180,41 @@ if (isMobileScreen) {
   // showNoticeOptions.transition = 'flip';
 }
 
-export function showError(error) {
-  console.error(error);
-  if (error && typeof error === 'object' && error.message) {
-    // 服务器消息 i18n：响应体或 axios 错误带 message_key / code 时显示翻译后的中文
+export function showError(error: unknown): void {
+  // Do not hand Axios config/request/body/headers to console serializers.
+  console.error(
+    error instanceof Error
+      ? error.message
+      : getServerMessage(error) || 'Operation failed',
+  );
+  if (
+    error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    error.message
+  ) {
     const serverMessage = getServerMessage(error);
-    if (error.name === 'AxiosError') {
-      switch (error.response?.status) {
+    const rawMessage: unknown = Reflect.get(error, 'message');
+    if ('name' in error && error.name === 'AxiosError') {
+      const response = 'response' in error ? error.response : undefined;
+      const status =
+        response && typeof response === 'object' && 'status' in response
+          ? response.status
+          : undefined;
+      switch (status) {
         case undefined:
-          // 断网、超时等错误没有 response，只能给本地文案，不能读 error.response
           Toast.error(
             '错误：' + (serverMessage || '无法连接服务器，请检查网络后重试！'),
           );
           break;
         case 401:
-          // 清除用户状态
           localStorage.removeItem('user');
-          // toast.error('错误：未登录或登录已过期，请重新登录！', showErrorOptions);
           window.location.href = '/login?expired=true';
           break;
         case 429:
-          // 限流响应可能带 message_key（含剩余等待秒数），优先展示后端给出的具体提示
-          Toast.error('错误：' + (serverMessage || '请求次数过多，请稍后再试！'));
+          Toast.error(
+            '错误：' + (serverMessage || '请求次数过多，请稍后再试！'),
+          );
           break;
         case 500:
           Toast.error('错误：服务器内部错误，请联系管理员！');
@@ -144,32 +223,31 @@ export function showError(error) {
           Toast.info('本站仅作演示之用，无服务端！');
           break;
         default:
-          Toast.error('错误：' + (serverMessage || error.message));
+          Toast.error('错误：' + String(serverMessage || rawMessage));
       }
       return;
     }
-    Toast.error('错误：' + (serverMessage || error.message));
+    Toast.error('错误：' + String(serverMessage || rawMessage));
   } else if (typeof error === 'string') {
-    // 纯文本（业务响应的 message 等）：命中映射表的英文原文翻译成中文
     Toast.error('错误：' + translateServerText(error));
   } else {
-    Toast.error('错误：' + error);
+    Toast.error('错误：' + String(error));
   }
 }
 
-export function showWarning(message) {
+export function showWarning(message: string): void {
   Toast.warning(message);
 }
 
-export function showSuccess(message) {
+export function showSuccess(message: string): void {
   Toast.success(message);
 }
 
-export function showInfo(message) {
+export function showInfo(message: string): void {
   Toast.info(message);
 }
 
-export function showNotice(message, isHTML = false) {
+export function showNotice(message: string, isHTML = false): void {
   if (isHTML) {
     toast(<HTMLToastContent htmlContent={message} />, showNoticeOptions);
   } else {
@@ -177,11 +255,11 @@ export function showNotice(message, isHTML = false) {
   }
 }
 
-export function openPage(url) {
+export function openPage(url: string): void {
   window.open(url);
 }
 
-export function removeTrailingSlash(url) {
+export function removeTrailingSlash(url: string | null | undefined): string {
   if (!url) return '';
   if (url.endsWith('/')) {
     return url.slice(0, -1);
@@ -191,14 +269,14 @@ export function removeTrailingSlash(url) {
 }
 
 export function getTodayStartTimestamp() {
-  var now = new Date();
+  const now = new Date();
   now.setHours(0, 0, 0, 0);
   return Math.floor(now.getTime() / 1000);
 }
 
-export function timestamp2string(timestamp) {
-  let date = new Date(timestamp * 1000);
-  let year = date.getFullYear().toString();
+export function timestamp2string(timestamp: number): string {
+  const date = new Date(timestamp * 1000);
+  const year = date.getFullYear().toString();
   let month = (date.getMonth() + 1).toString();
   let day = date.getDate().toString();
   let hour = date.getHours().toString();
@@ -225,12 +303,12 @@ export function timestamp2string(timestamp) {
 }
 
 export function timestamp2string1(
-  timestamp,
+  timestamp: number,
   dataExportDefaultTime = 'hour',
   showYear = false,
-) {
-  let date = new Date(timestamp * 1000);
-  let year = date.getFullYear();
+): string {
+  const date = new Date(timestamp * 1000);
+  const year = date.getFullYear();
   let month = (date.getMonth() + 1).toString();
   let day = date.getDate().toString();
   let hour = date.getHours().toString();
@@ -248,8 +326,8 @@ export function timestamp2string1(
   if (dataExportDefaultTime === 'hour') {
     str += ' ' + hour + ':00';
   } else if (dataExportDefaultTime === 'week') {
-    let nextWeek = new Date(timestamp * 1000 + 6 * 24 * 60 * 60 * 1000);
-    let nextWeekYear = nextWeek.getFullYear();
+    const nextWeek = new Date(timestamp * 1000 + 6 * 24 * 60 * 60 * 1000);
+    const nextWeekYear = nextWeek.getFullYear();
     let nextMonth = (nextWeek.getMonth() + 1).toString();
     let nextDay = nextWeek.getDate().toString();
     if (nextMonth.length === 1) {
@@ -259,7 +337,7 @@ export function timestamp2string1(
       nextDay = '0' + nextDay;
     }
     // 周视图结束日期也仅在跨年时显示年份
-    let nextStr = showYear
+    const nextStr = showYear
       ? nextWeekYear + '-' + nextMonth + '-' + nextDay
       : nextMonth + '-' + nextDay;
     str += ' - ' + nextStr;
@@ -268,7 +346,9 @@ export function timestamp2string1(
 }
 
 // 检查时间戳数组是否跨年
-export function isDataCrossYear(timestamps) {
+export function isDataCrossYear(
+  timestamps: number[] | null | undefined,
+): boolean {
   if (!timestamps || timestamps.length === 0) return false;
   const years = new Set(
     timestamps.map((ts) => new Date(ts * 1000).getFullYear()),
@@ -276,39 +356,41 @@ export function isDataCrossYear(timestamps) {
   return years.size > 1;
 }
 
-export function downloadTextAsFile(text, filename) {
-  let blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-  let url = URL.createObjectURL(blob);
-  let a = document.createElement('a');
+export function downloadTextAsFile(text: string, filename: string): void {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
   a.href = url;
   a.download = filename;
   a.click();
 }
 
-export const verifyJSON = (str) => {
+export const verifyJSON = (str: string): boolean => {
   try {
     JSON.parse(str);
-  } catch (e) {
+  } catch (_e) {
     return false;
   }
   return true;
 };
 
-export function verifyJSONPromise(value) {
+export function verifyJSONPromise(value: string): Promise<void> {
   try {
     JSON.parse(value);
     return Promise.resolve();
-  } catch (e) {
+  } catch (_e) {
+    // Semi validators display this established rejection string directly, not Error.message.
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
     return Promise.reject('不是合法的 JSON 字符串');
   }
 }
 
-export function shouldShowPrompt(id) {
-  let prompt = localStorage.getItem(`prompt-${id}`);
+export function shouldShowPrompt(id: string | number): boolean {
+  const prompt = localStorage.getItem(`prompt-${id}`);
   return !prompt;
 }
 
-export function setPromptShown(id) {
+export function setPromptShown(id: string | number): void {
   localStorage.setItem(`prompt-${id}`, 'true');
 }
 
@@ -318,7 +400,14 @@ export function setPromptShown(id) {
  * @param {Object} newObject - 新对象
  * @return {Array} 包含变化属性信息的数组，每个元素是一个对象，包含 key, oldValue 和 newValue
  */
-export function compareObjects(oldObject, newObject) {
+export function compareObjects<T extends object>(
+  oldObject: T,
+  newObject: T,
+): {
+  key: Extract<keyof T, string>;
+  oldValue: T[Extract<keyof T, string>];
+  newValue: T[Extract<keyof T, string>];
+}[] {
   const changedProperties = [];
 
   // 比较两个对象的属性
@@ -337,34 +426,33 @@ export function compareObjects(oldObject, newObject) {
   return changedProperties;
 }
 
-// playground message
-
-// 生成唯一ID
+// Playground helpers use the shared API/UI message schema.
 let messageId = 4;
-export const generateMessageId = () => `${messageId++}`;
+export const generateMessageId = (): string => `${messageId++}`;
 
-// 提取消息中的文本内容
-export const getTextContent = (message) => {
+export const getTextContent = (
+  message: ApiMessage | null | undefined,
+): string => {
   if (!message || !message.content) return '';
-
   if (Array.isArray(message.content)) {
-    const textContent = message.content.find((item) => item.type === 'text');
+    const textContent = message.content.find(
+      (item): item is TextMessagePart => item.type === 'text',
+    );
     return textContent?.text || '';
   }
   return typeof message.content === 'string' ? message.content : '';
 };
 
-// 处理 think 标签
-export const processThinkTags = (content, reasoningContent = '') => {
-  if (!content || !content.includes('<think>')) {
+export const processThinkTags = (
+  content: string,
+  reasoningContent = '',
+): { content: string; reasoningContent: string } => {
+  if (!content || !content.includes('<think>'))
     return { content, reasoningContent };
-  }
-
-  const thoughts = [];
-  const replyParts = [];
+  const thoughts: string[] = [];
+  const replyParts: string[] = [];
   let lastIndex = 0;
-  let match;
-
+  let match: RegExpExecArray | null;
   THINK_TAG_REGEX.lastIndex = 0;
   while ((match = THINK_TAG_REGEX.exec(content)) !== null) {
     replyParts.push(content.substring(lastIndex, match.index));
@@ -372,7 +460,6 @@ export const processThinkTags = (content, reasoningContent = '') => {
     lastIndex = match.index + match[0].length;
   }
   replyParts.push(content.substring(lastIndex));
-
   const processedContent = replyParts
     .join('')
     .replace(/<\/?think>/g, '')
@@ -382,76 +469,68 @@ export const processThinkTags = (content, reasoningContent = '') => {
     reasoningContent && thoughtsStr
       ? `${reasoningContent}\n\n---\n\n${thoughtsStr}`
       : reasoningContent || thoughtsStr;
-
   return {
     content: processedContent,
     reasoningContent: processedReasoningContent,
   };
 };
 
-// 处理未完成的 think 标签
-export const processIncompleteThinkTags = (content, reasoningContent = '') => {
+export const processIncompleteThinkTags = (
+  content: string,
+  reasoningContent = '',
+): { content: string; reasoningContent: string } => {
   if (!content) return { content: '', reasoningContent };
-
   const lastOpenThinkIndex = content.lastIndexOf('<think>');
-  if (lastOpenThinkIndex === -1) {
+  if (lastOpenThinkIndex === -1)
     return processThinkTags(content, reasoningContent);
-  }
-
   const fragmentAfterLastOpen = content.substring(lastOpenThinkIndex);
   if (!fragmentAfterLastOpen.includes('</think>')) {
     const unclosedThought = fragmentAfterLastOpen
       .substring('<think>'.length)
       .trim();
     const cleanContent = content.substring(0, lastOpenThinkIndex);
-    const processedReasoningContent = unclosedThought
-      ? reasoningContent
+    let processedReasoningContent = reasoningContent;
+    if (unclosedThought) {
+      processedReasoningContent = reasoningContent
         ? `${reasoningContent}\n\n---\n\n${unclosedThought}`
-        : unclosedThought
-      : reasoningContent;
-
+        : unclosedThought;
+    }
     return processThinkTags(cleanContent, processedReasoningContent);
   }
-
   return processThinkTags(content, reasoningContent);
 };
 
-// 构建消息内容（包含图片）
 export const buildMessageContent = (
-  textContent,
-  imageUrls = [],
+  textContent: string,
+  imageUrls: string[] = [],
   imageEnabled = false,
-) => {
-  if (!textContent && (!imageUrls || imageUrls.length === 0)) {
-    return '';
-  }
-
+): MessageContent => {
+  if (!textContent && (!imageUrls || imageUrls.length === 0)) return '';
   const validImageUrls = imageUrls.filter((url) => url && url.trim() !== '');
-
   if (imageEnabled && validImageUrls.length > 0) {
     return [
       { type: 'text', text: textContent || '' },
       ...validImageUrls.map((url) => ({
-        type: 'image_url',
+        type: 'image_url' as const,
         image_url: { url: url.trim() },
       })),
     ];
   }
-
   return textContent || '';
 };
 
-// 创建新消息
-export const createMessage = (role, content, options = {}) => ({
+export const createMessage = (
+  role: MessageRole,
+  content: MessageContent,
+  options: MessageOptions = {},
+): PlaygroundMessage => ({
   role,
   content,
   createAt: Date.now(),
   id: generateMessageId(),
   ...options,
 });
-
-// 创建加载中的助手消息
-export const createLoadingAssistantMessage = () =>
+export const createLoadingAssistantMessage = (): PlaygroundMessage =>
   createMessage(MESSAGE_ROLES.ASSISTANT, '', {
     reasoningContent: '',
     isReasoningExpanded: true,
@@ -459,57 +538,47 @@ export const createLoadingAssistantMessage = () =>
     hasAutoCollapsed: false,
     status: 'loading',
   });
-
-// 检查消息是否包含图片
-export const hasImageContent = (message) => {
+export const hasImageContent = (
+  message: ApiMessage | null | undefined,
+): boolean | null | undefined => {
   return (
     message &&
     Array.isArray(message.content) &&
     message.content.some((item) => item.type === 'image_url')
   );
 };
-
-// 格式化消息用于API请求
-export const formatMessageForAPI = (message) => {
+export const formatMessageForAPI = (
+  message: ApiMessage | null | undefined,
+): ApiMessage | null => {
   if (!message) return null;
-
-  return {
-    role: message.role,
-    content: message.content,
-  };
+  return { role: message.role, content: message.content };
 };
-
-// 验证消息是否有效
-export const isValidMessage = (message) => {
+export const isValidMessage = (
+  message: ApiMessage | null | undefined,
+): MessageContent | boolean | null | undefined => {
   return message && message.role && (message.content || message.content === '');
 };
-
-// 获取最后一条用户消息
-export const getLastUserMessage = (messages) => {
+export const getLastUserMessage = <T extends ApiMessage>(
+  messages: T[] | null | undefined,
+): T | null => {
   if (!Array.isArray(messages)) return null;
-
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === MESSAGE_ROLES.USER) {
-      return messages[i];
-    }
+    if (messages[i].role === MESSAGE_ROLES.USER) return messages[i];
   }
   return null;
 };
-
-// 获取最后一条助手消息
-export const getLastAssistantMessage = (messages) => {
+export const getLastAssistantMessage = <T extends ApiMessage>(
+  messages: T[] | null | undefined,
+): T | null => {
   if (!Array.isArray(messages)) return null;
-
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === MESSAGE_ROLES.ASSISTANT) {
-      return messages[i];
-    }
+    if (messages[i].role === MESSAGE_ROLES.ASSISTANT) return messages[i];
   }
   return null;
 };
 
 // 计算相对时间（几天前、几小时前等）
-export const getRelativeTime = (publishDate) => {
+export const getRelativeTime = (publishDate: string): string => {
   if (!publishDate) return '';
 
   const now = new Date();
@@ -554,7 +623,7 @@ export const getRelativeTime = (publishDate) => {
 };
 
 // 格式化日期字符串
-export const formatDateString = (date) => {
+export const formatDateString = (date: Date): string => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
@@ -562,7 +631,7 @@ export const formatDateString = (date) => {
 };
 
 // 格式化日期时间字符串（包含时间）
-export const formatDateTimeString = (date) => {
+export const formatDateTimeString = (date: Date): string => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
@@ -571,16 +640,24 @@ export const formatDateTimeString = (date) => {
   return `${year}-${month}-${day} ${hours}:${minutes}`;
 };
 
-function readTableCompactModes() {
+function readTableCompactModes(): Record<string, unknown> {
   try {
     const json = localStorage.getItem(TABLE_COMPACT_MODES_KEY);
-    return json ? JSON.parse(json) : {};
+    const parsed: unknown = json ? JSON.parse(json) : {};
+    if (
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed)
+    ) {
+      return Object.fromEntries(Object.entries(parsed));
+    }
+    return {};
   } catch {
     return {};
   }
 }
 
-function writeTableCompactModes(modes) {
+function writeTableCompactModes(modes: Record<string, unknown>): void {
   try {
     localStorage.setItem(TABLE_COMPACT_MODES_KEY, JSON.stringify(modes));
   } catch {
@@ -593,7 +670,10 @@ export function getTableCompactMode(tableKey = 'global') {
   return !!modes[tableKey];
 }
 
-export function setTableCompactMode(compact, tableKey = 'global') {
+export function setTableCompactMode(
+  compact: boolean,
+  tableKey = 'global',
+): void {
   const modes = readTableCompactModes();
   modes[tableKey] = compact;
   writeTableCompactModes(modes);
@@ -603,12 +683,17 @@ export function setTableCompactMode(compact, tableKey = 'global') {
 // Select 组件统一过滤逻辑
 // 使用方式： <Select filter={selectFilter} ... />
 // 统一的 Select 搜索过滤逻辑 -- 支持同时匹配 option.value 与 option.label
-export const selectFilter = (input, option) => {
+export const selectFilter = (
+  input: string | null | undefined,
+  option: { value?: unknown; label?: unknown } | null | undefined,
+): boolean => {
   if (!input) return true;
 
   const keyword = input.trim().toLowerCase();
-  const valueText = (option?.value ?? '').toString().toLowerCase();
-  const labelText = (option?.label ?? '').toString().toLowerCase();
+  const rawValue: unknown = option?.value ?? '';
+  const rawLabel: unknown = option?.label ?? '';
+  const valueText = String(rawValue).toLowerCase();
+  const labelText = String(rawLabel).toLowerCase();
 
   return valueText.includes(keyword) || labelText.includes(keyword);
 };
@@ -624,7 +709,7 @@ export const calculateModelPrice = ({
   currency,
   quotaDisplayType = 'USD',
   precision = 4,
-}) => {
+}: CalculateModelPriceOptions): CalculatedModelPrice => {
   // 1. 选择实际使用的分组
   let usedGroup = selectedGroup;
   let usedGroupRatio = groupRatio[selectedGroup];
@@ -669,13 +754,17 @@ export const calculateModelPrice = ({
     const inputRatioPriceUSD = record.model_ratio * 2 * usedGroupRatio;
     const unitDivisor = tokenUnit === 'K' ? 1000 : 1;
     const unitLabel = tokenUnit === 'K' ? 'K' : 'M';
-    const hasRatioValue = (value) =>
+    const hasRatioValue = (
+      value: number | string | null | undefined,
+    ): boolean =>
       value !== undefined &&
       value !== null &&
       value !== '' &&
       Number.isFinite(Number(value));
 
-    const formatRatio = (value) =>
+    const formatRatio = (
+      value: number | string | null | undefined,
+    ): number | null =>
       hasRatioValue(value) ? Number(Number(value).toFixed(6)) : null;
 
     if (isTokensDisplay) {
@@ -701,17 +790,23 @@ export const calculateModelPrice = ({
       try {
         const statusStr = localStorage.getItem('status');
         if (statusStr) {
-          const s = JSON.parse(statusStr);
-          symbol = s?.custom_currency_symbol || '¤';
+          const s: unknown = JSON.parse(statusStr);
+          symbol =
+            s &&
+            typeof s === 'object' &&
+            'custom_currency_symbol' in s &&
+            typeof s.custom_currency_symbol === 'string'
+              ? s.custom_currency_symbol || '¤'
+              : '¤';
         } else {
           symbol = '¤';
         }
-      } catch (e) {
+      } catch (_e) {
         symbol = '¤';
       }
     }
 
-    const formatTokenPrice = (priceUSD) => {
+    const formatTokenPrice = (priceUSD: number): string => {
       const rawDisplayPrice = displayPrice(priceUSD);
       const numericPrice =
         parseFloat(rawDisplayPrice.replace(/[^0-9.]/g, '')) / unitDivisor;
@@ -732,7 +827,9 @@ export const calculateModelPrice = ({
         ? formatTokenPrice(inputRatioPriceUSD * Number(record.cache_ratio))
         : null,
       createCachePrice: hasRatioValue(record.create_cache_ratio)
-        ? formatTokenPrice(inputRatioPriceUSD * Number(record.create_cache_ratio))
+        ? formatTokenPrice(
+            inputRatioPriceUSD * Number(record.create_cache_ratio),
+          )
         : null,
       imagePrice: hasRatioValue(record.image_ratio)
         ? formatTokenPrice(inputRatioPriceUSD * Number(record.image_ratio))
@@ -756,7 +853,7 @@ export const calculateModelPrice = ({
 
   if (record.quota_type === 1) {
     // 按次计费
-    const priceUSD = parseFloat(record.model_price) * usedGroupRatio;
+    const priceUSD = parseFloat(String(record.model_price)) * usedGroupRatio;
     const displayVal = displayPrice(priceUSD);
 
     return {
@@ -779,10 +876,10 @@ export const calculateModelPrice = ({
 };
 
 export const getModelPriceItems = (
-  priceData,
-  t,
+  priceData: CalculatedModelPrice,
+  t: HelperTranslator,
   quotaDisplayType = 'USD',
-) => {
+): ModelPriceItem[] => {
   if (priceData.isDynamicPricing) {
     return [
       {
@@ -840,10 +937,7 @@ export const getModelPriceItems = (
           value: priceData.audioOutputRatio,
           suffix: 'x',
         },
-      ].filter(
-        (item) =>
-          item.value !== null && item.value !== undefined && item.value !== '',
-      );
+      ].filter((item) => item.value !== null && item.value !== undefined);
     }
 
     const unitSuffix = ` / 1${priceData.unitLabel} Tokens`;
@@ -890,7 +984,10 @@ export const getModelPriceItems = (
         value: priceData.audioOutputPrice,
         suffix: unitSuffix,
       },
-    ].filter((item) => item.value !== null && item.value !== undefined && item.value !== '');
+    ].filter(
+      (item) =>
+        item.value !== null && item.value !== undefined && item.value !== '',
+    );
   }
 
   return [
@@ -900,33 +997,61 @@ export const getModelPriceItems = (
       value: priceData.price,
       suffix: ` / ${t('次')}`,
     },
-  ].filter((item) => item.value !== null && item.value !== undefined && item.value !== '');
+  ].filter(
+    (item) =>
+      item.value !== null && item.value !== undefined && item.value !== '',
+  );
 };
 
 // 格式化动态计费摘要（用于卡片视图，与 formatPriceInfo 风格统一）
-export const formatDynamicPriceSummary = (billingExpr, t, groupRatio = 1) => {
-  if (!billingExpr) return <span style={{ color: 'var(--semi-color-text-1)' }}>{t('动态计费')}</span>;
+export const formatDynamicPriceSummary = (
+  billingExpr: string | null | undefined,
+  t: HelperTranslator,
+  groupRatio = 1,
+): ReactElement => {
+  if (!billingExpr)
+    return (
+      <span style={{ color: 'var(--semi-color-text-1)' }}>{t('动态计费')}</span>
+    );
 
   const quotaDisplayType = localStorage.getItem('quota_display_type') || 'USD';
   let symbol = '$';
   let rate = 1;
   try {
-    const s = JSON.parse(localStorage.getItem('status') || '{}');
+    const s: unknown = JSON.parse(localStorage.getItem('status') || '{}');
     if (quotaDisplayType === 'CNY') {
       symbol = '¥';
-      rate = s?.usd_exchange_rate || 7;
+      rate =
+        s &&
+        typeof s === 'object' &&
+        'usd_exchange_rate' in s &&
+        typeof s.usd_exchange_rate === 'number'
+          ? s.usd_exchange_rate || 7
+          : 7;
     } else if (quotaDisplayType === 'CUSTOM') {
-      symbol = s?.custom_currency_symbol || '¤';
-      rate = s?.custom_currency_exchange_rate || 1;
+      symbol =
+        s &&
+        typeof s === 'object' &&
+        'custom_currency_symbol' in s &&
+        typeof s.custom_currency_symbol === 'string'
+          ? s.custom_currency_symbol || '¤'
+          : '¤';
+      rate =
+        s &&
+        typeof s === 'object' &&
+        'custom_currency_exchange_rate' in s &&
+        typeof s.custom_currency_exchange_rate === 'number'
+          ? s.custom_currency_exchange_rate || 1
+          : 1;
     }
-  } catch (e) {}
+  } catch {}
 
   const gr = groupRatio || 1;
   const exprBody = billingExpr.replace(/^v\d+:/, '');
   const tierMatches = exprBody.match(/tier\(/g) || [];
   const tierCount = tierMatches.length;
 
-  const varCoeffs = {};
+  const varCoeffs: Record<string, number> = {};
   const varRe = new RegExp(BILLING_VAR_REGEX.source, 'g');
   let vm;
   while ((vm = varRe.exec(exprBody)) !== null) {
@@ -934,9 +1059,14 @@ export const formatDynamicPriceSummary = (billingExpr, t, groupRatio = 1) => {
   }
   const hasCoeffs = 'p' in varCoeffs || 'c' in varCoeffs;
 
-  const varLabels = BILLING_PRICING_VARS.map((v) => [v.key, v.label]);
+  const varLabels: [string, string][] = BILLING_PRICING_VARS.map((v) => [
+    v.key,
+    v.label,
+  ]);
 
-  const hasTimeCondition = /\b(?:hour|minute|weekday|month|day)\(/.test(exprBody);
+  const hasTimeCondition = /\b(?:hour|minute|weekday|month|day)\(/.test(
+    exprBody,
+  );
   const hasRequestCondition = /\b(?:param|header)\(/.test(exprBody);
 
   const tags = [];
@@ -961,42 +1091,46 @@ export const formatDynamicPriceSummary = (billingExpr, t, groupRatio = 1) => {
         </>
       )}
       {(tierCount > 1 || hasTimeCondition || hasRequestCondition) && (
-      <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-        <span
-          style={{
-            display: 'inline-block',
-            padding: '1px 6px',
-            borderRadius: 4,
-            fontSize: 11,
-            background: 'var(--semi-color-warning-light-default)',
-            color: 'var(--semi-color-warning)',
-          }}
-        >
-          {t('动态计费')}
-        </span>
-        {tags.map((tag) => (
+        <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           <span
-            key={tag}
             style={{
               display: 'inline-block',
               padding: '1px 6px',
               borderRadius: 4,
               fontSize: 11,
-              background: 'var(--semi-color-fill-1)',
-              color: 'var(--semi-color-text-2)',
+              background: 'var(--semi-color-warning-light-default)',
+              color: 'var(--semi-color-warning)',
             }}
           >
-            {tag}
+            {t('动态计费')}
           </span>
-        ))}
-      </span>
+          {tags.map((tag) => (
+            <span
+              key={tag}
+              style={{
+                display: 'inline-block',
+                padding: '1px 6px',
+                borderRadius: 4,
+                fontSize: 11,
+                background: 'var(--semi-color-fill-1)',
+                color: 'var(--semi-color-text-2)',
+              }}
+            >
+              {tag}
+            </span>
+          ))}
+        </span>
       )}
     </>
   );
 };
 
 // 格式化价格信息（用于卡片视图）
-export const formatPriceInfo = (priceData, t, quotaDisplayType = 'USD') => {
+export const formatPriceInfo = (
+  priceData: CalculatedModelPrice,
+  t: HelperTranslator,
+  quotaDisplayType = 'USD',
+): ReactElement => {
   const items = getModelPriceItems(priceData, t, quotaDisplayType);
   return (
     <>
@@ -1023,7 +1157,7 @@ export const createCardProPagination = ({
   pageSizeOpts = [10, 20, 50, 100],
   showSizeChanger = true,
   t = (key) => key,
-}) => {
+}: CardProPaginationOptions): ReactElement | null => {
   if (!total || total <= 0) return null;
 
   const start = (currentPage - 1) * pageSize + 1;
@@ -1073,7 +1207,7 @@ const DEFAULT_PRICING_FILTERS = {
   filterVendor: 'all',
   filterTag: 'all',
   currentPage: 1,
-};
+} as const;
 
 // 重置模型定价筛选条件
 export const resetPricingFilters = ({
@@ -1089,7 +1223,7 @@ export const resetPricingFilters = ({
   setFilterTag,
   setCurrentPage,
   setTokenUnit,
-}) => {
+}: PricingFilterResetActions): void => {
   handleChange?.(DEFAULT_PRICING_FILTERS.search);
   setShowWithRecharge?.(DEFAULT_PRICING_FILTERS.showWithRecharge);
   setCurrency?.(DEFAULT_PRICING_FILTERS.currency);

@@ -23,20 +23,23 @@ import { useTranslation } from 'react-i18next';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 import { useSetTheme, useTheme, useActualTheme } from '../../context/Theme';
-import {
-  getLogo,
-  getSystemName,
-  API,
-  showError,
-  showSuccess,
-} from '../../helpers';
+import { getLogo, getSystemName, API, showSuccess } from '../../helpers';
 import { normalizeLanguage } from '../../i18n/language';
-import { getAuthBundle, getAuthUser, logout } from '../../helpers/authSession';
+import { logout } from '../../helpers/authSession';
+import type { HeaderNavModules } from '../../types/dashboard-hooks';
 import { useIsMobile } from './useIsMobile';
 import { useSidebarCollapsed } from './useSidebarCollapsed';
 import { useMinimumLoadingTime } from './useMinimumLoadingTime';
 
-export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
+export interface HeaderBarOptions {
+  onMobileMenuToggle: () => void;
+  drawerOpen: boolean;
+}
+
+export const useHeaderBar = ({
+  onMobileMenuToggle,
+  drawerOpen,
+}: HeaderBarOptions) => {
   const { t, i18n } = useTranslation();
   const [userState, userDispatch] = useContext(UserContext);
   const [statusState] = useContext(StatusContext);
@@ -44,7 +47,9 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
   const [collapsed, toggleCollapsed] = useSidebarCollapsed();
   const [logoLoaded, setLogoLoaded] = useState(false);
   const navigate = useNavigate();
-  const [currentLang, setCurrentLang] = useState(normalizeLanguage(i18n.language));
+  const [currentLang, setCurrentLang] = useState(
+    normalizeLanguage(i18n.language),
+  );
   const location = useLocation();
 
   const loading = statusState?.status === undefined;
@@ -58,17 +63,22 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
   const isSelfUseMode = statusState?.status?.self_use_mode_enabled || false;
   const docsLink = statusState?.status?.docs_link || '';
   const isDemoSiteMode = statusState?.status?.demo_site_enabled || false;
-  // 二进制里没打进新版产物（web/dist/next）时不提供切换入口
-  const nextUiAvailable = statusState?.status?.next_ui_available || false;
 
   // 获取顶栏模块配置
   const headerNavModulesConfig = statusState?.status?.HeaderNavModules;
 
   // 使用useMemo确保headerNavModules正确响应statusState变化
-  const headerNavModules = useMemo(() => {
+  const headerNavModules = useMemo<HeaderNavModules | null>(() => {
     if (headerNavModulesConfig) {
       try {
-        const modules = JSON.parse(headerNavModulesConfig);
+        const parsed: unknown = JSON.parse(headerNavModulesConfig);
+        if (
+          parsed === null ||
+          typeof parsed !== 'object' ||
+          Array.isArray(parsed)
+        )
+          return null;
+        const modules: HeaderNavModules = { ...parsed };
 
         // 处理向后兼容性：如果pricing是boolean，转换为对象格式
         if (typeof modules.pricing === 'boolean') {
@@ -90,8 +100,9 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
   // 获取模型广场权限配置
   const pricingRequireAuth = useMemo(() => {
     if (headerNavModules?.pricing) {
-      return typeof headerNavModules.pricing === 'object'
-        ? headerNavModules.pricing.requireAuth
+      const pricing = headerNavModules.pricing;
+      return typeof pricing === 'object' && pricing !== null
+        ? Boolean('requireAuth' in pricing && pricing.requireAuth)
         : false; // 默认不需要登录
     }
     return false; // 默认不需要登录
@@ -100,8 +111,9 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
   // 新增：排行榜页鉴权配置（新版 rankings.requireAuth）
   const rankingsRequireAuth = useMemo(() => {
     if (headerNavModules?.rankings) {
-      return typeof headerNavModules.rankings === 'object'
-        ? headerNavModules.rankings.requireAuth === true
+      const rankings = headerNavModules.rankings;
+      return typeof rankings === 'object' && rankings !== null
+        ? 'requireAuth' in rankings && rankings.requireAuth === true
         : false;
     }
     return false; // 默认不需要登录
@@ -130,14 +142,14 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
       if (cw) {
         cw.postMessage({ themeMode: actualTheme }, '*');
       }
-    } catch (e) {
+    } catch {
       // Silently ignore cross-origin or access errors
     }
   }, [actualTheme]);
 
   // Language change effect
   useEffect(() => {
-    const handleLanguageChanged = (lng) => {
+    const handleLanguageChanged = (lng: string) => {
       const normalizedLang = normalizeLanguage(lng);
       setCurrentLang(normalizedLang);
       try {
@@ -146,7 +158,7 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
         if (cw) {
           cw.postMessage({ lang: normalizedLang }, '*');
         }
-      } catch (e) {
+      } catch {
         // Silently ignore cross-origin or access errors
       }
     };
@@ -166,26 +178,36 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
   }, [navigate, t, userDispatch]);
 
   const handleLanguageChange = useCallback(
-    async (lang) => {
+    async (lang: string) => {
       // Change language immediately for responsive UX
       const previousLang = normalizeLanguage(i18n.language);
-      i18n.changeLanguage(lang);
+      void i18n.changeLanguage(lang);
       localStorage.setItem('i18nextLng', lang);
 
       // If user is logged in, save preference to backend
       if (userState?.user?.id) {
         try {
-          const res = await API.put('/api/user/self', {
+          const res = await API.put<{ success: boolean }>('/api/user/self', {
             language: lang,
           });
           if (res.data.success) {
             // Keep user preference and local cache in sync so route changes
             // don't reapply an older remembered language.
-            let settings = {};
+            let settings: Record<string, unknown> = {};
             if (userState?.user?.setting) {
               try {
-                settings = JSON.parse(userState.user.setting) || {};
-              } catch (e) {
+                // Retain JSON.parse's existing coercion without claiming the result is typed.
+                const parsed: unknown = JSON.parse(
+                  userState.user.setting as string,
+                );
+                if (
+                  parsed !== null &&
+                  typeof parsed === 'object' &&
+                  !Array.isArray(parsed)
+                ) {
+                  settings = { ...parsed };
+                }
+              } catch {
                 settings = {};
               }
             }
@@ -204,44 +226,29 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
           }
         } catch (error) {
           if (previousLang) {
-            i18n.changeLanguage(previousLang);
+            void i18n.changeLanguage(previousLang);
             localStorage.setItem('i18nextLng', previousLang);
           }
-          console.error('Failed to save language preference:', error);
+          console.error(
+            'Failed to save language preference:',
+            error instanceof Error ? error.message : 'Unknown error',
+          );
         }
       }
     },
     [i18n, userState, userDispatch],
   );
 
-  // zhaoyj add: 切到新版界面。偏好要先落库再整页跳转，否则新版入口判定仍按旧偏好
-  // 把用户拽回旧版。同域跳转带着 refresh cookie，不需要重新登录。
-  const handleSwitchToNextUi = useCallback(async () => {
-    if (!userState?.user?.id) {
-      return;
-    }
-    try {
-      const res = await API.put('/api/user/self', { ui_variant: 'next' });
-      if (!res.data.success) {
-        showError(res.data.message || t('切换失败，请重试'));
-        return;
-      }
-      window.location.href = '/next/';
-    } catch (error) {
-      showError(t('切换失败，请重试'));
-      console.error('Failed to save ui variant preference:', error);
-    }
-  }, [userState, t]);
-
+  // zhaoyj add: 界面是全站部署决策，入口页分流由系统默认界面决定；个人菜单不再提供切换。
   const handleThemeToggle = useCallback(
-    (newTheme) => {
+    (newTheme: unknown) => {
       if (
         !newTheme ||
         (newTheme !== 'light' && newTheme !== 'dark' && newTheme !== 'auto')
       ) {
         return;
       }
-      setTheme(newTheme);
+      setTheme?.(newTheme);
     },
     [setTheme],
   );
@@ -270,7 +277,6 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
     isSelfUseMode,
     docsLink,
     isDemoSiteMode,
-    nextUiAvailable,
     isConsoleRoute,
     theme,
     drawerOpen,
@@ -281,7 +287,6 @@ export const useHeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
     // Actions
     logout: logoutUser,
     handleLanguageChange,
-    handleSwitchToNextUi,
     handleThemeToggle,
     handleMobileMenuToggle,
     navigate,

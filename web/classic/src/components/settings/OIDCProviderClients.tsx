@@ -31,8 +31,25 @@ import {
   TextArea,
   Typography,
 } from '@douyinfe/semi-ui';
-import { IconCopy, IconDelete, IconPlus, IconRefresh } from '@douyinfe/semi-icons';
+import {
+  IconCopy,
+  IconDelete,
+  IconPlus,
+  IconRefresh,
+} from '@douyinfe/semi-icons';
 import { API, copy, showError, showSuccess } from '../../helpers';
+
+import type { TFunction } from 'i18next';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { OIDCClient } from '../../types/settings-components';
+import {
+  isOIDCClient,
+  isStringList,
+  isSettingsRecord,
+  readSettingsResponse,
+  settingsErrorMessage,
+} from './settingsData';
+import { isList } from '../../services/dto';
 
 const EMPTY_FORM = {
   name: '',
@@ -42,11 +59,17 @@ const EMPTY_FORM = {
   enabled: true,
 };
 
-const OIDCProviderClients = ({ t, serverAddress }) => {
-  const [clients, setClients] = useState([]);
+const OIDCProviderClients = ({
+  t,
+  serverAddress,
+}: {
+  t: TFunction;
+  serverAddress?: string;
+}) => {
+  const [clients, setClients] = useState<OIDCClient[]>([]);
   const [loading, setLoading] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
-  const [editing, setEditing] = useState(null);
+  const [editing, setEditing] = useState<OIDCClient | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [newSecret, setNewSecret] = useState('');
@@ -56,20 +79,24 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
     setLoading(true);
     try {
       const res = await API.get('/api/oidc/clients/');
-      if (res.data?.success) {
-        setClients(res.data.data || []);
+      const body = readSettingsResponse(
+        res.data,
+        (value): value is OIDCClient[] => isList(value, isOIDCClient),
+      );
+      if (body.success) {
+        setClients(body.data || []);
       } else {
-        showError(res.data?.message || t('加载失败'));
+        showError(body.message || t('加载失败'));
       }
     } catch (error) {
-      showError(error.response?.data?.message || t('加载失败'));
+      showError(settingsErrorMessage(error, t('加载失败'), true));
     } finally {
       setLoading(false);
     }
   }, [t]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const openCreate = () => {
@@ -78,7 +105,7 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
     setModalVisible(true);
   };
 
-  const openEdit = (client) => {
+  const openEdit = (client: OIDCClient) => {
     setEditing(client);
     setForm({
       name: client.name,
@@ -115,24 +142,30 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
       const res = editing
         ? await API.put(`/api/oidc/clients/${editing.id}`, payload)
         : await API.post('/api/oidc/clients/', payload);
-      if (!res.data?.success) {
-        showError(res.data?.message || t('保存失败'));
+      const body = readSettingsResponse(res.data);
+      if (!body.success) {
+        showError(body.message || t('保存失败'));
         return;
       }
       setModalVisible(false);
       showSuccess(t('保存成功'));
-      if (!editing && res.data.data?.client_secret) {
-        setNewSecret(res.data.data.client_secret);
+      if (
+        !editing &&
+        isSettingsRecord(body.data) &&
+        typeof body.data.client_secret === 'string' &&
+        body.data.client_secret
+      ) {
+        setNewSecret(body.data.client_secret);
       }
       await load();
     } catch (error) {
-      showError(error.response?.data?.message || t('保存失败'));
+      showError(settingsErrorMessage(error, t('保存失败'), true));
     } finally {
       setSaving(false);
     }
   };
 
-  const toggleEnabled = async (client, enabled) => {
+  const toggleEnabled = async (client: OIDCClient, enabled: boolean) => {
     try {
       const res = await API.put(`/api/oidc/clients/${client.id}`, {
         name: client.name,
@@ -141,56 +174,64 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
         public: client.public,
         enabled,
       });
-      if (!res.data?.success) {
-        showError(res.data?.message || t('保存失败'));
+      const body = readSettingsResponse(res.data);
+      if (!body.success) {
+        showError(body.message || t('保存失败'));
         return;
       }
       await load();
     } catch (error) {
-      showError(error.response?.data?.message || t('保存失败'));
+      showError(settingsErrorMessage(error, t('保存失败'), true));
     }
   };
 
-  const remove = (client) => {
+  const remove = (client: OIDCClient) => {
     Modal.confirm({
       title: t('删除 OIDC 客户端'),
       content: t('删除后该应用将无法再通过本实例登录，确定继续吗？'),
       onOk: async () => {
         try {
           const res = await API.delete(`/api/oidc/clients/${client.id}`);
-          if (!res.data?.success) {
-            showError(res.data?.message || t('删除失败'));
+          const body = readSettingsResponse(res.data);
+          if (!body.success) {
+            showError(body.message || t('删除失败'));
             return;
           }
           showSuccess(t('删除成功'));
           await load();
         } catch (error) {
-          showError(error.response?.data?.message || t('删除失败'));
+          showError(settingsErrorMessage(error, t('删除失败'), true));
         }
       },
     });
   };
 
-  const resetSecret = (client) => {
+  const resetSecret = (client: OIDCClient) => {
     Modal.confirm({
       title: t('重置客户端密钥'),
       content: t('旧密钥将立即失效，确定继续吗？'),
       onOk: async () => {
         try {
           const res = await API.post(`/api/oidc/clients/${client.id}/secret`);
-          if (!res.data?.success) {
-            showError(res.data?.message || t('重置失败'));
+          const body = readSettingsResponse(res.data);
+          if (!body.success) {
+            showError(body.message || t('重置失败'));
             return;
           }
-          setNewSecret(res.data.data?.client_secret || '');
+          setNewSecret(
+            isSettingsRecord(body.data) &&
+              typeof body.data.client_secret === 'string'
+              ? body.data.client_secret
+              : '',
+          );
         } catch (error) {
-          showError(error.response?.data?.message || t('重置失败'));
+          showError(settingsErrorMessage(error, t('重置失败'), true));
         }
       },
     });
   };
 
-  const columns = [
+  const columns: ColumnProps<OIDCClient>[] = [
     {
       title: t('名称'),
       dataIndex: 'name',
@@ -200,12 +241,12 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
       title: 'Client ID',
       dataIndex: 'client_id',
       width: 260,
-      render: (value) => (
+      render: (_value: unknown, record) => (
         <Typography.Text
-          copyable={{ content: value }}
+          copyable={{ content: record.client_id }}
           className='font-mono text-xs'
         >
-          {value}
+          {record.client_id}
         </Typography.Text>
       ),
     },
@@ -213,9 +254,9 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
       title: t('回调地址'),
       dataIndex: 'redirect_uris',
       ellipsis: true,
-      render: (value) => (
+      render: (_value: unknown, record) => (
         <Typography.Text ellipsis={{ showTooltip: true }} className='text-xs'>
-          {(value || []).join(', ')}
+          {(record.redirect_uris || []).join(', ')}
         </Typography.Text>
       ),
     },
@@ -223,9 +264,9 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
       title: t('类型'),
       dataIndex: 'public',
       width: 100,
-      render: (value) => (
-        <Tag size='small' color={value ? 'blue' : 'green'}>
-          {value ? t('公共客户端') : t('机密客户端')}
+      render: (_value: unknown, record) => (
+        <Tag size='small' color={record.public ? 'blue' : 'green'}>
+          {record.public ? t('公共客户端') : t('机密客户端')}
         </Tag>
       ),
     },
@@ -233,11 +274,13 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
       title: t('启用'),
       dataIndex: 'enabled',
       width: 80,
-      render: (value, record) => (
+      render: (_value: unknown, record) => (
         <Switch
           size='small'
-          checked={Boolean(value)}
-          onChange={(checked) => toggleEnabled(record, checked)}
+          checked={Boolean(record.enabled)}
+          onChange={(checked) => {
+            void toggleEnabled(record, checked);
+          }}
         />
       ),
     },
@@ -246,7 +289,11 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
       width: 220,
       render: (_, record) => (
         <div className='flex items-center gap-1'>
-          <Button size='small' theme='borderless' onClick={() => openEdit(record)}>
+          <Button
+            size='small'
+            theme='borderless'
+            onClick={() => openEdit(record)}
+          >
             {t('编辑')}
           </Button>
           {!record.public && (
@@ -311,7 +358,9 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
             <div className='mb-1 text-sm'>{t('名称')}</div>
             <Input
               value={form.name}
-              onChange={(value) => setForm((prev) => ({ ...prev, name: value }))}
+              onChange={(value) =>
+                setForm((prev) => ({ ...prev, name: value }))
+              }
               placeholder={t('例如：内部 Wiki')}
             />
           </div>
@@ -339,7 +388,10 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
                 label: scope,
               }))}
               onChange={(value) =>
-                setForm((prev) => ({ ...prev, scopes: value }))
+                setForm((prev) => ({
+                  ...prev,
+                  scopes: isStringList(value) ? value : prev.scopes,
+                }))
               }
               style={{ width: '100%' }}
             />
@@ -347,7 +399,10 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
           <Checkbox
             checked={form.public}
             onChange={(e) =>
-              setForm((prev) => ({ ...prev, public: e.target.checked }))
+              setForm((prev) => ({
+                ...prev,
+                public: e.target.checked === true,
+              }))
             }
           >
             {t('公共客户端（不使用密钥，必须启用 PKCE）')}
@@ -374,9 +429,11 @@ const OIDCProviderClients = ({ t, serverAddress }) => {
           <Input value={newSecret} readOnly className='font-mono' />
           <Button
             icon={<IconCopy />}
-            onClick={async () => {
-              await copy(newSecret);
-              showSuccess(t('已复制'));
+            onClick={() => {
+              void (async () => {
+                await copy(newSecret);
+                showSuccess(t('已复制'));
+              })();
             }}
           />
         </div>

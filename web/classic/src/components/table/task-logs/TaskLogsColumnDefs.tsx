@@ -18,6 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { TFunction } from 'i18next';
+import type { TaskLogRow, LogColumn } from '../../../types/logs';
+import { readAudioClips } from '../../../types/logs';
+import type { TaskLogsData } from '../../../hooks/task-logs/useTaskLogsData';
 import { Progress, Tag, Tooltip, Typography } from '@douyinfe/semi-ui';
 import {
   Music,
@@ -30,8 +34,6 @@ import {
   XCircle,
   Loader,
   List,
-  Hash,
-  Video,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -61,10 +63,10 @@ const colors = [
   'teal',
   'violet',
   'yellow',
-];
+] as const;
 
 // Render functions
-const renderTimestamp = (timestampInSeconds) => {
+const renderTimestamp = (timestampInSeconds: number) => {
   const date = new Date(timestampInSeconds * 1000); // 从秒转换为毫秒
 
   const year = date.getFullYear(); // 获取年份
@@ -77,7 +79,7 @@ const renderTimestamp = (timestampInSeconds) => {
   return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`; // 格式化输出
 };
 
-function renderDuration(submit_time, finishTime) {
+function renderDuration(submit_time: number, finishTime: number) {
   if (!submit_time || !finishTime) return 'N/A';
   const durationSec = finishTime - submit_time;
   const color = durationSec > 60 ? 'red' : 'green';
@@ -90,7 +92,7 @@ function renderDuration(submit_time, finishTime) {
   );
 }
 
-const renderType = (type, t) => {
+const renderType = (type: string, t: TFunction) => {
   switch (type) {
     case 'MUSIC':
       return (
@@ -143,8 +145,8 @@ const renderType = (type, t) => {
   }
 };
 
-const renderPlatform = (platform, t) => {
-  let option = CHANNEL_OPTIONS.find(
+const renderPlatform = (platform: string, t: TFunction) => {
+  const option = CHANNEL_OPTIONS.find(
     (opt) => String(opt.value) === String(platform),
   );
   if (option) {
@@ -170,7 +172,7 @@ const renderPlatform = (platform, t) => {
   }
 };
 
-const renderStatus = (type, t) => {
+const renderStatus = (type: string, t: TFunction) => {
   switch (type) {
     case 'SUCCESS':
       return (
@@ -233,6 +235,17 @@ const renderStatus = (type, t) => {
   }
 };
 
+type TaskLogColumnsOptions = Pick<
+  TaskLogsData,
+  't' | 'COLUMN_KEYS' | 'copyText' | 'openContentModal' | 'isAdminUser'
+> &
+  Partial<
+    Pick<
+      TaskLogsData,
+      'openVideoModal' | 'openAudioModal' | 'openArtifactsModal'
+    >
+  >;
+
 export const getTaskLogsColumns = ({
   t,
   COLUMN_KEYS,
@@ -242,13 +255,14 @@ export const getTaskLogsColumns = ({
   openVideoModal,
   openAudioModal,
   openArtifactsModal,
-}) => {
+}: TaskLogColumnsOptions): LogColumn<TaskLogRow>[] => {
   return [
     {
       key: COLUMN_KEYS.SUBMIT_TIME,
       title: t('提交时间'),
       dataIndex: 'submit_time',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.submit_time;
         return <div>{text ? renderTimestamp(text) : '-'}</div>;
       },
     },
@@ -256,7 +270,8 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.FINISH_TIME,
       title: t('结束时间'),
       dataIndex: 'finish_time',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.finish_time;
         return <div>{text ? renderTimestamp(text) : '-'}</div>;
       },
     },
@@ -264,7 +279,8 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.DURATION,
       title: t('花费时间'),
       dataIndex: 'finish_time',
-      render: (finish, record) => {
+      render: (_value, record) => {
+        const finish = record.finish_time;
         return <>{finish ? renderDuration(record.submit_time, finish) : '-'}</>;
       },
     },
@@ -272,15 +288,16 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.CHANNEL,
       title: t('渠道'),
       dataIndex: 'channel_id',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.channel_id;
         return isAdminUser ? (
           <div>
             <Tag
-              color={colors[parseInt(text) % colors.length]}
+              color={colors[parseInt(String(text)) % colors.length]}
               size='large'
               shape='circle'
               onClick={() => {
-                copyText(text);
+                void copyText(text);
               }}
             >
               {text}
@@ -295,22 +312,18 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.USERNAME,
       title: t('用户'),
       dataIndex: 'username',
-      render: (userId, record, index) => {
+      render: (_value, record) => {
+        const userId = record.username;
         if (!isAdminUser) {
           return <></>;
         }
         const displayText = String(record.username || userId || '?');
         return (
           <Space>
-            <Avatar
-              size='extra-small'
-              color={stringToColor(displayText)}
-            >
+            <Avatar size='extra-small' color={stringToColor(displayText)}>
               {displayText.slice(0, 1)}
             </Avatar>
-            <Typography.Text>
-              {displayText}
-            </Typography.Text>
+            <Typography.Text>{displayText}</Typography.Text>
           </Space>
         );
       },
@@ -319,7 +332,8 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.PLATFORM,
       title: t('平台'),
       dataIndex: 'platform',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.platform;
         return <div>{renderPlatform(text, t)}</div>;
       },
     },
@@ -327,7 +341,8 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.TYPE,
       title: t('类型'),
       dataIndex: 'action',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.action;
         return <div>{renderType(text, t)}</div>;
       },
     },
@@ -335,7 +350,8 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.TASK_ID,
       title: t('任务ID'),
       dataIndex: 'task_id',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.task_id;
         return (
           <Typography.Text
             ellipsis={{ showTooltip: true }}
@@ -352,7 +368,8 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.TASK_STATUS,
       title: t('任务状态'),
       dataIndex: 'status',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.status;
         return <div>{renderStatus(text, t)}</div>;
       },
     },
@@ -360,17 +377,18 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.PROGRESS,
       title: t('进度'),
       dataIndex: 'progress',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.progress;
         return (
           <div>
-            {isNaN(text?.replace('%', '')) ? (
+            {isNaN(Number(text?.replace('%', ''))) ? (
               text || '-'
             ) : (
               <Progress
                 stroke={
                   record.status === 'FAILURE'
                     ? 'var(--semi-color-warning)'
-                    : null
+                    : undefined
                 }
                 percent={text ? parseInt(text.replace('%', '')) : 0}
                 showInfo={true}
@@ -386,7 +404,7 @@ export const getTaskLogsColumns = ({
       key: COLUMN_KEYS.ARTIFACTS,
       title: t('产物'),
       dataIndex: 'task_id',
-      render: (text, record) => {
+      render: (_value, record) => {
         // 结果已在 API 响应中直接返回且未持久化
         if (record.status === 'SUCCESS' && record.result_discarded === true) {
           return (
@@ -416,20 +434,22 @@ export const getTaskLogsColumns = ({
       title: t('详情'),
       dataIndex: 'fail_reason',
       fixed: 'right',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.fail_reason;
         // Suno audio preview
+        const audioClips = readAudioClips(record.data);
         const isSunoSuccess =
           record.platform === 'suno' &&
           record.status === 'SUCCESS' &&
           Array.isArray(record.data) &&
-          record.data.some((c) => c.audio_url);
+          audioClips.some((clip) => clip.audio_url);
         if (isSunoSuccess) {
           return (
             <a
               href='#'
               onClick={(e) => {
                 e.preventDefault();
-                openAudioModal(record.data);
+                openAudioModal?.(audioClips);
               }}
             >
               {t('点击预览音乐')}
@@ -446,14 +466,15 @@ export const getTaskLogsColumns = ({
           record.action === TASK_ACTION_REMIX_GENERATE;
         const isSuccess = record.status === 'SUCCESS';
         const resultUrl = record.result_url;
-        const hasResultUrl = typeof resultUrl === 'string' && /^https?:\/\//.test(resultUrl);
+        const hasResultUrl =
+          typeof resultUrl === 'string' && /^https?:\/\//.test(resultUrl);
         if (isSuccess && isVideoTask && hasResultUrl) {
           return (
             <a
               href='#'
               onClick={(e) => {
                 e.preventDefault();
-                openVideoModal(resultUrl);
+                openVideoModal?.(resultUrl);
               }}
             >
               {t('点击预览视频')}

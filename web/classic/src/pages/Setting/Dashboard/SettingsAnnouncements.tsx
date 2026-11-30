@@ -17,63 +17,102 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
-import {
-  Button,
-  Space,
-  Table,
-  Form,
-  Typography,
-  Empty,
-  Divider,
-  Modal,
-  Tag,
-  Switch,
-  TextArea,
-  Tooltip,
-} from '@douyinfe/semi-ui';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import { Plus, Edit, Trash2, Save, Bell, Maximize2 } from 'lucide-react';
+import {
+  Button,
+  Divider,
+  Empty,
+  Form,
+  Modal,
+  Space,
+  Switch,
+  Table,
+  Tag,
+  TextArea,
+  Tooltip,
+  Typography,
+} from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  ColumnProps,
+  RowSelection,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import { Bell, Edit, Maximize2, Plus, Save, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
+  formatDateTimeString,
+  getRelativeTime,
   showError,
   showSuccess,
-  getRelativeTime,
-  formatDateTimeString,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import { isObject } from '../../../services/dto';
+import type {
+  DashboardAnnouncement,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
-const SettingsAnnouncements = ({ options, refresh }) => {
+function isDashboardAnnouncement(
+  value: unknown,
+): value is Omit<DashboardAnnouncement, 'id'> & { id?: number } {
+  return (
+    isObject(value) &&
+    (value.id === undefined || typeof value.id === 'number') &&
+    typeof value.content === 'string' &&
+    typeof value.publishDate === 'string' &&
+    typeof value.type === 'string' &&
+    (value.extra === undefined || typeof value.extra === 'string')
+  );
+}
+
+interface AnnouncementFormValues {
+  content: string;
+  publishDate: Date | string | null;
+  type: string;
+  extra: string;
+}
+
+const SettingsAnnouncements = ({ options, refresh }: SettingsPageProps) => {
   const { t } = useTranslation();
 
-  const [announcementsList, setAnnouncementsList] = useState([]);
+  const [announcementsList, setAnnouncementsList] = useState<
+    DashboardAnnouncement[]
+  >([]);
   const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showContentModal, setShowContentModal] = useState(false);
-  const [deletingAnnouncement, setDeletingAnnouncement] = useState(null);
-  const [editingAnnouncement, setEditingAnnouncement] = useState(null);
+  const [deletingAnnouncement, setDeletingAnnouncement] =
+    useState<DashboardAnnouncement | null>(null);
+  const [editingAnnouncement, setEditingAnnouncement] =
+    useState<DashboardAnnouncement | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
-  const [announcementForm, setAnnouncementForm] = useState({
-    content: '',
-    publishDate: new Date(),
-    type: 'default',
-    extra: '',
-  });
+  const [announcementForm, setAnnouncementForm] =
+    useState<AnnouncementFormValues>({
+      content: '',
+      publishDate: new Date(),
+      type: 'default',
+      extra: '',
+    });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<(string | number)[]>(
+    [],
+  );
 
   // 面板启用状态
   const [panelEnabled, setPanelEnabled] = useState(true);
 
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<AnnouncementFormValues> | null>(null);
 
   const typeOptions = [
     { value: 'default', label: t('默认') },
@@ -83,8 +122,11 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     { value: 'error', label: t('错误') },
   ];
 
-  const getTypeColor = (type) => {
-    const colorMap = {
+  const getTypeColor = (type: string) => {
+    const colorMap: Record<
+      string,
+      'grey' | 'blue' | 'green' | 'orange' | 'red'
+    > = {
       default: 'grey',
       ongoing: 'blue',
       success: 'green',
@@ -94,12 +136,12 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     return colorMap[type] || 'grey';
   };
 
-  const columns = [
+  const columns: ColumnProps<DashboardAnnouncement>[] = [
     {
       title: t('内容'),
       dataIndex: 'content',
       key: 'content',
-      render: (text) => (
+      render: (text: string) => (
         <Tooltip content={text} position='topLeft' showArrow>
           <div
             style={{
@@ -119,7 +161,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
       dataIndex: 'publishDate',
       key: 'publishDate',
       width: 180,
-      render: (publishDate) => (
+      render: (publishDate: string) => (
         <div>
           <div style={{ fontWeight: 'bold' }}>
             {getRelativeTime(publishDate)}
@@ -141,7 +183,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
       dataIndex: 'type',
       key: 'type',
       width: 100,
-      render: (type) => (
+      render: (type: string) => (
         <Tag color={getTypeColor(type)} shape='circle'>
           {typeOptions.find((opt) => opt.value === type)?.label || type}
         </Tag>
@@ -151,7 +193,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
       title: t('说明'),
       dataIndex: 'extra',
       key: 'extra',
-      render: (text) => (
+      render: (text: string) => (
         <Tooltip content={text || '-'} showArrow>
           <div
             style={{
@@ -172,7 +214,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
       key: 'action',
       fixed: 'right',
       width: 150,
-      render: (text, record) => (
+      render: (text: string, record) => (
         <Space>
           <Button
             icon={<Edit size={14} />}
@@ -197,15 +239,15 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     },
   ];
 
-  const updateOption = async (key, value) => {
-    const res = await API.put('/api/option/', {
+  const updateOption = async (key: string, value: string) => {
+    const res = await API.put<SettingsMutationResponse>('/api/option/', {
       key,
       value,
     });
     const { success, message } = res.data;
     if (success) {
       showSuccess('系统公告已更新');
-      if (refresh) refresh();
+      if (refresh) void refresh();
     } else {
       showError(message);
     }
@@ -236,7 +278,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     setShowAnnouncementModal(true);
   };
 
-  const handleEditAnnouncement = (announcement) => {
+  const handleEditAnnouncement = (announcement: DashboardAnnouncement) => {
     setEditingAnnouncement(announcement);
     setAnnouncementForm({
       content: announcement.content,
@@ -249,7 +291,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     setShowAnnouncementModal(true);
   };
 
-  const handleDeleteAnnouncement = (announcement) => {
+  const handleDeleteAnnouncement = (announcement: DashboardAnnouncement) => {
     setDeletingAnnouncement(announcement);
     setShowDeleteModal(true);
   };
@@ -267,7 +309,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     setDeletingAnnouncement(null);
   };
 
-  const handleSaveAnnouncement = async () => {
+  const handleSaveAnnouncement = () => {
     if (!announcementForm.content || !announcementForm.publishDate) {
       showError('请填写完整的公告信息');
       return;
@@ -279,7 +321,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
       // 将publishDate转换为ISO字符串保存
       const formData = {
         ...announcementForm,
-        publishDate: announcementForm.publishDate.toISOString(),
+        publishDate: new Date(announcementForm.publishDate).toISOString(),
       };
 
       let newList;
@@ -306,21 +348,27 @@ const SettingsAnnouncements = ({ options, refresh }) => {
           : '公告已添加，请及时点击“保存设置”进行保存',
       );
     } catch (error) {
-      showError('操作失败: ' + error.message);
+      showError(
+        '操作失败: ' + (error instanceof Error ? error.message : String(error)),
+      );
     } finally {
       setModalLoading(false);
     }
   };
 
-  const parseAnnouncements = (announcementsStr) => {
+  const parseAnnouncements = (
+    announcementsStr: SettingsOptionValue | undefined,
+  ) => {
     if (!announcementsStr) {
       setAnnouncementsList([]);
       return;
     }
 
     try {
-      const parsed = JSON.parse(announcementsStr);
-      const list = Array.isArray(parsed) ? parsed : [];
+      const parsed: unknown = JSON.parse(String(announcementsStr));
+      const list = Array.isArray(parsed)
+        ? parsed.filter(isDashboardAnnouncement)
+        : [];
       // 确保每个项目都有id
       const listWithIds = list.map((item, index) => ({
         ...item,
@@ -350,22 +398,22 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     );
   }, [options['console_setting.announcements_enabled']]);
 
-  const handleToggleEnabled = async (checked) => {
+  const handleToggleEnabled = async (checked: boolean) => {
     const newValue = checked ? 'true' : 'false';
     try {
-      const res = await API.put('/api/option/', {
+      const res = await API.put<SettingsMutationResponse>('/api/option/', {
         key: 'console_setting.announcements_enabled',
         value: newValue,
       });
       if (res.data.success) {
         setPanelEnabled(checked);
         showSuccess(t('设置已保存'));
-        refresh?.();
+        void refresh?.();
       } else {
         showError(res.data.message);
       }
     } catch (err) {
-      showError(err.message);
+      showError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -425,7 +473,9 @@ const SettingsAnnouncements = ({ options, refresh }) => {
           </Button>
           <Button
             icon={<Save size={14} />}
-            onClick={submitAnnouncements}
+            onClick={() => {
+              void submitAnnouncements();
+            }}
             loading={loading}
             disabled={!hasChanges}
             type='secondary'
@@ -437,7 +487,12 @@ const SettingsAnnouncements = ({ options, refresh }) => {
 
         {/* 启用开关 */}
         <div className='order-1 md:order-2 flex items-center gap-2'>
-          <Switch checked={panelEnabled} onChange={handleToggleEnabled} />
+          <Switch
+            checked={panelEnabled}
+            onChange={(checked) => {
+              void handleToggleEnabled(checked);
+            }}
+          />
           <Text>{panelEnabled ? t('已启用') : t('已禁用')}</Text>
         </div>
       </div>
@@ -457,12 +512,12 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     return sortedList.slice(startIndex, endIndex);
   };
 
-  const rowSelection = {
+  const rowSelection: RowSelection<DashboardAnnouncement> = {
     selectedRowKeys,
-    onChange: (selectedRowKeys, selectedRows) => {
-      setSelectedRowKeys(selectedRowKeys);
+    onChange: (selectedRowKeys, _selectedRows) => {
+      setSelectedRowKeys(selectedRowKeys ?? []);
     },
-    onSelect: (record, selected, selectedRows) => {
+    onSelect: (record, selected, _selectedRows) => {
       console.log(`选择行: ${selected}`, record);
     },
     onSelectAll: (selected, selectedRows) => {
@@ -470,7 +525,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
     },
     getCheckboxProps: (record) => ({
       disabled: false,
-      name: record.id,
+      name: String(record.id),
     }),
   };
 
@@ -489,12 +544,12 @@ const SettingsAnnouncements = ({ options, refresh }) => {
             total: announcementsList.length,
             showSizeChanger: true,
             showQuickJumper: true,
-            pageSizeOptions: ['5', '10', '20', '50'],
+            pageSizeOpts: [5, 10, 20, 50],
             onChange: (page, size) => {
               setCurrentPage(page);
               setPageSize(size);
             },
-            onShowSizeChange: (current, size) => {
+            onPageSizeChange: (size: number) => {
               setCurrentPage(1);
               setPageSize(size);
             },
@@ -526,7 +581,7 @@ const SettingsAnnouncements = ({ options, refresh }) => {
         cancelText={t('取消')}
         confirmLoading={modalLoading}
       >
-        <Form
+        <Form<AnnouncementFormValues>
           layout='vertical'
           initValues={announcementForm}
           key={editingAnnouncement ? editingAnnouncement.id : 'new'}
@@ -559,15 +614,20 @@ const SettingsAnnouncements = ({ options, refresh }) => {
             type='dateTime'
             rules={[{ required: true, message: t('请选择发布日期') }]}
             onChange={(value) =>
-              setAnnouncementForm({ ...announcementForm, publishDate: value })
+              setAnnouncementForm({
+                ...announcementForm,
+                publishDate: Array.isArray(value)
+                  ? (value[0] ?? null)
+                  : (value ?? null),
+              })
             }
           />
           <Form.Select
             field='type'
             label={t('公告类型')}
             optionList={typeOptions}
-            onChange={(value) =>
-              setAnnouncementForm({ ...announcementForm, type: value })
+            onChange={(value: unknown) =>
+              setAnnouncementForm({ ...announcementForm, type: String(value) })
             }
           />
           <Form.Input
@@ -591,7 +651,6 @@ const SettingsAnnouncements = ({ options, refresh }) => {
         }}
         okText={t('确认删除')}
         cancelText={t('取消')}
-        type='warning'
         okButtonProps={{
           type: 'danger',
           theme: 'solid',

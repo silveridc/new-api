@@ -18,23 +18,28 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useState, useEffect } from 'react';
+import type { StatusState } from '../../context/Status/reducer';
+import type { StatusAnnouncement } from '../../types/status';
 
-export const useNotifications = (statusState) => {
+export const useNotifications = (statusState: StatusState) => {
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
   const announcements = statusState?.status?.announcements || [];
 
   // Helper functions
-  const getAnnouncementKey = (a) =>
+  const getAnnouncementKey = (a: StatusAnnouncement): string =>
     `${a?.publishDate || ''}-${(a?.content || '').slice(0, 30)}`;
 
   const calculateUnreadCount = () => {
     if (!announcements.length) return 0;
-    let readKeys = [];
+    let readKeys: unknown[] = [];
     try {
-      readKeys = JSON.parse(localStorage.getItem('notice_read_keys')) || [];
-    } catch (_) {
+      const stored: unknown = JSON.parse(
+        localStorage.getItem('notice_read_keys') || 'null',
+      );
+      readKeys = Array.isArray(stored) ? stored : [];
+    } catch {
       readKeys = [];
     }
     const readSet = new Set(readKeys);
@@ -44,10 +49,13 @@ export const useNotifications = (statusState) => {
 
   const getUnreadKeys = () => {
     if (!announcements.length) return [];
-    let readKeys = [];
+    let readKeys: unknown[] = [];
     try {
-      readKeys = JSON.parse(localStorage.getItem('notice_read_keys')) || [];
-    } catch (_) {
+      const stored: unknown = JSON.parse(
+        localStorage.getItem('notice_read_keys') || 'null',
+      );
+      readKeys = Array.isArray(stored) ? stored : [];
+    } catch {
       readKeys = [];
     }
     const readSet = new Set(readKeys);
@@ -69,10 +77,13 @@ export const useNotifications = (statusState) => {
   const handleNoticeClose = () => {
     setNoticeVisible(false);
     if (announcements.length) {
-      let readKeys = [];
+      let readKeys: unknown[] = [];
       try {
-        readKeys = JSON.parse(localStorage.getItem('notice_read_keys')) || [];
-      } catch (_) {
+        const stored: unknown = JSON.parse(
+          localStorage.getItem('notice_read_keys') || 'null',
+        );
+        readKeys = Array.isArray(stored) ? stored : [];
+      } catch {
         readKeys = [];
       }
       const mergedKeys = Array.from(

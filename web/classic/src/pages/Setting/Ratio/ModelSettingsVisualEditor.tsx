@@ -17,9 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { SettingsPageProps } from '../../../types/settings-pages';
 import ModelPricingEditor from './components/ModelPricingEditor';
 
-export default function ModelSettingsVisualEditor(props) {
+export default function ModelSettingsVisualEditor(props: SettingsPageProps) {
   return <ModelPricingEditor options={props.options} refresh={props.refresh} />;
 }

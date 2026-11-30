@@ -1,28 +1,29 @@
-import React, { useState, useCallback, useMemo } from 'react';
 import {
-  Button,
-  Select,
-  Typography,
-  Popconfirm,
-  Tag,
-} from '@douyinfe/semi-ui';
-import {
-  IconPlus,
-  IconDelete,
-  IconChevronUp,
   IconChevronDown,
+  IconChevronUp,
+  IconDelete,
+  IconPlus,
 } from '@douyinfe/semi-icons';
+import { Button, Popconfirm, Select, Tag, Typography } from '@douyinfe/semi-ui';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { SettingsOptionValue } from '../../../../types/settings-pages';
+import type {
+  AutoGroupItem,
+  GroupRulesProps,
+} from '../../../../types/settings-pricing';
 
 const { Text } = Typography;
 
 let _idCounter = 0;
 const uid = () => `ag_${++_idCounter}`;
 
-function parseAutoGroups(str) {
-  if (!str || !str.trim()) return [];
+function parseAutoGroups(
+  str: SettingsOptionValue | undefined,
+): AutoGroupItem[] {
+  if (!str || !String(str).trim()) return [];
   try {
-    const parsed = JSON.parse(str);
+    const parsed: unknown = JSON.parse(String(str));
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((item) => typeof item === 'string')
@@ -32,18 +33,22 @@ function parseAutoGroups(str) {
   }
 }
 
-function serializeAutoGroups(items) {
+function serializeAutoGroups(items: AutoGroupItem[]) {
   const names = items.map((i) => i.name).filter(Boolean);
   return names.length === 0 ? '' : JSON.stringify(names);
 }
 
-export default function AutoGroupList({ value, groupNames = [], onChange }) {
+export default function AutoGroupList({
+  value,
+  groupNames = [],
+  onChange,
+}: GroupRulesProps) {
   const { t } = useTranslation();
 
   const [items, setItems] = useState(() => parseAutoGroups(value));
 
   const emitChange = useCallback(
-    (newItems) => {
+    (newItems: AutoGroupItem[]) => {
       setItems(newItems);
       onChange?.(serializeAutoGroups(newItems));
     },
@@ -60,21 +65,23 @@ export default function AutoGroupList({ value, groupNames = [], onChange }) {
   }, [items, emitChange]);
 
   const removeItem = useCallback(
-    (id) => {
+    (id: string) => {
       emitChange(items.filter((i) => i._id !== id));
     },
     [items, emitChange],
   );
 
   const updateItem = useCallback(
-    (id, name) => {
-      emitChange(items.map((i) => (i._id === id ? { ...i, name } : i)));
+    (id: string, name: unknown) => {
+      emitChange(
+        items.map((i) => (i._id === id ? { ...i, name: String(name) } : i)),
+      );
     },
     [items, emitChange],
   );
 
   const moveUp = useCallback(
-    (index) => {
+    (index: number) => {
       if (index <= 0) return;
       const next = [...items];
       [next[index - 1], next[index]] = [next[index], next[index - 1]];
@@ -84,7 +91,7 @@ export default function AutoGroupList({ value, groupNames = [], onChange }) {
   );
 
   const moveDown = useCallback(
-    (index) => {
+    (index: number) => {
       if (index >= items.length - 1) return;
       const next = [...items];
       [next[index], next[index + 1]] = [next[index + 1], next[index]];
@@ -112,10 +119,7 @@ export default function AutoGroupList({ value, groupNames = [], onChange }) {
     <div>
       <div className='space-y-2'>
         {items.map((item, index) => (
-          <div
-            key={item._id}
-            className='flex items-center gap-2'
-          >
+          <div key={item._id} className='flex items-center gap-2'>
             <Tag size='small' color='blue' className='shrink-0'>
               {index + 1}
             </Tag>

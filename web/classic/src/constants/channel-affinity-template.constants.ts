@@ -17,7 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-const buildPassHeadersTemplate = (headers) => ({
+export interface PassHeadersTemplate {
+  operations: { mode: 'pass_headers'; value: string[]; keep_origin: boolean }[];
+}
+export interface ChannelAffinityTemplate {
+  name: string;
+  model_regex: string[];
+  path_regex: string[];
+  key_sources: { type: string; path: string }[];
+  param_override_template: PassHeadersTemplate;
+  value_regex: string;
+  ttl_seconds: number;
+  skip_retry_on_failure: boolean;
+  include_using_group: boolean;
+  include_rule_name: boolean;
+}
+
+const buildPassHeadersTemplate = (headers: string[]): PassHeadersTemplate => ({
   operations: [
     {
       mode: 'pass_headers',
@@ -59,7 +75,10 @@ export const CLAUDE_CLI_HEADER_PASSTHROUGH_TEMPLATE = buildPassHeadersTemplate(
   CLAUDE_CLI_HEADER_PASSTHROUGH_HEADERS,
 );
 
-export const CHANNEL_AFFINITY_RULE_TEMPLATES = {
+export const CHANNEL_AFFINITY_RULE_TEMPLATES: Record<
+  'codexCli' | 'claudeCli',
+  ChannelAffinityTemplate
+> = {
   codexCli: {
     name: 'codex cli trace',
     model_regex: ['^gpt-.*$'],
@@ -86,5 +105,8 @@ export const CHANNEL_AFFINITY_RULE_TEMPLATES = {
   },
 };
 
-export const cloneChannelAffinityTemplate = (template) =>
-  JSON.parse(JSON.stringify(template || {}));
+export const cloneChannelAffinityTemplate = (
+  template: ChannelAffinityTemplate,
+): ChannelAffinityTemplate =>
+  // The input is a typed, local template, not an untrusted endpoint payload.
+  JSON.parse(JSON.stringify(template || {})) as ChannelAffinityTemplate;

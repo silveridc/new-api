@@ -27,10 +27,30 @@ import {
   REDEMPTION_ACTIONS,
 } from '../../../constants/redemption.constants';
 
+import type { RedemptionsData } from '../../../hooks/redemptions/useRedemptionsData';
+import type { RedemptionRow } from '../../../types/users-payments';
+import type { TFunction } from 'i18next';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { DropDownMenuItem } from '@douyinfe/semi-ui/lib/es/dropdown';
+
+interface RedemptionColumnOptions extends Pick<
+  RedemptionsData,
+  | 't'
+  | 'manageRedemption'
+  | 'copyText'
+  | 'setEditingRedemption'
+  | 'setShowEdit'
+  | 'refresh'
+  | 'redemptions'
+  | 'activePage'
+> {
+  showDeleteRedemptionModal: (record: RedemptionRow) => void;
+}
+
 /**
  * Check if redemption code is expired
  */
-export const isExpired = (record) => {
+export const isExpired = (record: RedemptionRow) => {
   return (
     record.status === REDEMPTION_STATUS.UNUSED &&
     record.expired_time !== 0 &&
@@ -41,14 +61,14 @@ export const isExpired = (record) => {
 /**
  * Render timestamp
  */
-const renderTimestamp = (timestamp) => {
+const renderTimestamp = (timestamp: number) => {
   return <>{timestamp2string(timestamp)}</>;
 };
 
 /**
  * Render redemption code status
  */
-const renderStatus = (status, record, t) => {
+const renderStatus = (status: number, record: RedemptionRow, t: TFunction) => {
   if (isExpired(record)) {
     return (
       <Tag color='orange' shape='circle'>
@@ -57,17 +77,28 @@ const renderStatus = (status, record, t) => {
     );
   }
 
-  const statusConfig = REDEMPTION_STATUS_MAP[status];
+  const statuses: Record<number, { color: string; text: string }> =
+    REDEMPTION_STATUS_MAP;
+  const statusConfig = statuses[status];
   if (statusConfig) {
     return (
-      <Tag color={statusConfig.color} shape='circle'>
+      <Tag
+        color={
+          statusConfig.color === 'green' ||
+          statusConfig.color === 'red' ||
+          statusConfig.color === 'grey'
+            ? statusConfig.color
+            : 'grey'
+        }
+        shape='circle'
+      >
         {t(statusConfig.text)}
       </Tag>
     );
   }
 
   return (
-    <Tag color='black' shape='circle'>
+    <Tag color='grey' shape='circle'>
       {t('未知状态')}
     </Tag>
   );
@@ -82,11 +113,11 @@ export const getRedemptionsColumns = ({
   copyText,
   setEditingRedemption,
   setShowEdit,
-  refresh,
-  redemptions,
-  activePage,
+  refresh: _refresh,
+  redemptions: _redemptions,
+  activePage: _activePage,
   showDeleteRedemptionModal,
-}) => {
+}: RedemptionColumnOptions): SemiColumnProps<RedemptionRow>[] => {
   return [
     {
       title: t('ID'),
@@ -101,7 +132,7 @@ export const getRedemptionsColumns = ({
       dataIndex: 'status',
       key: 'status',
       render: (text, record) => {
-        return <div>{renderStatus(text, record, t)}</div>;
+        return <div>{renderStatus(record.status, record, t)}</div>;
       },
     },
     {
@@ -111,7 +142,7 @@ export const getRedemptionsColumns = ({
         return (
           <div>
             <Tag color='grey' shape='circle'>
-              {renderQuota(parseInt(text))}
+              {renderQuota(parseInt(String(text)))}
             </Tag>
           </div>
         );
@@ -120,15 +151,21 @@ export const getRedemptionsColumns = ({
     {
       title: t('创建时间'),
       dataIndex: 'created_time',
-      render: (text) => {
-        return <div>{renderTimestamp(text)}</div>;
+      render: (_text: unknown, record) => {
+        return <div>{renderTimestamp(record.created_time)}</div>;
       },
     },
     {
       title: t('过期时间'),
       dataIndex: 'expired_time',
-      render: (text) => {
-        return <div>{text === 0 ? t('永不过期') : renderTimestamp(text)}</div>;
+      render: (_text: unknown, record) => {
+        return (
+          <div>
+            {record.expired_time === 0
+              ? t('永不过期')
+              : renderTimestamp(record.expired_time)}
+          </div>
+        );
       },
     },
     {
@@ -145,7 +182,7 @@ export const getRedemptionsColumns = ({
       width: 205,
       render: (text, record) => {
         // Create dropdown menu items for more operations
-        const moreMenuItems = [
+        const moreMenuItems: DropDownMenuItem[] = [
           {
             node: 'item',
             name: t('删除'),
@@ -162,7 +199,11 @@ export const getRedemptionsColumns = ({
             name: t('禁用'),
             type: 'warning',
             onClick: () => {
-              manageRedemption(record.id, REDEMPTION_ACTIONS.DISABLE, record);
+              void manageRedemption(
+                record.id,
+                REDEMPTION_ACTIONS.DISABLE,
+                record,
+              );
             },
           });
         } else if (!isExpired(record)) {
@@ -171,7 +212,11 @@ export const getRedemptionsColumns = ({
             name: t('启用'),
             type: 'secondary',
             onClick: () => {
-              manageRedemption(record.id, REDEMPTION_ACTIONS.ENABLE, record);
+              void manageRedemption(
+                record.id,
+                REDEMPTION_ACTIONS.ENABLE,
+                record,
+              );
             },
             disabled: record.status === REDEMPTION_STATUS.USED,
           });
@@ -190,8 +235,10 @@ export const getRedemptionsColumns = ({
             </Popover>
             <Button
               size='small'
-              onClick={async () => {
-                await copyText(record.key);
+              onClick={() => {
+                void (async () => {
+                  await copyText(record.key);
+                })();
               }}
             >
               {t('复制')}

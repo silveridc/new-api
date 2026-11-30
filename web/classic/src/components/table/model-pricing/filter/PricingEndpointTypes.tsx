@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingEndpointFilterProps } from '../../../../types/model-pricing';
 import SelectableButtonGroup from '../../../common/ui/SelectableButtonGroup';
 
 /**
@@ -35,10 +36,10 @@ const PricingEndpointTypes = ({
   allModels = [],
   loading = false,
   t,
-}) => {
+}: PricingEndpointFilterProps): ReactElement => {
   // 获取系统中所有端点类型（基于 allModels，如果未提供则退化为 models）
   const getAllEndpointTypes = () => {
-    const endpointTypes = new Set();
+    const endpointTypes = new Set<string>();
     (allModels.length > 0 ? allModels : models).forEach((model) => {
       if (
         model.supported_endpoint_types &&
@@ -53,7 +54,7 @@ const PricingEndpointTypes = ({
   };
 
   // 计算每个端点类型的模型数量
-  const getEndpointTypeCount = (endpointType) => {
+  const getEndpointTypeCount = (endpointType: string): number => {
     if (endpointType === 'all') {
       return models.length;
     }
@@ -65,7 +66,7 @@ const PricingEndpointTypes = ({
   };
 
   // 端点类型显示名称映射
-  const getEndpointTypeLabel = (endpointType) => {
+  const getEndpointTypeLabel = (endpointType: string): string => {
     return endpointType;
   };
 

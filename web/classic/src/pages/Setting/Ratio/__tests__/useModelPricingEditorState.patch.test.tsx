@@ -17,37 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHookCompat as renderHook, actAsync as act, cleanupHookCompat } from '../../../../hooks/channels/__tests__/renderHookCompat';
-
-const { API, showError, showInfo, showSuccess } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-    post: vi.fn(),
-    put: vi.fn(),
-    patch: vi.fn(),
-    delete: vi.fn(),
-  },
-  showError: vi.fn(),
-  showInfo: vi.fn(),
-  showSuccess: vi.fn(),
-}));
-
-vi.mock('../../../../helpers', () => ({
-  API,
-  showError,
-  showInfo,
-  showSuccess,
-  loadChannelModels: vi.fn(async () => {}),
-  copy: vi.fn(async () => true),
-  toBoolean: (value) => value === true || value === 'true',
-}));
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (s) => s }),
-}));
-
-import { useModelPricingEditorState } from '../hooks/useModelPricingEditorState';
+import { Toast } from '@douyinfe/semi-ui';
+import { act, renderHook, screen, waitFor } from '@testing-library/react';
+import type {
+  AxiosAdapter,
+  AxiosResponse,
+  InternalAxiosRequestConfig,
+} from 'axios';
+import { AxiosError, AxiosHeaders } from 'axios';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { API } from '../../../../helpers';
+import i18n from '../../../../i18n/i18n';
+import { isObject } from '../../../../services/dto';
+import type { PricingSnapshot } from '../../../../types/settings-pricing';
+import {
+  diffPricingValues,
+  useModelPricingEditorState,
+} from '../hooks/useModelPricingEditorState';
 
 const baseOptions = {
   ModelPrice: '{}',
@@ -61,7 +47,7 @@ const baseOptions = {
   AudioCompletionRatio: '{}',
 };
 
-const snapshot = {
+const snapshot: PricingSnapshot = {
   entries: [
     {
       model_name: 'A',
@@ -69,7 +55,6 @@ const snapshot = {
       configured: {
         ModelRatio: 2,
         CompletionRatio: 4,
-        // 管理员配置里可能有插件级 override，保存时必须保留
         'billing_setting.plugin_billing_expr': { some_plugin: 'p * 1' },
       },
     },
@@ -79,156 +64,192 @@ const snapshot = {
       configured: { ModelRatio: 1 },
     },
   ],
-  options: {},
   empty_version: 'empty-ver',
 };
 
-const setup = () => {
-  API.get.mockImplementation((url) => {
-    if (url === '/api/option/model_pricing') {
-      return Promise.resolve({ data: { success: true, data: snapshot } });
-    }
-    return Promise.resolve({ data: { success: true, data: null } });
-  });
-  return renderHook(() =>
-    useModelPricingEditorState({
-      options: baseOptions,
-      refresh: vi.fn(async () => {}),
-      t: (s) => s,
-    }),
-  );
+const originalAdapter = API.defaults.adapter;
+let rejectPatch = false;
+let requests: { method: string; url: string; body: unknown }[];
+
+const adapter: AxiosAdapter = (
+  config: InternalAxiosRequestConfig<unknown, unknown>,
+): Promise<AxiosResponse<unknown, unknown, object, unknown>> => {
+  const body: unknown =
+    typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
+  requests.push({ method: config.method || '', url: config.url || '', body });
+  const response = {
+    data: { success: true, data: config.method === 'get' ? snapshot : {} },
+    status: 200,
+    statusText: 'OK',
+    headers: new AxiosHeaders(),
+    config,
+  };
+  if (config.method === 'patch' && rejectPatch) {
+    return Promise.reject(
+      new AxiosError<unknown, unknown, unknown>(
+        'model pricing changed; reload',
+        'ERR_BAD_REQUEST',
+        config,
+        undefined,
+        {
+          ...response,
+          status: 409,
+          data: { success: false, message: 'model pricing changed; reload' },
+        },
+      ),
+    );
+  }
+  return Promise.resolve(response);
 };
 
-describe('useModelPricingEditorState 增量保存（PATCH /api/option/model_pricing）', () => {
-  beforeEach(() => {
-    API.get.mockClear();
-    API.patch.mockClear();
-    API.put.mockClear();
-    showError.mockClear();
-    showInfo.mockClear();
-    showSuccess.mockClear();
+function setup() {
+  const refresh = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const hook = renderHook(() =>
+    useModelPricingEditorState({ options: baseOptions, refresh, t: i18n.t }),
+  );
+  return { ...hook, refresh };
+}
+
+async function selectAndEditInput(
+  hook: ReturnType<typeof setup>,
+  name: string,
+  price: string,
+): Promise<void> {
+  await waitFor(() =>
+    expect(
+      requests.some((request) => request.url === '/api/option/model_pricing'),
+    ).toBe(true),
+  );
+  act(() => hook.result.current.setSelectedModelName(name));
+  act(() => hook.result.current.handleNumericFieldChange('inputPrice', price));
+  act(() => hook.result.current.handleSubmit());
+}
+
+describe('useModelPricingEditorState versioned incremental saving', () => {
+  beforeEach(async () => {
+    requests = [];
+    rejectPatch = false;
+    API.defaults.adapter = adapter;
+    await i18n.changeLanguage('en');
   });
 
-  afterEach(() => {
-    cleanupHookCompat();
+  afterEach(async () => {
+    API.defaults.adapter = originalAdapter;
+    await act(() =>
+      Promise.resolve().then(() => {
+        Toast.destroyAll();
+      }),
+    );
   });
 
-  it('进入编辑器时拉取 /api/option/model_pricing 快照', async () => {
+  it('fetches the model pricing snapshot when the editor opens', async () => {
     setup();
-    await act(async () => {});
-    expect(API.get).toHaveBeenCalledWith('/api/option/model_pricing');
+    await waitFor(() =>
+      expect(requests).toEqual([
+        { method: 'get', url: '/api/option/model_pricing', body: undefined },
+      ]),
+    );
   });
 
-  it('提交时仅对 dirty 模型发 PATCH，并保留配置中的其它键', async () => {
-    API.patch.mockResolvedValue({ data: { success: true, data: {} } });
-    const { result, unmount } = setup();
-    await act(async () => {});
+  it('PATCHes only dirty models after confirmation and retains provider overrides', async () => {
+    const hook = setup();
+    await selectAndEditInput(hook, 'A', '3');
+    expect(
+      requests.filter((request) => request.method === 'patch'),
+    ).toHaveLength(0);
+    expect(hook.result.current.priceReview).toHaveLength(1);
+    await act(async () => hook.result.current.confirmPriceReview());
+    expect(requests.filter((request) => request.method === 'patch')).toEqual([
+      {
+        method: 'patch',
+        url: '/api/option/model_pricing',
+        body: {
+          changes: [
+            {
+              model_name: 'A',
+              expected_version: 'ver-A',
+              pricing: {
+                ModelRatio: 1.5,
+                CompletionRatio: 5.333333333333,
+                'billing_setting.plugin_billing_expr': { some_plugin: 'p * 1' },
+              },
+            },
+          ],
+        },
+      },
+    ]);
+    expect(requests.some((request) => request.method === 'put')).toBe(false);
+    expect(hook.refresh).toHaveBeenCalledOnce();
+  });
 
-    await act(async () => {
-      result.current.setSelectedModelName('A');
-    });
-    // A: inputPrice 2 -> 3（ModelRatio 2 -> 1.5）
-    await act(async () => {
-      result.current.handleNumericFieldChange('inputPrice', '3');
-    });
+  it('does not send a save request for an unchanged draft', async () => {
+    const hook = setup();
+    await waitFor(() => expect(hook.result.current.models).toHaveLength(2));
+    act(() => hook.result.current.handleSubmit());
+    expect(requests.some((request) => request.method === 'patch')).toBe(false);
+    expect(hook.result.current.priceReview).toBeNull();
+  });
 
-    await act(async () => {
-      result.current.handleSubmit();
+  it('uses empty_version when saving a newly configured model', async () => {
+    const hook = setup();
+    await waitFor(() => expect(hook.result.current.models).toHaveLength(2));
+    act(() => {
+      hook.result.current.addModel('C');
     });
-    expect(API.patch).not.toHaveBeenCalled();
-    expect(result.current.priceReview).toHaveLength(1);
-
-    await act(async () => {
-      await result.current.confirmPriceReview();
+    act(() => hook.result.current.handleNumericFieldChange('inputPrice', '6'));
+    act(() => hook.result.current.handleSubmit());
+    await act(async () => hook.result.current.confirmPriceReview());
+    const request = requests.find((entry) => entry.method === 'patch');
+    expect(request?.body).toEqual({
+      changes: [
+        {
+          model_name: 'C',
+          expected_version: 'empty-ver',
+          pricing: { ModelRatio: 3 },
+        },
+      ],
     });
+  });
 
-    expect(API.patch).toHaveBeenCalledTimes(1);
-    expect(API.patch).toHaveBeenCalledWith('/api/option/model_pricing', {
+  it('keeps the edited draft and review open after a 409 version conflict', async () => {
+    rejectPatch = true;
+    const hook = setup();
+    await selectAndEditInput(hook, 'A', '3');
+    await act(async () => hook.result.current.confirmPriceReview());
+    expect(
+      (await screen.findAllByText(/model pricing changed; reload/)).length,
+    ).toBeGreaterThan(0);
+    expect(hook.refresh).not.toHaveBeenCalled();
+    expect(
+      hook.result.current.models.find((model) => model.name === 'A')
+        ?.inputPrice,
+    ).toBe('3');
+    expect(hook.result.current.priceReview).toHaveLength(1);
+  });
+
+  it('distinguishes removed overrides from explicit zero prices in a patch', async () => {
+    const hook = setup();
+    await selectAndEditInput(hook, 'A', '0');
+    act(() =>
+      hook.result.current.handleOptionalFieldToggle('completionPrice', false),
+    );
+    act(() => hook.result.current.handleSubmit());
+    await act(async () => hook.result.current.confirmPriceReview());
+    const body = requests.find((request) => request.method === 'patch')?.body;
+    expect(body).toEqual({
       changes: [
         {
           model_name: 'A',
           expected_version: 'ver-A',
           pricing: {
-            ModelRatio: 1.5,
-            CompletionRatio: 5.333333333333,
+            ModelRatio: 0,
             'billing_setting.plugin_billing_expr': { some_plugin: 'p * 1' },
           },
         },
       ],
     });
-    // 不再全量覆盖 option
-    expect(API.put).not.toHaveBeenCalled();
-    expect(showSuccess).toHaveBeenCalled();
-    unmount();
-  });
-
-  it('没有变更时不发请求', async () => {
-    const { result, unmount } = setup();
-    await act(async () => {});
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
-    expect(API.patch).not.toHaveBeenCalled();
-    unmount();
-  });
-
-  it('新增模型使用 empty_version', async () => {
-    API.patch.mockResolvedValue({ data: { success: true, data: {} } });
-    const { result, unmount } = setup();
-    await act(async () => {});
-
-    await act(async () => {
-      result.current.addModel('C');
-    });
-    await act(async () => {
-      result.current.handleNumericFieldChange('inputPrice', '6');
-    });
-
-    await act(async () => {
-      result.current.handleSubmit();
-    });
-    await act(async () => {
-      await result.current.confirmPriceReview();
-    });
-
-    expect(API.patch).toHaveBeenCalledTimes(1);
-    const payload = API.patch.mock.calls[0][1];
-    expect(payload.changes).toHaveLength(1);
-    expect(payload.changes[0].model_name).toBe('C');
-    expect(payload.changes[0].expected_version).toBe('empty-ver');
-    expect(payload.changes[0].pricing).toEqual({ ModelRatio: 3 });
-    unmount();
-  });
-
-  it('409 版本冲突时展示错误并保留用户草稿', async () => {
-    API.patch.mockRejectedValue({
-      response: {
-        status: 409,
-        data: { success: false, message: 'model pricing changed; reload' },
-      },
-    });
-    const { result, unmount } = setup();
-    await act(async () => {});
-
-    await act(async () => {
-      result.current.setSelectedModelName('A');
-    });
-    await act(async () => {
-      result.current.handleNumericFieldChange('inputPrice', '3');
-    });
-
-    await act(async () => {
-      result.current.handleSubmit();
-    });
-    await act(async () => {
-      await result.current.confirmPriceReview();
-    });
-
-    expect(showError).toHaveBeenCalledWith('model pricing changed; reload');
-    expect(showSuccess).not.toHaveBeenCalled();
-    // 草稿仍在：未重建 models，未刷新
-    const draftA = result.current.models.find((m) => m.name === 'A');
-    expect(draftA.inputPrice).toBe('3');
-    unmount();
+    expect(isObject(body)).toBe(true);
+    expect(diffPricingValues({ ModelRatio: 0 }, {})).toEqual(['ModelRatio']);
+    expect(diffPricingValues({}, { CacheRatio: null })).toEqual(['CacheRatio']);
   });
 });

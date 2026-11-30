@@ -18,7 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { lazy, Suspense, useContext, useMemo } from 'react';
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useParams,
+} from 'react-router-dom';
 import Loading from './components/common/ui/Loading';
 import User from './pages/User';
 import { AuthRedirect, PrivateRoute, AdminRoute } from './helpers';
@@ -28,6 +34,13 @@ import NotFound from './pages/NotFound';
 import Forbidden from './pages/Forbidden';
 import Setting from './pages/Setting';
 import { StatusContext } from './context/Status';
+import { resolveLegacyRoute } from './helpers/legacyRoute';
+
+import { isRecord } from './types/auth-layout';
+
+const PluginLoginCallback = lazy(
+  () => import('./components/auth/PluginLoginCallback'),
+);
 
 import PasswordResetForm from './components/auth/PasswordResetForm';
 import PasswordResetConfirm from './components/auth/PasswordResetConfirm';
@@ -68,6 +81,7 @@ function DynamicOAuth2Callback() {
 
 function App() {
   const location = useLocation();
+  const locationState: unknown = location.state;
   const [statusState] = useContext(StatusContext);
 
   // 获取模型广场权限配置
@@ -75,7 +89,8 @@ function App() {
     const headerNavModulesConfig = statusState?.status?.HeaderNavModules;
     if (headerNavModulesConfig) {
       try {
-        const modules = JSON.parse(headerNavModulesConfig);
+        const modules: unknown = JSON.parse(headerNavModulesConfig);
+        if (!isRecord(modules)) return false;
 
         // 处理向后兼容性：如果pricing是boolean，默认不需要登录
         if (typeof modules.pricing === 'boolean') {
@@ -83,7 +98,9 @@ function App() {
         }
 
         // 如果是对象格式，使用requireAuth配置
-        return modules.pricing?.requireAuth === true;
+        return (
+          isRecord(modules.pricing) && modules.pricing.requireAuth === true
+        );
       } catch (error) {
         console.error('解析顶栏模块配置失败:', error);
         return false; // 默认不需要登录
@@ -97,8 +114,11 @@ function App() {
     const headerNavModulesConfig = statusState?.status?.HeaderNavModules;
     if (headerNavModulesConfig) {
       try {
-        const modules = JSON.parse(headerNavModulesConfig);
-        return modules.rankings?.requireAuth === true;
+        const modules: unknown = JSON.parse(headerNavModulesConfig);
+        if (!isRecord(modules)) return false;
+        return (
+          isRecord(modules.rankings) && modules.rankings.requireAuth === true
+        );
       } catch (error) {
         console.error('解析顶栏模块配置失败:', error);
         return false;
@@ -106,6 +126,19 @@ function App() {
     }
     return false;
   }, [statusState?.status?.HeaderNavModules]);
+
+  // zhaoyj add: both frontends now live at root. Only known page aliases
+  // move into Classic; OAuth/OIDC endpoints and unknown paths are untouched.
+  const legacyTarget = resolveLegacyRoute(
+    `${location.pathname}${location.search}${location.hash}`,
+  );
+  if (legacyTarget) {
+    return (
+      <SetupCheck>
+        <Navigate to={legacyTarget} state={locationState} replace />
+      </SetupCheck>
+    );
+  }
 
   return (
     <SetupCheck>
@@ -130,7 +163,7 @@ function App() {
         <Route
           path='/console/models'
           element={
-            <AdminRoute>
+            <AdminRoute page='models'>
               <ModelPage />
             </AdminRoute>
           }
@@ -138,7 +171,7 @@ function App() {
         <Route
           path='/console/deployment'
           element={
-            <AdminRoute>
+            <AdminRoute page='deployment'>
               <ModelDeploymentPage />
             </AdminRoute>
           }
@@ -146,7 +179,7 @@ function App() {
         <Route
           path='/console/subscription'
           element={
-            <AdminRoute>
+            <AdminRoute page='subscription'>
               <Subscription />
             </AdminRoute>
           }
@@ -154,7 +187,7 @@ function App() {
         <Route
           path='/console/channel'
           element={
-            <AdminRoute>
+            <AdminRoute page='channel'>
               <Channel />
             </AdminRoute>
           }
@@ -178,7 +211,7 @@ function App() {
         <Route
           path='/console/redemption'
           element={
-            <AdminRoute>
+            <AdminRoute page='redemption'>
               <Redemption />
             </AdminRoute>
           }
@@ -186,7 +219,7 @@ function App() {
         <Route
           path='/console/user'
           element={
-            <AdminRoute>
+            <AdminRoute page='user'>
               <User />
             </AdminRoute>
           }
@@ -260,6 +293,16 @@ function App() {
           }
         />
         <Route
+          path='/oauth/plugin/:key/callback'
+          element={
+            <AdminRoute>
+              <Suspense fallback={<Loading />} key={location.pathname}>
+                <PluginLoginCallback />
+              </Suspense>
+            </AdminRoute>
+          }
+        />
+        <Route
           path='/oauth/:provider'
           element={
             <Suspense fallback={<Loading></Loading>} key={location.pathname}>
@@ -270,7 +313,7 @@ function App() {
         <Route
           path='/console/setting'
           element={
-            <AdminRoute>
+            <AdminRoute page='setting'>
               <Suspense fallback={<Loading></Loading>} key={location.pathname}>
                 <Setting />
               </Suspense>
@@ -342,14 +385,26 @@ function App() {
           element={<Navigate to='/console/setting?tab=taskPlugins' replace />}
         />
         {/* 新增：审计页（self 视角对所有登录用户开放） */}
-        <Route path='/console/audit' element={<PrivateRoute><Suspense fallback={<Loading></Loading>} key={location.pathname}><Audit /></Suspense></PrivateRoute>} />
+        <Route
+          path='/console/audit'
+          element={
+            <PrivateRoute>
+              <Suspense fallback={<Loading></Loading>} key={location.pathname}>
+                <Audit />
+              </Suspense>
+            </PrivateRoute>
+          }
+        />
         {/* 新增：排行榜页（顶栏入口；requireAuth 开启时需登录，与 /pricing 一致） */}
         <Route
           path='/rankings'
           element={
             rankingsRequireAuth ? (
               <PrivateRoute>
-                <Suspense fallback={<Loading></Loading>} key={location.pathname}>
+                <Suspense
+                  fallback={<Loading></Loading>}
+                  key={location.pathname}
+                >
                   <Rankings />
                 </Suspense>
               </PrivateRoute>
@@ -367,7 +422,16 @@ function App() {
           element={<Navigate to='/console/system-info' replace />}
         />
         {/* 新增：系统信息与后台任务页（Root，页面内二次校验 isRoot） */}
-        <Route path='/console/system-info' element={<AdminRoute><Suspense fallback={<Loading></Loading>} key={location.pathname}><SystemInfo /></Suspense></AdminRoute>} />
+        <Route
+          path='/console/system-info'
+          element={
+            <AdminRoute page='systemInfo'>
+              <Suspense fallback={<Loading></Loading>} key={location.pathname}>
+                <SystemInfo />
+              </Suspense>
+            </AdminRoute>
+          }
+        />
         <Route
           path='/pricing'
           element={

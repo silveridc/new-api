@@ -30,7 +30,6 @@ import {
   Spin,
   Card,
   Radio,
-  Select,
 } from '@douyinfe/semi-ui';
 const { Text } = Typography;
 import {
@@ -46,9 +45,63 @@ import { buildEmailOptionWrites } from '../../helpers/emailSettings';
 import CustomOAuthSetting from './CustomOAuthSetting';
 import OIDCProviderClients from './OIDCProviderClients';
 
+import type { ComponentProps, ComponentType } from 'react';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { CheckboxEvent } from '@douyinfe/semi-ui/lib/es/checkbox';
+import type {
+  SettingsOptionValue,
+  SettingsMutationResponse,
+} from '../../types/settings-pages';
+import type {
+  EmailOptionWrite,
+  EmailSettingsInputs,
+} from '../../helpers/emailSettings';
+import { getSettingsOptions, isStringList } from './settingsData';
+import type { OAuthDiscovery } from '../../types/settings-components';
+
+// Tag fields live only in the form; option writes remain scalar transport values.
+type SystemStringKey =
+  | 'WorkerUrl'
+  | 'ServerAddress'
+  | 'WorkerValidKey'
+  | 'WeChatServerAddress'
+  | 'WeChatAccountQRCodeImageURL'
+  | 'WeChatServerToken'
+  | 'GitHubClientId'
+  | 'GitHubClientSecret'
+  | 'discord.client_id'
+  | 'discord.client_secret'
+  | 'oidc.well_known'
+  | 'oidc.client_id'
+  | 'oidc.client_secret'
+  | 'oidc.authorization_endpoint'
+  | 'oidc.token_endpoint'
+  | 'oidc.user_info_endpoint'
+  | 'TelegramBotToken'
+  | 'TelegramBotName'
+  | 'TurnstileSiteKey'
+  | 'TurnstileSecretKey'
+  | 'RecaptchaSiteKey'
+  | 'RecaptchaSecretKey'
+  | 'LinuxDOClientId'
+  | 'LinuxDOClientSecret';
+type SystemInputs = Record<string, SettingsOptionValue | string[] | undefined> &
+  EmailSettingsInputs &
+  Partial<Record<SystemStringKey, string>>;
+interface SystemOptionWrite {
+  key: string;
+  value: SettingsOptionValue | string[] | undefined;
+}
+
+// withField accepts an absent field at runtime (it warns and leaves it unregistered).
+// Keep this existing draft input's behavior rather than registering a new option.
+const UnregisteredFormInput = Form.Input as ComponentType<
+  Omit<ComponentProps<typeof Form.Input>, 'field'> & { field?: string }
+>;
+
 const SystemSetting = () => {
   const { t } = useTranslation();
-  let [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<SystemInputs>({
     PasswordLoginEnabled: '',
     PasswordRegisterEnabled: '',
     EmailVerificationEnabled: '',
@@ -126,37 +179,39 @@ const SystemSetting = () => {
     'fetch_setting.apply_ip_filter_for_domain': true,
   });
 
-  const [originInputs, setOriginInputs] = useState({});
-  const [loading, setLoading] = useState(false);
+  const [originInputs, setOriginInputs] = useState<SystemInputs>({});
+  const [, setLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
-  const formApiRef = useRef(null);
-  const [emailDomainWhitelist, setEmailDomainWhitelist] = useState([]);
+  const formApiRef = useRef<FormApi<SystemInputs> | null>(null);
+  const [emailDomainWhitelist, setEmailDomainWhitelist] = useState<string[]>(
+    [],
+  );
   const [showPasswordLoginConfirmModal, setShowPasswordLoginConfirmModal] =
     useState(false);
-  const [linuxDOOAuthEnabled, setLinuxDOOAuthEnabled] = useState(false);
+  const [_linuxDOOAuthEnabled, setLinuxDOOAuthEnabled] = useState(false);
   const [emailToAdd, setEmailToAdd] = useState('');
   // ResendApiKey 只写不读（GET /api/option 按敏感后缀过滤掉），后端改为回传
   // 一个只读的 ResendKeyConfigured 状态，用它告诉管理员「已配过没有」。
   const [resendKeyConfigured, setResendKeyConfigured] = useState(false);
   const [domainFilterMode, setDomainFilterMode] = useState(true);
   const [ipFilterMode, setIpFilterMode] = useState(true);
-  const [domainList, setDomainList] = useState([]);
-  const [ipList, setIpList] = useState([]);
-  const [allowedPorts, setAllowedPorts] = useState([]);
+  const [domainList, setDomainList] = useState<string[]>([]);
+  const [ipList, setIpList] = useState<string[]>([]);
+  const [allowedPorts, setAllowedPorts] = useState<string[]>([]);
 
   const getOptions = async () => {
     setLoading(true);
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {};
-      data.forEach((item) => {
+      const newInputs: SystemInputs = {};
+      data.forEach((option) => {
+        const item: { key: string; value: SettingsOptionValue } = { ...option };
         switch (item.key) {
           case 'TopupGroupRatio':
-            item.value = JSON.stringify(JSON.parse(item.value), null, 2);
+            item.value = JSON.stringify(JSON.parse(option.value), null, 2);
             break;
           case 'EmailDomainWhitelist':
-            setEmailDomainWhitelist(item.value ? item.value.split(',') : []);
+            setEmailDomainWhitelist(item.value ? option.value.split(',') : []);
             break;
           case 'fetch_setting.allow_private_ip':
           case 'fetch_setting.enable_ssrf_protection':
@@ -167,25 +222,27 @@ const SystemSetting = () => {
             break;
           case 'fetch_setting.domain_list':
             try {
-              const domains = item.value ? JSON.parse(item.value) : [];
-              setDomainList(Array.isArray(domains) ? domains : []);
-            } catch (e) {
+              const domains: unknown = item.value
+                ? JSON.parse(option.value)
+                : [];
+              setDomainList(isStringList(domains) ? domains : []);
+            } catch {
               setDomainList([]);
             }
             break;
           case 'fetch_setting.ip_list':
             try {
-              const ips = item.value ? JSON.parse(item.value) : [];
-              setIpList(Array.isArray(ips) ? ips : []);
-            } catch (e) {
+              const ips: unknown = item.value ? JSON.parse(option.value) : [];
+              setIpList(isStringList(ips) ? ips : []);
+            } catch {
               setIpList([]);
             }
             break;
           case 'fetch_setting.allowed_ports':
             try {
-              const ports = item.value ? JSON.parse(item.value) : [];
-              setAllowedPorts(Array.isArray(ports) ? ports : []);
-            } catch (e) {
+              const ports: unknown = item.value ? JSON.parse(option.value) : [];
+              setAllowedPorts(isStringList(ports) ? ports : []);
+            } catch {
               setAllowedPorts(['80', '443', '8080', '8443']);
             }
             break;
@@ -240,7 +297,7 @@ const SystemSetting = () => {
             break;
           case 'Price':
           case 'MinTopUp':
-            item.value = parseFloat(item.value);
+            item.value = parseFloat(option.value);
             break;
           default:
             break;
@@ -269,10 +326,10 @@ const SystemSetting = () => {
   };
 
   useEffect(() => {
-    getOptions();
+    void getOptions();
   }, []);
 
-  const updateOptions = async (options) => {
+  const updateOptions = async (options: SystemOptionWrite[]) => {
     setLoading(true);
     try {
       // 分离 checkbox 类型的选项和其他选项
@@ -285,9 +342,9 @@ const SystemSetting = () => {
 
       // 处理 checkbox 类型的选项
       for (const opt of checkboxOptions) {
-        const res = await API.put('/api/option/', {
+        const res = await API.put<SettingsMutationResponse>('/api/option/', {
           key: opt.key,
-          value: opt.value.toString(),
+          value: opt.value!.toString(),
         });
         if (!res.data.success) {
           showError(res.data.message);
@@ -298,7 +355,7 @@ const SystemSetting = () => {
       // 处理其他选项
       if (otherOptions.length > 0) {
         const requestQueue = otherOptions.map((opt) =>
-          API.put('/api/option/', {
+          API.put<SettingsMutationResponse>('/api/option/', {
             key: opt.key,
             value:
               typeof opt.value === 'boolean' ? opt.value.toString() : opt.value,
@@ -321,19 +378,19 @@ const SystemSetting = () => {
         newInputs[opt.key] = opt.value;
       });
       setInputs(newInputs);
-    } catch (error) {
+    } catch {
       showError(t('更新失败'));
     }
     setLoading(false);
   };
 
-  const handleFormChange = (values) => {
+  const handleFormChange = (values: SystemInputs) => {
     setInputs(values);
   };
 
   const submitWorker = async () => {
-    let WorkerUrl = removeTrailingSlash(inputs.WorkerUrl);
-    const options = [
+    const WorkerUrl = removeTrailingSlash(inputs.WorkerUrl);
+    const options: SystemOptionWrite[] = [
       { key: 'WorkerUrl', value: WorkerUrl },
       {
         key: 'WorkerAllowHttpImageRequestEnabled',
@@ -347,18 +404,18 @@ const SystemSetting = () => {
   };
 
   const submitServerAddress = async () => {
-    let ServerAddress = removeTrailingSlash(inputs.ServerAddress);
+    const ServerAddress = removeTrailingSlash(inputs.ServerAddress);
     await updateOptions([{ key: 'ServerAddress', value: ServerAddress }]);
   };
 
   // 邮件发送方式与 Resend 凭据是相互关联的三项，必须串行、按顺序写：
   // 后端对任一项都用「合并后的当前设置」做整体校验（model/option.go:237-261），
   // 并行发（updateOptions 的默认行为）会让校验读到中间态而误报失败。
-  const saveEmailOptions = async (options) => {
+  const saveEmailOptions = async (options: EmailOptionWrite[]) => {
     setLoading(true);
     try {
       for (const opt of options) {
-        const res = await API.put('/api/option/', {
+        const res = await API.put<SettingsMutationResponse>('/api/option/', {
           key: opt.key,
           value: opt.value,
         });
@@ -368,7 +425,7 @@ const SystemSetting = () => {
           return false;
         }
       }
-    } catch (error) {
+    } catch {
       showError(t('更新失败'));
       setLoading(false);
       return false;
@@ -389,7 +446,7 @@ const SystemSetting = () => {
 
     showSuccess(t('更新成功'));
     // 写成功的项抬进 diff 基线，否则下次点保存会把同一份凭据再发一遍
-    const applied = {};
+    const applied: Partial<Record<EmailOptionWrite['key'], string>> = {};
     options.forEach((opt) => {
       applied[opt.key] = opt.value;
     });
@@ -397,7 +454,7 @@ const SystemSetting = () => {
       // 只写字段保存后必须清空：输入框里留着值，下一次保存会把它重复提交
       applied.ResendApiKey = '';
       setResendKeyConfigured(true);
-      formApiRef.current.setValue('ResendApiKey', '');
+      formApiRef.current?.setValue('ResendApiKey', '');
     }
     setOriginInputs((prev) => ({ ...prev, ...applied }));
     setInputs((prev) => ({ ...prev, ...applied }));
@@ -569,7 +626,9 @@ const SystemSetting = () => {
         return;
       }
       try {
-        const res = await axios.create().get(inputs['oidc.well_known']);
+        const res = await axios
+          .create()
+          .get<OAuthDiscovery>(inputs['oidc.well_known']);
         inputs['oidc.authorization_endpoint'] =
           res.data['authorization_endpoint'];
         inputs['oidc.token_endpoint'] = res.data['token_endpoint'];
@@ -753,8 +812,11 @@ const SystemSetting = () => {
     await updateOptions(options);
   };
 
-  const handleCheckboxChange = async (optionKey, event) => {
-    const value = event.target.checked;
+  const handleCheckboxChange = async (
+    optionKey: string,
+    event: CheckboxEvent,
+  ) => {
+    const value = event.target.checked === true;
 
     if (optionKey === 'PasswordLoginEnabled' && !value) {
       setShowPasswordLoginConfirmModal(true);
@@ -771,6 +833,11 @@ const SystemSetting = () => {
     setShowPasswordLoginConfirmModal(false);
   };
 
+  // Typography forwards this legacy attribute; it does not render helper content.
+  const ssrfDescriptionProps = { extraText: t('SSRF防护详细说明') };
+  // The existing standalone Form.Input intentionally has no registered field.
+  const emailDraftProps = { value: emailToAdd };
+
   const emailProvider = inputs.EmailProvider === 'resend' ? 'resend' : 'smtp';
   const smtpActive = emailProvider === 'smtp';
 
@@ -782,7 +849,7 @@ const SystemSetting = () => {
           onValueChange={handleFormChange}
           getFormApi={(api) => (formApiRef.current = api)}
         >
-          {({ formState, values, formApi }) => (
+          {() => (
             <div
               style={{
                 display: 'flex',
@@ -807,7 +874,11 @@ const SystemSetting = () => {
                       />
                     </Col>
                   </Row>
-                  <Button onClick={submitServerAddress}>
+                  <Button
+                    onClick={() => {
+                      void submitServerAddress();
+                    }}
+                  >
                     {t('更新服务器地址')}
                   </Button>
                 </Form.Section>
@@ -858,13 +929,19 @@ const SystemSetting = () => {
                   >
                     {t('允许 HTTP 协议图片请求（适用于自部署代理）')}
                   </Form.Checkbox>
-                  <Button onClick={submitWorker}>{t('更新Worker设置')}</Button>
+                  <Button
+                    onClick={() => {
+                      void submitWorker();
+                    }}
+                  >
+                    {t('更新Worker设置')}
+                  </Button>
                 </Form.Section>
               </Card>
 
               <Card>
                 <Form.Section text={t('SSRF防护设置')}>
-                  <Text extraText={t('SSRF防护详细说明')}>
+                  <Text {...ssrfDescriptionProps}>
                     {t('配置服务器端请求伪造(SSRF)防护，用于保护内网资源安全')}
                   </Text>
                   <Row
@@ -944,8 +1021,7 @@ const SystemSetting = () => {
                         type='button'
                         value={domainFilterMode ? 'whitelist' : 'blacklist'}
                         onChange={(val) => {
-                          const selected =
-                            val && val.target ? val.target.value : val;
+                          const selected: unknown = val.target.value;
                           const isWhitelist = selected === 'whitelist';
                           setDomainFilterMode(isWhitelist);
                           setInputs((prev) => ({
@@ -992,8 +1068,7 @@ const SystemSetting = () => {
                         type='button'
                         value={ipFilterMode ? 'whitelist' : 'blacklist'}
                         onChange={(val) => {
-                          const selected =
-                            val && val.target ? val.target.value : val;
+                          const selected: unknown = val.target.value;
                           const isWhitelist = selected === 'whitelist';
                           setIpFilterMode(isWhitelist);
                           setInputs((prev) => ({
@@ -1056,7 +1131,12 @@ const SystemSetting = () => {
                     </Col>
                   </Row>
 
-                  <Button onClick={submitSSRF} style={{ marginTop: 16 }}>
+                  <Button
+                    onClick={() => {
+                      void submitSSRF();
+                    }}
+                    style={{ marginTop: 16 }}
+                  >
                     {t('更新SSRF防护设置')}
                   </Button>
                 </Form.Section>
@@ -1304,7 +1384,9 @@ const SystemSetting = () => {
                     </Col>
                   </Row>
                   <Button
-                    onClick={submitPasskeySettings}
+                    onClick={() => {
+                      void submitPasskeySettings();
+                    }}
                     style={{ marginTop: 16 }}
                   >
                     {t('保存 Passkey 设置')}
@@ -1353,9 +1435,9 @@ const SystemSetting = () => {
                     placeholder={t('输入域名后回车')}
                     style={{ width: '100%', marginTop: 16 }}
                   />
-                  <Form.Input
+                  <UnregisteredFormInput
+                    {...emailDraftProps}
                     placeholder={t('输入要添加的邮箱域名')}
-                    value={emailToAdd}
                     onChange={(value) => setEmailToAdd(value)}
                     style={{ marginTop: 16 }}
                     suffix={
@@ -1370,7 +1452,9 @@ const SystemSetting = () => {
                     onEnterPress={handleAddEmail}
                   />
                   <Button
-                    onClick={submitEmailDomainWhitelist}
+                    onClick={() => {
+                      void submitEmailDomainWhitelist();
+                    }}
                     style={{ marginTop: 10 }}
                   >
                     {t('保存邮箱域名白名单设置')}
@@ -1491,7 +1575,11 @@ const SystemSetting = () => {
                       />
                     </Col>
                   </Row>
-                  <Button onClick={submitEmailSettings}>
+                  <Button
+                    onClick={() => {
+                      void submitEmailSettings();
+                    }}
+                  >
                     {t('保存邮件设置')}
                   </Button>
                 </Form.Section>
@@ -1579,7 +1667,11 @@ const SystemSetting = () => {
                       {t('允许注册')}
                     </Form.Checkbox>
                   </div>
-                  <Button onClick={submitOIDCSettings}>
+                  <Button
+                    onClick={() => {
+                      void submitOIDCSettings();
+                    }}
+                  >
                     {t('保存 OIDC 设置')}
                   </Button>
                 </Form.Section>
@@ -1638,7 +1730,11 @@ const SystemSetting = () => {
                       {t('允许注册')}
                     </Form.Checkbox>
                   </div>
-                  <Button onClick={submitGitHubOAuth}>
+                  <Button
+                    onClick={() => {
+                      void submitGitHubOAuth();
+                    }}
+                  >
                     {t('保存 GitHub OAuth 设置')}
                   </Button>
                 </Form.Section>
@@ -1680,7 +1776,11 @@ const SystemSetting = () => {
                       {t('允许注册')}
                     </Form.Checkbox>
                   </div>
-                  <Button onClick={submitDiscordOAuth}>
+                  <Button
+                    onClick={() => {
+                      void submitDiscordOAuth();
+                    }}
+                  >
                     {t('保存 Discord OAuth 设置')}
                   </Button>
                 </Form.Section>
@@ -1739,16 +1839,17 @@ const SystemSetting = () => {
                       field='LinuxDOOAuthRegisterEnabled'
                       noLabel
                       onChange={(e) =>
-                        handleCheckboxChange(
-                          'LinuxDOOAuthRegisterEnabled',
-                          e,
-                        )
+                        handleCheckboxChange('LinuxDOOAuthRegisterEnabled', e)
                       }
                     >
                       {t('允许注册')}
                     </Form.Checkbox>
                   </div>
-                  <Button onClick={submitLinuxDOOAuth}>
+                  <Button
+                    onClick={() => {
+                      void submitLinuxDOOAuth();
+                    }}
+                  >
                     {t('保存 Linux DO OAuth 设置')}
                   </Button>
                 </Form.Section>
@@ -1794,7 +1895,11 @@ const SystemSetting = () => {
                       {t('允许注册')}
                     </Form.Checkbox>
                   </div>
-                  <Button onClick={submitWeChat}>
+                  <Button
+                    onClick={() => {
+                      void submitWeChat();
+                    }}
+                  >
                     {t('保存 WeChat Server 设置')}
                   </Button>
                 </Form.Section>
@@ -1826,16 +1931,17 @@ const SystemSetting = () => {
                       field='TelegramOAuthRegisterEnabled'
                       noLabel
                       onChange={(e) =>
-                        handleCheckboxChange(
-                          'TelegramOAuthRegisterEnabled',
-                          e,
-                        )
+                        handleCheckboxChange('TelegramOAuthRegisterEnabled', e)
                       }
                     >
                       {t('允许注册')}
                     </Form.Checkbox>
                   </div>
-                  <Button onClick={submitTelegramSettings}>
+                  <Button
+                    onClick={() => {
+                      void submitTelegramSettings();
+                    }}
+                  >
                     {t('保存 Telegram 登录设置')}
                   </Button>
                 </Form.Section>
@@ -1862,7 +1968,11 @@ const SystemSetting = () => {
                       />
                     </Col>
                   </Row>
-                  <Button onClick={submitTurnstile}>
+                  <Button
+                    onClick={() => {
+                      void submitTurnstile();
+                    }}
+                  >
                     {t('保存 Turnstile 设置')}
                   </Button>
                 </Form.Section>
@@ -1889,7 +1999,11 @@ const SystemSetting = () => {
                       />
                     </Col>
                   </Row>
-                  <Button onClick={submitRecaptcha}>
+                  <Button
+                    onClick={() => {
+                      void submitRecaptcha();
+                    }}
+                  >
                     {t('保存 reCAPTCHA 设置')}
                   </Button>
                 </Form.Section>
@@ -1901,7 +2015,7 @@ const SystemSetting = () => {
                 onOk={handlePasswordLoginConfirm}
                 onCancel={() => {
                   setShowPasswordLoginConfirmModal(false);
-                  formApiRef.current.setValue('PasswordLoginEnabled', true);
+                  formApiRef.current?.setValue('PasswordLoginEnabled', true);
                 }}
                 okText={t('确认')}
                 cancelText={t('取消')}

@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { SystemTaskStatus } from '../../types/system-info';
+import type { SystemInstanceDTO, SystemTaskDTO } from '../../types/system-info';
 
 const { API } = vi.hoisted(() => ({
   API: {
@@ -26,7 +28,7 @@ const { API } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('../../helpers', () => ({ API }));
+vi.mock('../../helpers/api-client', () => ({ API }));
 
 import {
   DEFAULT_SYSTEM_TASK_LIMIT,
@@ -46,7 +48,7 @@ import {
 
 // 契约样例来自后端 model/system_instance.go SystemInstanceResponse（Info 反序列化）
 // 与 model/system_task.go SystemTaskResponse。
-const INSTANCE = {
+const INSTANCE: SystemInstanceDTO = {
   node_name: 'node-1',
   status: 'online',
   stale_after_seconds: 60,
@@ -64,7 +66,7 @@ const INSTANCE = {
   },
 };
 
-const TASK = {
+const TASK: SystemTaskDTO = {
   id: 1,
   task_id: 'task-abc',
   type: 'log_cleanup',
@@ -100,6 +102,13 @@ describe('systemInfo service contract', () => {
     expect(extractTaskProgress({ state: { progress: -5 } })).toBe(0);
     expect(extractTaskProgress({})).toBeNull();
     expect(extractTaskProgress(null)).toBeNull();
+    expect(extractTaskProgress({ state: 'not-an-object' })).toBeNull();
+    expect(extractTaskProgress({ state: { progress: '27.5' } })).toBe(27.5);
+    expect(extractTaskProgress({ state: { progress: null } })).toBe(0);
+    expect(
+      extractTaskProgress({ state: { progress: 'not-a-number' } }),
+    ).toBeNull();
+    expect(extractTaskProgress({ state: { progress: Infinity } })).toBeNull();
   });
 
   it('GETs /api/system-info/instances and unwraps array', async () => {
@@ -144,20 +153,23 @@ describe('systemInfo service contract', () => {
       buildSystemTaskQuery(50, {
         scope: 'history',
         type: 'log_cleanup',
-        status: 'failed',
+        status: SystemTaskStatus.Failed,
         offset: 20,
       }),
     ).toEqual({
       limit: 50,
       scope: 'history',
       type: 'log_cleanup',
-      status: 'failed',
+      status: SystemTaskStatus.Failed,
       offset: 20,
     });
-    // 非法 status / 空 type 不发送，避免 400
+    // 旧 JS 调用方的非法 status 仍由运行时 guard 忽略。
+    const fromLegacyJS: unknown = { status: 'bogus', type: '' };
     expect(
-      buildSystemTaskQuery(50, { status: 'bogus', type: '' }),
-    ).toEqual({ limit: 50 });
+      Reflect.apply(buildSystemTaskQuery, undefined, [50, fromLegacyJS]),
+    ).toEqual({
+      limit: 50,
+    });
   });
 
   it('GETs /api/system-task/list returning tasks and total', async () => {
@@ -180,15 +192,98 @@ describe('systemInfo service contract', () => {
     });
 
     await expect(
-      deleteSystemTaskHistory({ type: 'log_cleanup', status: 'failed' }),
+      deleteSystemTaskHistory({
+        type: 'log_cleanup',
+        status: SystemTaskStatus.Failed,
+      }),
     ).resolves.toBe(7);
     expect(API.delete).toHaveBeenCalledWith('/api/system-task/history', {
-      params: { type: 'log_cleanup', status: 'failed' },
+      params: { type: 'log_cleanup', status: SystemTaskStatus.Failed },
     });
   });
 
-  it('builds instance rows with nested info fallbacks', () => {
-    const rows = buildInstanceRows([INSTANCE, { node_name: 'node-2' }]);
+  it('returns empty lists for non-array data and reads total only from the envelope root', async () => {
+    API.get.mockResolvedValueOnce({ data: { success: true, data: null } });
+    await expect(listSystemInstances()).resolves.toEqual([]);
+
+    API.get.mockResolvedValueOnce({
+      data: { success: true, data: { items: [TASK], total: 99 }, total: '12' },
+    });
+    await expect(listSystemTasks()).resolves.toEqual({ tasks: [], total: 12 });
+
+    API.get.mockResolvedValueOnce({
+      data: { success: true, data: { total: 99 } },
+    });
+    await expect(listSystemTasks()).resolves.toEqual({ tasks: [], total: 0 });
+  });
+
+  it('keeps partial task entries, opaque fields and future type/status text', async () => {
+    const payload: unknown = ['opaque', 1];
+    const result: unknown = { custom: true };
+    API.get.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: [
+          {
+            task_id: 'future',
+            type: 'custom_future_type',
+            status: 'paused',
+            state: { progress: '85' },
+            payload,
+            result,
+          },
+          null,
+        ],
+      },
+    });
+
+    const { tasks } = await listSystemTasks();
+    const rows = buildSystemTaskRows(tasks);
+
+    expect(tasks).toHaveLength(2);
+    expect(tasks[0].state).toEqual({ progress: '85' });
+    expect(rows[0]).toMatchObject({
+      type: 'custom_future_type',
+      type_label: 'custom_future_type',
+      status: 'paused',
+      progress: 85,
+      payload,
+      result,
+    });
+    expect(rows[1]).toMatchObject({
+      key: 'task-1',
+      task_id: '-',
+      status: 'pending',
+      progress: null,
+      payload: null,
+      result: null,
+    });
+  });
+
+  it('reports failed envelopes without rejecting incomplete successful lists', async () => {
+    API.get.mockResolvedValueOnce({
+      data: { success: false, message: 'denied' },
+    });
+    await expect(listSystemInstances()).rejects.toThrow('denied');
+    API.get.mockResolvedValueOnce({ data: null });
+    await expect(listSystemTasks()).rejects.toThrow('获取系统任务失败');
+    API.delete.mockResolvedValueOnce({ data: { success: false } });
+    await expect(deleteStaleSystemInstances()).rejects.toThrow(
+      '清理失联实例失败',
+    );
+    API.delete.mockResolvedValueOnce({
+      data: { success: false, message: 'history denied' },
+    });
+    await expect(deleteSystemTaskHistory()).rejects.toThrow('history denied');
+    API.delete.mockResolvedValueOnce({ data: { success: true } });
+    await expect(deleteSystemTaskHistory()).resolves.toBe(0);
+  });
+
+  it('builds instance rows with nested info fallbacks', async () => {
+    API.get.mockResolvedValue({
+      data: { success: true, data: [INSTANCE, { node_name: 'node-2' }] },
+    });
+    const rows = buildInstanceRows(await listSystemInstances());
     expect(rows[0]).toMatchObject({
       key: 'node-1',
       display_name: 'node-1',

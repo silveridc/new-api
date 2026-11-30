@@ -17,14 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingGroupFilterProps } from '../../../../types/model-pricing';
 import SelectableButtonGroup from '../../../common/ui/SelectableButtonGroup';
 
 /**
  * 分组筛选组件
  * @param {string} filterGroup 当前选中的分组，'all' 表示不过滤
  * @param {Function} setFilterGroup 设置选中分组
- * @param {Record<string, any>} usableGroup 后端返回的可用分组对象
+ * @param {Record<string, string>} usableGroup 后端返回的可用分组对象
  * @param {Record<string, number>} groupRatio 分组倍率对象
  * @param {Array} models 模型列表
  * @param {boolean} loading 是否加载中
@@ -38,14 +39,14 @@ const PricingGroups = ({
   models = [],
   loading = false,
   t,
-}) => {
+}: PricingGroupFilterProps): ReactElement => {
   const groups = [
     'all',
     ...Object.keys(usableGroup).filter((key) => key !== ''),
   ];
 
   const items = groups.map((g) => {
-    const modelCount =
+    const _modelCount =
       g === 'all'
         ? models.length
         : models.filter((m) => m.enable_groups && m.enable_groups.includes(g))

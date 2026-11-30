@@ -45,7 +45,7 @@ const STATUS = {
   ],
 };
 
-function paramsOf(url) {
+function paramsOf(url: string): URLSearchParams {
   return new URL(url).searchParams;
 }
 

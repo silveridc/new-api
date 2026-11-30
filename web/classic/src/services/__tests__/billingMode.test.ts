@@ -21,7 +21,7 @@ import { describe, it, expect } from 'vitest';
 
 import { getBillingModeTag } from '../billingMode';
 
-const t = (key) => key;
+const t = (key: string) => key;
 
 describe('getBillingModeTag', () => {
   it('badges a model with a usage schema as task billing, outranking dynamic pricing', () => {
@@ -29,7 +29,7 @@ describe('getBillingModeTag', () => {
     const model = {
       quota_type: 0,
       billing_mode: 'tiered_expr',
-      billing_expr: { expr: 'x' },
+      billing_expr: 'x',
       billing_usage_schema: { image_count: { type: 'integer' } },
     };
     expect(getBillingModeTag(model, t)).toEqual({
@@ -39,20 +39,21 @@ describe('getBillingModeTag', () => {
     });
     // 空 schema 不算任务计费
     expect(
-      getBillingModeTag({ ...model, billing_usage_schema: {} }, t).mode,
+      getBillingModeTag({ ...model, billing_usage_schema: {} }, t)?.mode,
     ).toBe('dynamic');
   });
 
   it('requires a billing expression for dynamic pricing', () => {
     expect(
       getBillingModeTag(
-        { quota_type: 0, billing_mode: 'tiered_expr', billing_expr: { e: 1 } },
+        { quota_type: 0, billing_mode: 'tiered_expr', billing_expr: '1' },
         t,
-      ).mode,
+      )?.mode,
     ).toBe('dynamic');
     // tiered_expr 但没有表达式时不算动态计费，退回 quota_type 判定
     expect(
-      getBillingModeTag({ quota_type: 0, billing_mode: 'tiered_expr' }, t).mode,
+      getBillingModeTag({ quota_type: 0, billing_mode: 'tiered_expr' }, t)
+        ?.mode,
     ).toBe('token');
   });
 
@@ -63,11 +64,11 @@ describe('getBillingModeTag', () => {
           quota_type: 0,
           billing_plugin_variants: [
             { billing_mode: 'ratio' },
-            { billing_mode: 'tiered_expr', billing_expr: { e: 1 } },
+            { billing_mode: 'tiered_expr', billing_expr: '1' },
           ],
         },
         t,
-      ).mode,
+      )?.mode,
     ).toBe('dynamic');
     expect(
       getBillingModeTag(
@@ -76,7 +77,7 @@ describe('getBillingModeTag', () => {
           billing_plugin_variants: [{ billing_mode: 'ratio' }],
         },
         t,
-      ).mode,
+      )?.mode,
     ).toBe('per_request');
   });
 

@@ -17,12 +17,33 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type { Status, StatusOAuthProvider } from '../types/status';
+
+export type OAuthProviderConfiguration = Pick<
+  StatusOAuthProvider,
+  'slug' | 'client_id' | 'authorization_endpoint' | 'scopes'
+>;
+export type OAuthAuthorizationStatus = Pick<
+  Status,
+  | 'github_client_id'
+  | 'discord_client_id'
+  | 'oidc_client_id'
+  | 'oidc_authorization_endpoint'
+  | 'linuxdo_client_id'
+> & {
+  custom_oauth_providers?: OAuthProviderConfiguration[];
+};
+
 /**
  * 按 provider 构造授权 URL（弹窗与整页跳转共用同一份参数）。
  * state 必须是 /api/oauth/state 返回的流程令牌，redirect_uri 固定回到
  * /oauth/<provider> 回调页，与系统设置里登记的回调地址一致。
  */
-export function buildOAuthAuthorizationUrl(provider, state, status = {}) {
+export function buildOAuthAuthorizationUrl(
+  provider: string,
+  state: string,
+  status: OAuthAuthorizationStatus = {},
+): string {
   const origin = window.location.origin;
   const params = new URLSearchParams();
   switch (provider) {

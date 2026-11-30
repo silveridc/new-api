@@ -25,11 +25,19 @@ import { createApiCalls } from '../../../services/secureVerification';
 import SecureVerificationModal from '../modals/SecureVerificationModal';
 import ChannelKeyDisplay from '../ui/ChannelKeyDisplay';
 
+import type { ChannelKeyResponse } from '../../../services/secureVerification';
+
+export interface ChannelKeyViewExampleProps {
+  channelId: number | string;
+}
+
 /**
  * 渠道密钥查看组件使用示例
  * 展示如何使用通用安全验证系统
  */
-const ChannelKeyViewExample = ({ channelId }) => {
+const ChannelKeyViewExample = ({
+  channelId,
+}: ChannelKeyViewExampleProps): React.ReactElement => {
   const { t } = useTranslation();
   const [keyData, setKeyData] = useState('');
   const [showKeyModal, setShowKeyModal] = useState(false);
@@ -45,7 +53,7 @@ const ChannelKeyViewExample = ({ channelId }) => {
     setVerificationCode,
     setVerificationPassword,
     switchVerificationMethod,
-  } = useSecureVerification({
+  } = useSecureVerification<ChannelKeyResponse>({
     onSuccess: (result) => {
       // 验证成功后处理结果
       if (result.success && result.data?.key) {
@@ -70,7 +78,13 @@ const ChannelKeyViewExample = ({ channelId }) => {
   return (
     <>
       {/* 查看密钥按钮 */}
-      <Button type='primary' theme='outline' onClick={handleViewKey}>
+      <Button
+        type='primary'
+        theme='outline'
+        onClick={() => {
+          void handleViewKey();
+        }}
+      >
         {t('查看密钥')}
       </Button>
 

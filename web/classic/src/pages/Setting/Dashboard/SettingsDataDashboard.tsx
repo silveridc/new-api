@@ -17,18 +17,35 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import { Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
-export default function DataDashboard(props) {
+const DEFAULT_DATADASHBOARD_INPUTS = {
+  DataExportEnabled: false,
+  DataExportInterval: '',
+  DataExportDefaultTime: '',
+};
+type DataDashboardFormValues = SettingsFormValues<
+  typeof DEFAULT_DATADASHBOARD_INPUTS
+>;
+
+export default function DataDashboard(props: SettingsPageProps) {
   const { t } = useTranslation();
 
   const optionsDataExportDefaultTime = [
@@ -37,25 +54,23 @@ export default function DataDashboard(props) {
     { key: 'week', label: t('周'), value: 'week' },
   ];
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    DataExportEnabled: false,
-    DataExportInterval: '',
-    DataExportDefaultTime: '',
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(inputs);
+  const [inputs, setInputs] = useState<DataDashboardFormValues>(
+    DEFAULT_DATADASHBOARD_INPUTS,
+  );
+  const refForm = useRef<FormApi<DataDashboardFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<DataDashboardFormValues>(inputs);
 
   function onSubmit() {
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
-      let value = '';
+      let value: SettingsOptionValue | undefined = '';
       if (typeof inputs[item.key] === 'boolean') {
         value = String(inputs[item.key]);
       } else {
         value = inputs[item.key];
       }
-      return API.put('/api/option/', {
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -64,13 +79,13 @@ export default function DataDashboard(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -81,15 +96,15 @@ export default function DataDashboard(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: DataDashboardFormValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key)) {
         currentInputs[key] = props.options[key];
       }
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
     localStorage.setItem(
       'data_export_default_time',
       String(inputs.DataExportDefaultTime),
@@ -99,8 +114,8 @@ export default function DataDashboard(props) {
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<DataDashboardFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -148,7 +163,7 @@ export default function DataDashboard(props) {
                   extraText={t('仅修改展示粒度，统计精确到小时')}
                   placeholder={t('数据看板默认时间粒度')}
                   style={{ width: 180 }}
-                  onChange={(value) =>
+                  onChange={(value: unknown) =>
                     setInputs({
                       ...inputs,
                       DataExportDefaultTime: String(value),

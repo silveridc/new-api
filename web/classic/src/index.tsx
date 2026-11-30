@@ -18,6 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { ReactNode } from 'react';
+import type { Locale } from '@douyinfe/semi-ui/lib/es/locale/interface';
+import { isRecord } from './types/auth-layout';
 import ReactDOM from 'react-dom/client';
 import '@douyinfe/semi-ui/react19-adapter';
 import { BrowserRouter } from 'react-router-dom';
@@ -41,27 +44,11 @@ import fr from '@douyinfe/semi-ui/lib/es/locale/source/fr';
 import ja_JP from '@douyinfe/semi-ui/lib/es/locale/source/ja_JP';
 import ru_RU from '@douyinfe/semi-ui/lib/es/locale/source/ru_RU';
 import vi_VN from '@douyinfe/semi-ui/lib/es/locale/source/vi_VN';
-import * as Sentry from "@sentry/react";
+import * as Sentry from '@sentry/react';
 
-/*Sentry.init({
-  dsn: "https://163f8d10caa2f8ae225919cd8daebaa5@sentry.silveridc.cn/12",
-  // Setting this option to true will send default PII data to Sentry.
-  // For example, automatic IP address collection on events
-  sendDefaultPii: true,
-  integrations: [
-    Sentry.browserTracingIntegration(),
-    //Sentry.replayIntegration()
-  ],
-  // Tracing
-  tracesSampleRate: 1.0, //  Capture 100% of the transactions
-  // Set 'tracePropagationTargets' to control for which URLs distributed tracing should be enabled
-  replaysSessionSampleRate: 0.1,
-  replaysOnErrorSampleRate: 1.0,
-  enableLogs: true
-});*/
-// zhaoyj add:前端白屏，添加sentry
 Sentry.init({
-  dsn: "https://163f8d10caa2f8ae225919cd8daebaa5@sentry.silveridc.cn/12",
+  dsn: 'https://163f8d10caa2f8ae225919cd8daebaa5@sentry.silveridc.cn/12',
+  tunnel: '/api/report',
   // Setting this option to true will send default PII data to Sentry.
   // For example, automatic IP address collection on events
   sendDefaultPii: true,
@@ -80,12 +67,17 @@ Sentry.init({
     const error = hint.originalException;
 
     // 1. 拦截 Axios 抛出的 401 错误
-    if (error && error.isAxiosError && error.response?.status === 401) {
+    if (
+      isRecord(error) &&
+      error.isAxiosError &&
+      isRecord(error.response) &&
+      error.response.status === 401
+    ) {
       return null; // 返回 null 意味着不上报该错误
     }
 
     // 2. 补充防范：某些情况下 status 挂在根对象或 response 上
-    if (error?.status === 401 || error?.statusCode === 401) {
+    if (isRecord(error) && (error.status === 401 || error.statusCode === 401)) {
       return null;
     }
 
@@ -103,12 +95,16 @@ if (typeof window !== 'undefined') {
   );
 }
 
-function SemiLocaleWrapper({ children }) {
+function SemiLocaleWrapper({
+  children,
+}: {
+  children?: ReactNode;
+}): React.JSX.Element {
   const { i18n } = useTranslation();
   // Semi 组件库语言跟随界面语言：先精确匹配语言码，再按前缀回落
   const semiLocale = React.useMemo(() => {
     const language = (i18n.language || '').toLowerCase();
-    const localeMap = {
+    const localeMap: Record<string, Locale> = {
       zh: zh_CN,
       'zh-cn': zh_CN,
       'zh-tw': zh_TW,
@@ -128,7 +124,9 @@ function SemiLocaleWrapper({ children }) {
 
 // initialization
 
-const root = ReactDOM.createRoot(document.getElementById('root'));
+const container = document.getElementById('root');
+if (!container) throw new Error('Root element is missing');
+const root = ReactDOM.createRoot(container);
 // zhaoyj add: 先恢复会话再渲染，避免首屏把已登录用户当游客（详见 restoreAuthentication）。
 // 没有会话提示时这里不发请求，匿名访客的首屏时间与之前一致。
 void restoreAuthentication().then(() =>

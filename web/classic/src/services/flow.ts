@@ -17,7 +17,76 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { API } from '../helpers';
+import { API } from '../helpers/api-client';
+import {
+  isObject,
+  isString,
+  isNumber,
+  optional,
+  isList,
+  serviceData,
+} from './dto';
+
+export type FlowStage =
+  'user' | 'node' | 'token' | 'group' | 'model' | 'channel';
+export type FlowMetric = 'quota' | 'count';
+export interface FlowQuotaData {
+  user_id?: number;
+  username?: string;
+  node_name?: string;
+  token_id?: number;
+  token_name?: string;
+  use_group?: string;
+  channel_id?: number;
+  channel_name?: string;
+  model_name?: string;
+  token_used?: number;
+  count?: number;
+  quota?: number;
+}
+export interface FlowNode {
+  key: string;
+  name: string;
+  kind: FlowStage;
+  color: string;
+  value: number;
+}
+export interface FlowLink {
+  source: string;
+  target: string;
+  linkColor: string;
+  value: number;
+}
+export interface FlowGraph {
+  nodes: FlowNode[];
+  links: FlowLink[];
+  summary: { quota: number; count: number };
+  metric: FlowMetric;
+  stages: FlowStage[];
+}
+export interface FlowQuery {
+  isAdminUser?: boolean;
+  startTimestamp?: number;
+  endTimestamp?: number;
+  defaultTime?: string;
+  username?: string;
+}
+function isFlowRow(value: unknown): value is FlowQuotaData {
+  return (
+    isObject(value) &&
+    ['user_id', 'token_id', 'channel_id', 'token_used', 'count', 'quota'].every(
+      (key) => optional(value[key], isNumber),
+    ) &&
+    [
+      'username',
+      'node_name',
+      'token_name',
+      'use_group',
+      'channel_name',
+      'model_name',
+    ].every((key) => optional(value[key], isString))
+  );
+}
 
 /**
  * 流量分析（Flow）。契约来源：
@@ -29,7 +98,7 @@ import { API } from '../helpers';
  */
 
 // 各角色的桑基图阶段链：root 全维（含节点名），admin 不含节点，user 不含用户/节点
-export const FLOW_STAGES = {
+export const FLOW_STAGES: Record<'root' | 'admin' | 'user', FlowStage[]> = {
   root: ['user', 'node', 'token', 'group', 'model', 'channel'],
   admin: ['user', 'group', 'model', 'channel'],
   user: ['token', 'group', 'model'],
@@ -66,34 +135,63 @@ export const FLOW_STAGE_COLORS = {
   channel: '#009488',
 };
 
-function text(value, fallback) {
+function text(
+  value: string | number | null | undefined,
+  fallback: string,
+): string {
   const trimmed = String(value ?? '').trim();
   return trimmed || fallback;
 }
 
 /** 依据阶段从一行聚合记录中取出 {id, label} 节点。 */
-export function flowNodeForStage(row, stage) {
+export function flowNodeForStage(
+  row: FlowQuotaData,
+  stage: FlowStage,
+): { id: string; label: string } {
   switch (stage) {
     case 'user':
-      return { id: `user:${row.user_id ?? row.username}`, label: text(row.username, STAGE_FALLBACK.user) };
+      return {
+        id: `user:${row.user_id ?? row.username}`,
+        label: text(row.username, STAGE_FALLBACK.user),
+      };
     case 'node':
-      return { id: `node:${text(row.node_name, '')}`, label: text(row.node_name, STAGE_FALLBACK.node) };
+      return {
+        id: `node:${text(row.node_name, '')}`,
+        label: text(row.node_name, STAGE_FALLBACK.node),
+      };
     case 'token':
       return {
         id: `token:${row.token_id ?? text(row.token_name, '')}`,
-        label: text(row.token_name, row.token_id ? `token-${row.token_id}` : STAGE_FALLBACK.token),
+        label: text(
+          row.token_name,
+          row.token_id ? `token-${row.token_id}` : STAGE_FALLBACK.token,
+        ),
       };
     case 'group':
-      return { id: `group:${text(row.use_group, '')}`, label: text(row.use_group, STAGE_FALLBACK.group) };
+      return {
+        id: `group:${text(row.use_group, '')}`,
+        label: text(row.use_group, STAGE_FALLBACK.group),
+      };
     case 'model':
-      return { id: `model:${text(row.model_name, '')}`, label: text(row.model_name, STAGE_FALLBACK.model) };
+      return {
+        id: `model:${text(row.model_name, '')}`,
+        label: text(row.model_name, STAGE_FALLBACK.model),
+      };
     case 'channel':
       return {
-        id: `channel:${row.channel_id > 0 ? row.channel_id : text(row.channel_name, '')}`,
-        label: text(row.channel_name, row.channel_id > 0 ? `channel-${row.channel_id}` : STAGE_FALLBACK.channel),
+        id: `channel:${(row.channel_id ?? 0) > 0 ? row.channel_id : text(row.channel_name, '')}`,
+        label: text(
+          row.channel_name,
+          (row.channel_id ?? 0) > 0
+            ? `channel-${row.channel_id}`
+            : STAGE_FALLBACK.channel,
+        ),
       };
     default:
-      return { id: `${stage}:unknown`, label: STAGE_FALLBACK[stage] || stage };
+      return {
+        id: `${String(stage)}:unknown`,
+        label: STAGE_FALLBACK[stage] || stage,
+      };
   }
 }
 
@@ -103,26 +201,39 @@ export function flowNodeForStage(row, stage) {
  * - 每阶段只保留用量最高的前 topN 个节点，其余并入该阶段「其他」，
  *   避免节点过多导致桑基图不可读。
  */
-export function buildFlowGraph(rows, { stages, metric = 'quota', topN = DEFAULT_FLOW_TOP_N } = {}) {
+export function buildFlowGraph(
+  rows: FlowQuotaData[] | null | undefined,
+  {
+    stages,
+    metric = 'quota',
+    topN = DEFAULT_FLOW_TOP_N,
+  }: { stages: FlowStage[]; metric?: FlowMetric; topN?: number },
+): FlowGraph {
   const metricField = metric === 'count' ? 'count' : 'quota';
   const safeRows = Array.isArray(rows) ? rows : [];
   const visibleStages = stages.filter(Boolean);
-  const valueOf = (row) => Number(row?.[metricField]) || 0;
+  const valueOf = (row: FlowQuotaData): number =>
+    Number(row?.[metricField]) || 0;
 
   // 1. 统计各阶段节点的总量，取前 topN
-  const stageTotals = new Map(); // stage -> Map(nodeId -> {label, total})
+  const stageTotals = new Map<
+    FlowStage,
+    Map<string, { label: string; total: number }>
+  >(); // stage -> Map(nodeId -> {label, total})
   for (const row of safeRows) {
     for (const stage of visibleStages) {
       const node = flowNodeForStage(row, stage);
-      if (!stageTotals.has(stage)) stageTotals.set(stage, new Map());
-      const bucket = stageTotals.get(stage);
+      const bucket =
+        stageTotals.get(stage) ??
+        new Map<string, { label: string; total: number }>();
+      stageTotals.set(stage, bucket);
       const entry = bucket.get(node.id) || { label: node.label, total: 0 };
       entry.total += valueOf(row);
       bucket.set(node.id, entry);
     }
   }
 
-  const keep = new Map(); // stage -> Set(nodeId)
+  const keep = new Map<FlowStage, Set<string>>(); // stage -> Set(nodeId)
   for (const [stage, bucket] of stageTotals) {
     const top = [...bucket.entries()]
       .sort((a, b) => b[1].total - a[1].total)
@@ -131,14 +242,14 @@ export function buildFlowGraph(rows, { stages, metric = 'quota', topN = DEFAULT_
     keep.set(stage, new Set(top));
   }
 
-  const isKept = (stage, nodeId) => {
+  const isKept = (stage: FlowStage, nodeId: string): boolean => {
     const set = keep.get(stage);
     return set ? set.has(nodeId) : false;
   };
 
   // 2. 聚合节点与链路；未进前 N 的行计入该阶段「其他」
-  const nodeMap = new Map(); // id -> {key, name, kind, value}
-  const linkMap = new Map(); // `src->dst` -> value
+  const nodeMap = new Map<string, FlowNode>(); // id -> {key, name, kind, value}
+  const linkMap = new Map<string, FlowLink>(); // `src->dst` -> value
   const summary = { quota: 0, count: 0 };
 
   for (const row of safeRows) {
@@ -185,16 +296,28 @@ export function buildFlowGraph(rows, { stages, metric = 'quota', topN = DEFAULT_
 }
 
 /** 拉取流量聚合数据（管理员/Root 走全量接口，普通用户走 self）。 */
-export async function getFlowData({ isAdminUser = false, startTimestamp, endTimestamp, defaultTime = 'hour', username = '' }) {
+export async function getFlowData({
+  isAdminUser = false,
+  startTimestamp,
+  endTimestamp,
+  defaultTime = 'hour',
+  username = '',
+}: FlowQuery): Promise<FlowQuotaData[]> {
   const endpoint = isAdminUser ? '/api/data/flow' : '/api/data/flow/self';
-  const params = {
+  const params: {
+    start_timestamp?: number;
+    end_timestamp?: number;
+    default_time: string;
+    username?: string;
+  } = {
     start_timestamp: startTimestamp,
     end_timestamp: endTimestamp,
     default_time: defaultTime,
   };
   if (username) params.username = username;
-  const res = await API.get(endpoint, { params });
-  const { success, message, data } = res.data || {};
-  if (!success) throw new Error(message || '获取流量数据失败');
-  return Array.isArray(data) ? data : [];
+  const res = await API.get(endpoint, { params, disableDuplicate: true });
+  const data = serviceData(res, '获取流量数据失败');
+  if (!Array.isArray(data)) return [];
+  if (!isList(data, isFlowRow)) throw new Error('获取流量数据失败');
+  return data;
 }

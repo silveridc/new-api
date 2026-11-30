@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-const toBinaryString = (text) => {
+const toBinaryString = (text: string): string => {
   if (typeof TextEncoder !== 'undefined') {
     const bytes = new TextEncoder().encode(text);
     let binary = '';
@@ -29,12 +29,15 @@ const toBinaryString = (text) => {
     return binary;
   }
 
-  return encodeURIComponent(text).replace(/%([0-9A-F]{2})/g, (_, hex) =>
-    String.fromCharCode(parseInt(hex, 16)),
+  return encodeURIComponent(text).replace(
+    /%([0-9A-F]{2})/g,
+    (_: string, hex: string) => String.fromCharCode(parseInt(hex, 16)),
   );
 };
 
-export const encodeToBase64 = (value) => {
+export const encodeToBase64 = (
+  value: string | number | boolean | null | undefined,
+): string => {
   const input = value == null ? '' : String(value);
 
   if (typeof window === 'undefined') {

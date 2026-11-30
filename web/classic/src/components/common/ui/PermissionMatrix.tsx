@@ -21,7 +21,20 @@ import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox, Typography } from '@douyinfe/semi-ui';
 
+import type {
+  AdminPermissionMatrix,
+  PermissionActionDef,
+  PermissionResourceDef,
+} from '../../../lib/admin-permissions';
+
 const { Text } = Typography;
+
+export interface PermissionMatrixProps {
+  resources?: readonly PermissionResourceDef[];
+  value?: AdminPermissionMatrix;
+  onChange?: (value: AdminPermissionMatrix) => void;
+  disabled?: boolean;
+}
 
 /**
  * 管理员权限矩阵（受控组件）。
@@ -41,11 +54,11 @@ const PermissionMatrix = ({
   value = {},
   onChange,
   disabled = false,
-}) => {
+}: PermissionMatrixProps): React.ReactElement => {
   const { t } = useTranslation();
   const idPrefix = useId().replace(/:/g, '-');
 
-  const toggle = (resourceKey, actionKey, checked) => {
+  const toggle = (resourceKey: string, actionKey: string, checked: boolean) => {
     if (typeof onChange !== 'function') {
       return;
     }
@@ -58,7 +71,10 @@ const PermissionMatrix = ({
     });
   };
 
-  const renderCheckbox = (resourceKey, actionDef) => {
+  const renderCheckbox = (
+    resourceKey: string,
+    actionDef: PermissionActionDef,
+  ) => {
     const checked = value?.[resourceKey]?.[actionDef.action] === true;
     const descriptionId = `${idPrefix}-${resourceKey}-${actionDef.action}-desc`;
     return (
@@ -68,7 +84,7 @@ const PermissionMatrix = ({
           disabled={disabled}
           aria-describedby={descriptionId}
           onChange={(e) =>
-            toggle(resourceKey, actionDef.action, e.target.checked)
+            toggle(resourceKey, actionDef.action, e.target.checked === true)
           }
         >
           {t(actionDef.label_key)}
@@ -82,12 +98,20 @@ const PermissionMatrix = ({
   };
 
   // catalog 未登记、但 value 中残留的项：后端已不可授予，禁用展示
-  const staleEntries = [];
+  const staleEntries: {
+    resourceKey: string;
+    actionKey: string;
+    granted: boolean;
+  }[] = [];
   Object.entries(value || {}).forEach(([resourceKey, actions]) => {
     const known = resources.some((r) => r.resource === resourceKey);
     if (!known && actions) {
       Object.keys(actions).forEach((actionKey) => {
-        staleEntries.push({ resourceKey, actionKey, granted: actions[actionKey] === true });
+        staleEntries.push({
+          resourceKey,
+          actionKey,
+          granted: actions[actionKey] === true,
+        });
       });
     }
   });

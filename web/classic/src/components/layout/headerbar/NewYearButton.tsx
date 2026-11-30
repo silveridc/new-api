@@ -21,7 +21,11 @@ import React from 'react';
 import { Button, Dropdown } from '@douyinfe/semi-ui';
 import fireworks from 'react-fireworks';
 
-const NewYearButton = ({ isNewYear }) => {
+const NewYearButton = ({
+  isNewYear,
+}: {
+  isNewYear: boolean;
+}): React.JSX.Element | null => {
   if (!isNewYear) {
     return null;
   }

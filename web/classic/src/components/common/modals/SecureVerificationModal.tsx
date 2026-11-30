@@ -20,7 +20,6 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Modal,
   Button,
   Input,
   Typography,
@@ -28,6 +27,33 @@ import {
   TabPane,
   Space,
 } from '@douyinfe/semi-ui';
+import Modal from '../ui/AccessibleModal';
+
+import type {
+  VerificationInput,
+  VerificationMethod,
+  VerificationSummary,
+} from '../../../services/secureVerification';
+
+export type SecureVerificationInputState = Required<VerificationInput> & {
+  method: VerificationMethod | null;
+  loading: boolean;
+};
+
+export interface SecureVerificationModalProps {
+  visible: boolean;
+  verificationMethods: VerificationSummary;
+  verificationState: SecureVerificationInputState;
+  onVerify: (
+    overrides?: Pick<VerificationInput, 'provider'>,
+  ) => void | Promise<unknown>;
+  onCancel: () => void;
+  onCodeChange: (code: string) => void;
+  onPasswordChange: (password: string) => void;
+  onMethodSwitch: (method: VerificationMethod) => void;
+  title?: React.ReactNode;
+  description?: React.ReactNode;
+}
 
 /**
  * 通用安全验证模态框组件
@@ -57,14 +83,14 @@ const SecureVerificationModal = ({
   onMethodSwitch,
   title,
   description,
-}) => {
+}: SecureVerificationModalProps): React.ReactElement => {
   const { t } = useTranslation();
 
   const options = verificationMethods.methods || [];
   const oauthProviders = verificationMethods.oauthProviders || [];
   const { method, loading, code, password } = verificationState;
 
-  const methodLabel = (key) => {
+  const methodLabel = (key: VerificationMethod): string => {
     switch (key) {
       case '2fa':
         return t('两步验证');
@@ -81,11 +107,11 @@ const SecureVerificationModal = ({
 
   // executeVerification 失败时会 re-throw 让调用方知道结果，但这里只是按钮/回车回调，
   // 不接住就会在控制台留下未处理的 promise rejection（错误提示 hook 已经弹过 toast）。
-  const submit = (overrides) => {
-    Promise.resolve(onVerify(overrides)).catch(() => undefined);
+  const submit = (overrides?: Pick<VerificationInput, 'provider'>): void => {
+    void Promise.resolve(onVerify(overrides)).catch(() => undefined);
   };
 
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (
       e.key === 'Enter' &&
       !loading &&
@@ -98,7 +124,7 @@ const SecureVerificationModal = ({
     }
   };
 
-  const footer = (canSubmit) => (
+  const footer = (canSubmit: boolean): React.ReactElement => (
     <div
       style={{
         display: 'flex',
@@ -204,8 +230,13 @@ const SecureVerificationModal = ({
 
         {/* 验证方式选择 */}
         <Tabs
-          activeKey={method}
-          onChange={onMethodSwitch}
+          activeKey={method ?? undefined}
+          onChange={(key) => {
+            const selectedMethod = options.find(
+              (option) => option.method === key,
+            );
+            if (selectedMethod) onMethodSwitch(selectedMethod.method);
+          }}
           type='line'
           style={{ margin: 0 }}
         >

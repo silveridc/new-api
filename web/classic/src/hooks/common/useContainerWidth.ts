@@ -18,21 +18,24 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useState, useEffect, useRef } from 'react';
+import type { RefObject } from 'react';
 
 /**
  * 检测容器宽度的 Hook
  * @returns {[ref, width]} 容器引用和当前宽度
  */
-export const useContainerWidth = () => {
+export const useContainerWidth = <
+  Element extends HTMLElement = HTMLDivElement,
+>(): [RefObject<Element | null>, number] => {
   const [width, setWidth] = useState(0);
-  const ref = useRef(null);
+  const ref = useRef<Element | null>(null);
 
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
 
     const resizeObserver = new ResizeObserver((entries) => {
-      for (let entry of entries) {
+      for (const entry of entries) {
         const { width: newWidth } = entry.contentRect;
         setWidth(newWidth);
       }

@@ -20,7 +20,23 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, Button, Typography, Tag } from '@douyinfe/semi-ui';
+import type { TFunction } from 'i18next';
 import { copy, showSuccess } from '../../../helpers';
+
+interface ChannelKeyItem {
+  id: number;
+  content: string;
+  type: 'text' | 'json';
+  label: string;
+}
+
+export interface ChannelKeyDisplayProps {
+  keyData: string;
+  showSuccessIcon?: boolean;
+  successText?: React.ReactNode;
+  showWarning?: boolean;
+  warningText?: React.ReactNode;
+}
 
 /**
  * 解析密钥数据，支持多种格式
@@ -28,7 +44,7 @@ import { copy, showSuccess } from '../../../helpers';
  * @param {Function} t - 翻译函数
  * @returns {Array} 解析后的密钥数组
  */
-const parseChannelKeys = (keyData, t) => {
+const parseChannelKeys = (keyData: string, t: TFunction): ChannelKeyItem[] => {
   if (!keyData) return [];
 
   const trimmed = keyData.trim();
@@ -36,12 +52,15 @@ const parseChannelKeys = (keyData, t) => {
   // 检查是否是JSON数组格式（如Vertex AI）
   if (trimmed.startsWith('[')) {
     try {
-      const parsed = JSON.parse(trimmed);
+      const parsed: unknown = JSON.parse(trimmed);
       if (Array.isArray(parsed)) {
-        return parsed.map((item, index) => ({
+        const items: unknown[] = parsed;
+        return items.map((item, index) => ({
           id: index,
           content:
-            typeof item === 'string' ? item : JSON.stringify(item, null, 2),
+            typeof item === 'string'
+              ? item
+              : (JSON.stringify(item, null, 2) ?? ''),
           type: typeof item === 'string' ? 'text' : 'json',
           label: `${t('密钥')} ${index + 1}`,
         }));
@@ -89,19 +108,19 @@ const ChannelKeyDisplay = ({
   successText,
   showWarning = true,
   warningText,
-}) => {
+}: ChannelKeyDisplayProps): React.ReactElement => {
   const { t } = useTranslation();
 
   const parsedKeys = parseChannelKeys(keyData, t);
   const isMultipleKeys = parsedKeys.length > 1;
 
   const handleCopyAll = () => {
-    copy(keyData);
+    void copy(keyData);
     showSuccess(t('所有密钥已复制到剪贴板'));
   };
 
-  const handleCopyKey = (content) => {
-    copy(content);
+  const handleCopyKey = (content: string) => {
+    void copy(content);
     showSuccess(t('密钥已复制到剪贴板'));
   };
 

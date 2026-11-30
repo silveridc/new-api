@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import {
   compareSystemVersions,
@@ -29,8 +29,10 @@ import {
   selectLatestRelease,
   UpdateCheckError,
 } from '../systemUpdate';
+import type { SystemRelease } from '../systemUpdate';
+afterEach(() => vi.unstubAllGlobals());
 
-const release = (tag_name, extra = {}) => ({
+const release = (tag_name: string, extra: Partial<SystemRelease> = {}) => ({
   tag_name,
   name: tag_name,
   body: 'notes',
@@ -40,7 +42,7 @@ const release = (tag_name, extra = {}) => ({
   ...extra,
 });
 
-const t = (key) => key;
+const t = (key: string) => key;
 
 describe('parseSystemVersion', () => {
   it('接受三段及以上的核心版本号', () => {
@@ -193,23 +195,23 @@ describe('fetchLatestSystemRelease', () => {
     vi.unstubAllGlobals();
   });
 
-  const respond = (status, body) =>
-    vi.fn(async () => ({
-      status,
-      ok: status >= 200 && status < 300,
-      json: async () => body,
-    }));
+  const respond = (status: number, body: unknown) =>
+    vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify(body), { status })),
+    );
 
   it('成功时返回最新 release，并带上 GitHub 要求的 Accept 头与 omit 凭据', async () => {
     const fetchMock = respond(200, [release('v1.2.3'), release('v1.3.0')]);
     vi.stubGlobal('fetch', fetchMock);
     const result = await fetchLatestSystemRelease(new AbortController().signal);
-    expect(result.tag_name).toBe('v1.3.0');
+    expect(result?.tag_name).toBe('v1.3.0');
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toContain('repos/silveridc/new-api/releases');
     expect(url).toContain('per_page=100');
-    expect(init.credentials).toBe('omit');
-    expect(init.headers.Accept).toBe('application/vnd.github+json');
+    expect(init?.credentials).toBe('omit');
+    expect(new Headers(init?.headers).get('Accept')).toBe(
+      'application/vnd.github+json',
+    );
   });
 
   it('403 / 429 归类为 rate-limit，不能和站点故障混为一谈', async () => {
@@ -241,9 +243,9 @@ describe('fetchLatestSystemRelease', () => {
   it('fetch 本身抛错（断网）归类为 network', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => {
-        throw new TypeError('Failed to fetch');
-      }),
+      vi.fn<typeof fetch>(() =>
+        Promise.reject(new TypeError('Failed to fetch')),
+      ),
     );
     await expect(
       fetchLatestSystemRelease(new AbortController().signal),
@@ -255,12 +257,23 @@ describe('fetchLatestSystemRelease', () => {
     controller.abort();
     vi.stubGlobal(
       'fetch',
-      vi.fn((_url, init) => {
+      vi.fn<typeof fetch>((_url, init) => {
         // 内部控制器此刻已被 abort：真实 fetch 会立刻抛 AbortError，这里照做。
-        if (init.signal.aborted) return Promise.reject(init.signal.reason);
+        const signal = init?.signal;
+        if (!signal) throw new Error('Expected AbortSignal');
+        if (signal.aborted)
+          return Promise.reject(
+            signal.reason instanceof Error
+              ? signal.reason
+              : new DOMException('Aborted', 'AbortError'),
+          );
         return new Promise((_resolve, reject) => {
-          init.signal.addEventListener('abort', () =>
-            reject(init.signal.reason),
+          signal.addEventListener('abort', () =>
+            reject(
+              signal.reason instanceof Error
+                ? signal.reason
+                : new DOMException('Aborted', 'AbortError'),
+            ),
           );
         });
       }),

@@ -32,8 +32,35 @@ import LazyMarkdownRenderer from '../markdown/LazyMarkdownRenderer';
 
 const { Text } = Typography;
 
+export type RequiredTextPart =
+  | { type: 'static'; text: string }
+  | { type: 'input'; text: string; placeholder?: string };
+type NormalizedRequiredTextPart =
+  | Extract<RequiredTextPart, { type: 'static' }>
+  | (Extract<RequiredTextPart, { type: 'input' }> & { inputIndex: number });
+
+export interface RiskAcknowledgementModalProps {
+  visible: boolean;
+  title: React.ReactNode;
+  markdownContent?: string;
+  detailTitle?: React.ReactNode;
+  detailItems?: string[];
+  checklist?: React.ReactNode[];
+  inputPrompt?: React.ReactNode;
+  requiredText?: string;
+  requiredTextParts?: RequiredTextPart[];
+  inputPlaceholder?: string;
+  mismatchText?: React.ReactNode;
+  cancelText?: React.ReactNode;
+  confirmText?: React.ReactNode;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
 const RiskMarkdownBlock = React.memo(function RiskMarkdownBlock({
   markdownContent,
+}: {
+  markdownContent: string;
 }) {
   if (!markdownContent) {
     return null;
@@ -69,13 +96,15 @@ const RiskAcknowledgementModal = React.memo(function RiskAcknowledgementModal({
   confirmText = '',
   onCancel,
   onConfirm,
-}) {
+}: RiskAcknowledgementModalProps) {
   const isMobile = useIsMobile();
-  const [checkedItems, setCheckedItems] = useState([]);
+  const [checkedItems, setCheckedItems] = useState<boolean[]>([]);
   const [typedText, setTypedText] = useState('');
-  const [typedTextParts, setTypedTextParts] = useState([]);
+  const [typedTextParts, setTypedTextParts] = useState<string[]>([]);
 
-  const normalizedRequiredTextParts = useMemo(() => {
+  const normalizedRequiredTextParts = useMemo<
+    NormalizedRequiredTextPart[]
+  >(() => {
     let inputIndex = 0;
     return requiredTextParts.map((part) => {
       if (part.type === 'input') {
@@ -100,9 +129,9 @@ const RiskAcknowledgementModal = React.memo(function RiskAcknowledgementModal({
 
   useEffect(() => {
     if (!visible) return;
-    setCheckedItems(Array(checklist.length).fill(false));
+    setCheckedItems(Array.from({ length: checklist.length }, () => false));
     setTypedText('');
-    setTypedTextParts(Array(requiredTextInputCount).fill(''));
+    setTypedTextParts(Array.from({ length: requiredTextInputCount }, () => ''));
   }, [visible, checklist.length, requiredTextInputCount]);
 
   const allChecked = useMemo(() => {
@@ -137,15 +166,18 @@ const RiskAcknowledgementModal = React.memo(function RiskAcknowledgementModal({
     : typedText.length > 0;
   const canConfirm = allChecked && typedMatched;
 
-  const handleChecklistChange = useCallback((index, checked) => {
-    setCheckedItems((previous) => {
-      const next = [...previous];
-      next[index] = checked;
-      return next;
-    });
-  }, []);
+  const handleChecklistChange = useCallback(
+    (index: number, checked: boolean) => {
+      setCheckedItems((previous) => {
+        const next = [...previous];
+        next[index] = checked;
+        return next;
+      });
+    },
+    [],
+  );
 
-  const handleTextPartChange = useCallback((index, value) => {
+  const handleTextPartChange = useCallback((index: number, value: string) => {
     setTypedTextParts((previous) => {
       const next = [...previous];
       next[index] = value;
@@ -219,7 +251,7 @@ const RiskAcknowledgementModal = React.memo(function RiskAcknowledgementModal({
                 key={`risk-check-${index}`}
                 checked={!!checkedItems[index]}
                 onChange={(event) => {
-                  handleChecklistChange(index, event.target.checked);
+                  handleChecklistChange(index, event.target.checked === true);
                 }}
               >
                 {item}

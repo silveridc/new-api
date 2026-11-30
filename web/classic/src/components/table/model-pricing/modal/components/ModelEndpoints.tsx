@@ -17,13 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type {
+  PricingModelDetailProps,
+  PricingEndpointMap,
+} from '../../../../../types/model-pricing';
 import { Avatar, Typography, Badge } from '@douyinfe/semi-ui';
 import { IconLink } from '@douyinfe/semi-icons';
 
 const { Text } = Typography;
 
-const ModelEndpoints = ({ modelData, endpointMap = {}, t }) => {
+const ModelEndpoints = ({
+  modelData,
+  endpointMap = {},
+  t,
+}: PricingModelDetailProps & {
+  endpointMap?: PricingEndpointMap;
+}): ReactElement => {
   const renderAPIEndpoints = () => {
     if (!modelData) return null;
 
@@ -42,7 +52,7 @@ const ModelEndpoints = ({ modelData, endpointMap = {}, t }) => {
       return (
         <div
           key={type}
-          className='flex justify-between border-b border-dashed last:border-0 py-2 last:pb-0'
+          className='flex justify-between border-b border-solid last:border-0 py-2 last:pb-0'
           style={{ borderColor: 'var(--semi-color-border)' }}
         >
           <span className='flex items-center pr-5'>
@@ -65,7 +75,7 @@ const ModelEndpoints = ({ modelData, endpointMap = {}, t }) => {
     <div>
       <div className='flex items-center mb-4'>
         <Avatar size='small' color='purple' className='mr-2 shadow-md'>
-          <IconLink size={16} />
+          <IconLink size='inherit' />
         </Avatar>
         <div>
           <Text className='text-lg font-medium'>{t('API端点')}</Text>

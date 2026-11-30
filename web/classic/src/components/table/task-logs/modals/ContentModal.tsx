@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useState, useEffect } from 'react';
+import type { TaskLogsData } from '../../../../hooks/task-logs/useTaskLogsData';
 import { Modal, Button, Typography, Spin } from '@douyinfe/semi-ui';
 import { IconExternalOpen, IconCopy } from '@douyinfe/semi-icons';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +30,8 @@ const ContentModal = ({
   setIsModalOpen,
   modalContent,
   isVideo,
+}: Pick<TaskLogsData, 'isModalOpen' | 'setIsModalOpen' | 'modalContent'> & {
+  isVideo: boolean;
 }) => {
   const { t } = useTranslation();
   const [videoError, setVideoError] = useState(false);
@@ -51,7 +54,7 @@ const ContentModal = ({
   };
 
   const handleCopyUrl = () => {
-    navigator.clipboard.writeText(modalContent);
+    void navigator.clipboard.writeText(modalContent);
   };
 
   const handleOpenInNewTab = () => {
@@ -157,7 +160,7 @@ const ContentModal = ({
       visible={isModalOpen}
       onOk={() => setIsModalOpen(false)}
       onCancel={() => setIsModalOpen(false)}
-      closable={null}
+      closable={false}
       bodyStyle={{
         height: isVideo ? '70vh' : '400px',
         maxHeight: '80vh',

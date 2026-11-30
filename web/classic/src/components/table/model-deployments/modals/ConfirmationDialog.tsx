@@ -17,8 +17,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect } from 'react';
-import { Modal, Typography, Input } from '@douyinfe/semi-ui';
+import { Input, Modal, Typography } from '@douyinfe/semi-ui';
+import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import type {
+  DeploymentModalProps,
+  DeploymentOperation,
+} from '../../../../types/model-deployments';
+type Props = DeploymentModalProps & {
+  onConfirm: () => void;
+  title: ReactNode;
+  type?: 'danger' | 'primary';
+  loading?: boolean;
+  operation?: DeploymentOperation;
+};
 
 const { Text } = Typography;
 
@@ -31,7 +43,7 @@ const ConfirmationDialog = ({
   deployment,
   t,
   loading = false,
-}) => {
+}: Props) => {
   const [confirmText, setConfirmText] = useState('');
 
   useEffect(() => {

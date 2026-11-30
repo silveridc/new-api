@@ -19,8 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React from 'react';
 import { Spin } from '@douyinfe/semi-ui';
+import type { SpinProps } from '@douyinfe/semi-ui/lib/es/spin';
 
-const Loading = ({ size = 'small' }) => {
+export interface LoadingProps {
+  size?: SpinProps['size'];
+}
+
+const Loading = ({ size = 'small' }: LoadingProps): React.ReactElement => {
   return (
     <div className='fixed inset-0 w-screen h-screen flex items-center justify-center'>
       <Spin size={size} spinning={true} />

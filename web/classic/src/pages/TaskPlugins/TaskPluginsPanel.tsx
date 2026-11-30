@@ -36,6 +36,8 @@ import {
   setTaskPluginEnabledOption,
 } from '../../services/taskPlugins';
 import CardPro from '../../components/common/ui/CardPro';
+import type { InstalledTaskPlugin } from '../../services/taskPlugins';
+import { taskPluginErrorMessage } from '../../types/task-plugins-pages';
 import PluginsTable from './PluginsTable';
 import UploadPluginModal from './UploadPluginModal';
 import MarketplacePanel from './MarketplacePanel';
@@ -52,7 +54,7 @@ import {
  */
 const TaskPluginsPanel = () => {
   const { t } = useTranslation();
-  const [plugins, setPlugins] = useState([]);
+  const [plugins, setPlugins] = useState<InstalledTaskPlugin[]>([]);
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(false);
   const [enabledLoading, setEnabledLoading] = useState(true);
@@ -60,10 +62,13 @@ const TaskPluginsPanel = () => {
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [tab, setTab] = useState('installed');
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadKey, setUploadKey] = useState(null);
-  const [detail, setDetail] = useState(null);
-  const [versionsTarget, setVersionsTarget] = useState(null);
-  const [dryRunTarget, setDryRunTarget] = useState(null);
+  const [uploadKey, setUploadKey] = useState<string | null>(null);
+  const [detail, setDetail] = useState<InstalledTaskPlugin | null>(null);
+  const [versionsTarget, setVersionsTarget] =
+    useState<InstalledTaskPlugin | null>(null);
+  const [dryRunTarget, setDryRunTarget] = useState<InstalledTaskPlugin | null>(
+    null,
+  );
   const [error, setError] = useState('');
 
   const loadPlugins = useCallback(async () => {
@@ -72,7 +77,7 @@ const TaskPluginsPanel = () => {
       setPlugins(await listTaskPlugins());
       setError('');
     } catch (loadError) {
-      setError(loadError.message);
+      setError(taskPluginErrorMessage(loadError));
     } finally {
       setLoading(false);
     }
@@ -90,8 +95,8 @@ const TaskPluginsPanel = () => {
   }, []);
 
   useEffect(() => {
-    loadPlugins();
-    loadEnabled();
+    void loadPlugins();
+    void loadEnabled();
   }, [loadPlugins, loadEnabled]);
 
   const overridePlugins = useMemo(
@@ -99,14 +104,14 @@ const TaskPluginsPanel = () => {
     [plugins],
   );
 
-  const handleEnabledChange = async (checked) => {
+  const handleEnabledChange = async (checked: boolean) => {
     if (checked) {
       setMutatingEnabled(true);
       try {
         await setTaskPluginEnabledOption(true);
         setEnabled(true);
       } catch (changeError) {
-        setError(changeError.message);
+        setError(taskPluginErrorMessage(changeError));
       } finally {
         setMutatingEnabled(false);
       }
@@ -122,13 +127,13 @@ const TaskPluginsPanel = () => {
       setEnabled(false);
       setConfirmDisable(false);
     } catch (disableError) {
-      setError(disableError.message);
+      setError(taskPluginErrorMessage(disableError));
     } finally {
       setMutatingEnabled(false);
     }
   };
 
-  const openUpload = (key) => {
+  const openUpload = (key?: string) => {
     setUploadKey(key ?? null);
     setUploadOpen(true);
   };
@@ -150,7 +155,9 @@ const TaskPluginsPanel = () => {
               <Switch
                 checked={enabled}
                 disabled={enabledLoading || mutatingEnabled}
-                onChange={handleEnabledChange}
+                onChange={(checked) => {
+                  void handleEnabledChange(checked);
+                }}
                 aria-label={t('启用任务插件')}
               />
               <Typography.Text>{t('启用任务插件')}</Typography.Text>
@@ -208,10 +215,7 @@ const TaskPluginsPanel = () => {
               />
             </Tabs.TabPane>
             <Tabs.TabPane tab={t('插件市场')} itemKey='marketplace'>
-              <MarketplacePanel
-                installed={plugins}
-                onChanged={loadPlugins}
-              />
+              <MarketplacePanel installed={plugins} onChanged={loadPlugins} />
             </Tabs.TabPane>
           </Tabs>
         </div>
@@ -254,16 +258,16 @@ const TaskPluginsPanel = () => {
             theme='solid'
             type='danger'
             loading={mutatingEnabled}
-            onClick={handleDisableConfirmed}
+            onClick={() => {
+              void handleDisableConfirmed();
+            }}
           >
             {t('禁用')}
           </Button>,
         ]}
       >
         <p>
-          {t(
-            '内建与自定义插件全部立即停止服务，进行中的任务由超时清理兜底。',
-          )}
+          {t('内建与自定义插件全部立即停止服务，进行中的任务由超时清理兜底。')}
         </p>
         {overridePlugins.length ? (
           <ul className='list-disc pl-5'>

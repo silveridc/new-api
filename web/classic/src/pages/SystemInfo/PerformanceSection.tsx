@@ -19,6 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ComponentProps, ReactNode } from 'react';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type {
+  PerfAggregate,
+  PerformanceStats,
+} from '../../services/performance';
 import {
   Banner,
   Button,
@@ -53,7 +59,17 @@ import {
 
 const { Text, Title } = Typography;
 
-function MetricCard({ label, value, extra, tagColor }) {
+function MetricCard({
+  label,
+  value,
+  extra,
+  tagColor,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  extra?: ReactNode;
+  tagColor?: ComponentProps<typeof Tag>['color'];
+}) {
   return (
     <Card bodyStyle={{ padding: 16 }}>
       <Text type='tertiary' size='small'>
@@ -73,7 +89,7 @@ function MetricCard({ label, value, extra, tagColor }) {
   );
 }
 
-function usageProgress(percent) {
+function usageProgress(percent: number | null | undefined) {
   if (percent === null || percent === undefined || Number.isNaN(percent)) {
     return '-';
   }
@@ -89,7 +105,7 @@ function usageProgress(percent) {
 function SystemPerformanceSection() {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [stats, setStats] = useState(null);
+  const [stats, setStats] = useState<PerformanceStats | null>(null);
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -97,17 +113,24 @@ function SystemPerformanceSection() {
       const data = await getPerformanceStats();
       setStats(data);
     } catch (error) {
-      showError(error.message || t('获取系统性能数据失败'));
+      showError(
+        error instanceof Error && error.message
+          ? error.message
+          : t('获取系统性能数据失败'),
+      );
     } finally {
       setLoading(false);
     }
   }, [t]);
 
   useEffect(() => {
-    loadStats();
+    void loadStats();
   }, [loadStats]);
 
-  const runAction = (action, successMessage) => {
+  const runAction = (
+    action: () => Promise<string | undefined>,
+    successMessage: string,
+  ): void => {
     Modal.confirm({
       title: t('确认执行'),
       content: successMessage,
@@ -117,7 +140,11 @@ function SystemPerformanceSection() {
           showSuccess(message || t('操作成功'));
           await loadStats();
         } catch (error) {
-          showError(error.message || t('操作失败'));
+          showError(
+            error instanceof Error && error.message
+              ? error.message
+              : t('操作失败'),
+          );
         }
       },
     });
@@ -144,7 +171,9 @@ function SystemPerformanceSection() {
           </Button>
           <Button
             size='small'
-            onClick={() => runAction(resetPerformanceStats, t('重置缓存统计。'))}
+            onClick={() =>
+              runAction(resetPerformanceStats, t('重置缓存统计。'))
+            }
           >
             {t('重置统计')}
           </Button>
@@ -154,7 +183,13 @@ function SystemPerformanceSection() {
           >
             {t('强制 GC')}
           </Button>
-          <Button size='small' icon={<IconRefresh />} onClick={loadStats}>
+          <Button
+            size='small'
+            icon={<IconRefresh />}
+            onClick={() => {
+              void loadStats();
+            }}
+          >
             {t('刷新')}
           </Button>
         </div>
@@ -184,10 +219,16 @@ function SystemPerformanceSection() {
               row
               data={[
                 { key: t('缓存目录'), value: diskCache.path || '-' },
-                { key: t('目录存在'), value: diskCache.exists ? t('是') : t('否') },
+                {
+                  key: t('目录存在'),
+                  value: diskCache.exists ? t('是') : t('否'),
+                },
                 { key: t('文件数'), value: diskCache.file_count ?? '-' },
                 { key: t('总大小'), value: formatBytes(diskCache.total_size) },
-                { key: t('磁盘使用率'), value: usageProgress(diskSpace.used_percent) },
+                {
+                  key: t('磁盘使用率'),
+                  value: usageProgress(diskSpace.used_percent),
+                },
               ]}
             />
           </Col>
@@ -233,10 +274,10 @@ export default function PerformanceSection() {
   const { t } = useTranslation();
   const [hours, setHours] = useState(DEFAULT_PERF_HOURS);
   const [loading, setLoading] = useState(false);
-  const [summary, setSummary] = useState(null);
-  const [rows, setRows] = useState([]);
+  const [summary, setSummary] = useState<PerfAggregate | null>(null);
+  const [rows, setRows] = useState<ReturnType<typeof buildPerfModelRows>>([]);
 
-  const loadSummary = useCallback(async (nextHours) => {
+  const loadSummary = useCallback(async (nextHours: number): Promise<void> => {
     setLoading(true);
     try {
       const data = await getPerfSummary(nextHours);
@@ -245,38 +286,45 @@ export default function PerformanceSection() {
     } catch (error) {
       setSummary(null);
       setRows([]);
-      showError(error.message || t('获取模型性能数据失败'));
+      showError(
+        error instanceof Error && error.message
+          ? error.message
+          : t('获取模型性能数据失败'),
+      );
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadSummary(hours);
+    void loadSummary(hours);
   }, [hours, loadSummary]);
 
-  const columns = [
-    {
-      title: t('模型'),
-      dataIndex: 'model_name',
-      render: (text) => <Text strong>{text}</Text>,
-    },
-    {
-      title: t('平均延迟'),
-      dataIndex: 'latency_label',
-      sorter: (a, b) => a.avg_latency_ms - b.avg_latency_ms,
-    },
-    {
-      title: t('成功率'),
-      dataIndex: 'success_rate_label',
-      sorter: (a, b) => a.success_rate - b.success_rate,
-    },
-    {
-      title: t('平均 TPS'),
-      dataIndex: 'tps_label',
-      sorter: (a, b) => a.avg_tps - b.avg_tps,
-    },
-  ];
+  const columns: ColumnProps<ReturnType<typeof buildPerfModelRows>[number]>[] =
+    [
+      {
+        title: t('模型'),
+        dataIndex: 'model_name',
+        render: (_text: unknown, record) => (
+          <Text strong>{record.model_name}</Text>
+        ),
+      },
+      {
+        title: t('平均延迟'),
+        dataIndex: 'latency_label',
+        sorter: (a, b) => Number(a?.avg_latency_ms) - Number(b?.avg_latency_ms),
+      },
+      {
+        title: t('成功率'),
+        dataIndex: 'success_rate_label',
+        sorter: (a, b) => Number(a?.success_rate) - Number(b?.success_rate),
+      },
+      {
+        title: t('平均 TPS'),
+        dataIndex: 'tps_label',
+        sorter: (a, b) => Number(a?.avg_tps) - Number(b?.avg_tps),
+      },
+    ];
 
   return (
     <>
@@ -291,7 +339,9 @@ export default function PerformanceSection() {
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <Select
               value={hours}
-              onChange={(value) => setHours(value)}
+              onChange={(value) => {
+                if (typeof value === 'number') setHours(value);
+              }}
               optionList={PERF_HOURS_OPTIONS.map((o) => ({
                 ...o,
                 label: t(o.label),
@@ -302,7 +352,9 @@ export default function PerformanceSection() {
             <Button
               icon={<IconRefresh />}
               loading={loading}
-              onClick={() => loadSummary(hours)}
+              onClick={() => {
+                void loadSummary(hours);
+              }}
             >
               {t('刷新')}
             </Button>
@@ -348,7 +400,7 @@ export default function PerformanceSection() {
         </Row>
 
         <Card title={t('模型明细')} style={{ marginTop: 12 }}>
-          <Table
+          <Table<ReturnType<typeof buildPerfModelRows>[number]>
             columns={columns}
             dataSource={rows}
             rowKey='key'

@@ -46,6 +46,23 @@ import {
 } from '../../../../helpers/quota';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  SubscriptionFormValues,
+  SubscriptionPlanRow,
+} from '../../../../types/users-payments';
+import { readStringList } from '../../../../types/users-payments';
+import { readDomainResponse } from '../../../../types/models-tokens';
+import type { TFunction } from 'i18next';
+interface AddEditSubscriptionModalProps {
+  visible: boolean;
+  handleClose: () => void;
+  editingPlan: SubscriptionPlanRow | null;
+  placement?: 'left' | 'right';
+  refresh?: () => void | Promise<void>;
+  t: TFunction;
+}
+
 const { Text, Title } = Typography;
 
 const durationUnitOptions = [
@@ -71,16 +88,16 @@ const AddEditSubscriptionModal = ({
   placement = 'left',
   refresh,
   t,
-}) => {
+}: AddEditSubscriptionModalProps) => {
   const [loading, setLoading] = useState(false);
-  const [groupOptions, setGroupOptions] = useState([]);
+  const [groupOptions, setGroupOptions] = useState<string[]>([]);
   const [groupLoading, setGroupLoading] = useState(false);
   const isMobile = useIsMobile();
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<SubscriptionFormValues> | null>(null);
   const isEdit = editingPlan?.plan?.id !== undefined;
   const formKey = isEdit ? `edit-${editingPlan?.plan?.id}` : 'create';
 
-  const getInitValues = () => ({
+  const getInitValues = (): SubscriptionFormValues => ({
     title: '',
     subtitle: '',
     price_amount: 0,
@@ -99,7 +116,7 @@ const AddEditSubscriptionModal = ({
     creem_product_id: '',
   });
 
-  const buildFormValues = () => {
+  const buildFormValues = (): SubscriptionFormValues => {
     const base = getInitValues();
     if (editingPlan?.plan?.id === undefined) return base;
     const p = editingPlan.plan || {};
@@ -131,8 +148,9 @@ const AddEditSubscriptionModal = ({
     setGroupLoading(true);
     API.get('/api/group')
       .then((res) => {
-        if (res.data?.success) {
-          setGroupOptions(res.data?.data || []);
+        const body = readDomainResponse(res.data);
+        if (body.success) {
+          setGroupOptions(readStringList(body.data));
         } else {
           setGroupOptions([]);
         }
@@ -141,7 +159,7 @@ const AddEditSubscriptionModal = ({
       .finally(() => setGroupLoading(false));
   }, [visible]);
 
-  const submit = async (values) => {
+  const submit = async (values: SubscriptionFormValues) => {
     if (!values.title || values.title.trim() === '') {
       showError(t('套餐标题不能为空'));
       return;
@@ -171,24 +189,26 @@ const AddEditSubscriptionModal = ({
           `/api/subscription/admin/plans/${editingPlan.plan.id}`,
           payload,
         );
-        if (res.data?.success) {
+        const body = readDomainResponse(res.data);
+        if (body.success) {
           showSuccess(t('更新成功'));
           handleClose();
-          refresh?.();
+          void refresh?.();
         } else {
-          showError(res.data?.message || t('更新失败'));
+          showError(body.message || t('更新失败'));
         }
       } else {
         const res = await API.post('/api/subscription/admin/plans', payload);
-        if (res.data?.success) {
+        const body = readDomainResponse(res.data);
+        if (body.success) {
           showSuccess(t('创建成功'));
           handleClose();
-          refresh?.();
+          void refresh?.();
         } else {
-          showError(res.data?.message || t('创建失败'));
+          showError(body.message || t('创建失败'));
         }
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
     } finally {
       setLoading(false);
@@ -244,11 +264,13 @@ const AddEditSubscriptionModal = ({
         onCancel={handleClose}
       >
         <Spin spinning={loading}>
-          <Form
+          <Form<SubscriptionFormValues>
             key={formKey}
             initValues={buildFormValues()}
             getFormApi={(api) => (formApiRef.current = api)}
-            onSubmit={submit}
+            onSubmit={(values) => {
+              void submit(values);
+            }}
           >
             {({ values }) => (
               <div className='p-2'>
@@ -260,7 +282,7 @@ const AddEditSubscriptionModal = ({
                       color='blue'
                       className='mr-2 shadow-md'
                     >
-                      <IconCalendarClock size={16} />
+                      <IconCalendarClock size='default' />
                     </Avatar>
                     <div>
                       <Text className='text-lg font-medium'>
@@ -389,7 +411,7 @@ const AddEditSubscriptionModal = ({
                       color='green'
                       className='mr-2 shadow-md'
                     >
-                      <Clock size={16} />
+                      <Clock size='default' />
                     </Avatar>
                     <div>
                       <Text className='text-lg font-medium'>
@@ -406,7 +428,6 @@ const AddEditSubscriptionModal = ({
                       <Form.Select
                         field='duration_unit'
                         label={t('有效期单位')}
-                        required
                         rules={[{ required: true }]}
                       >
                         {durationUnitOptions.map((o) => (
@@ -451,7 +472,7 @@ const AddEditSubscriptionModal = ({
                       color='orange'
                       className='mr-2 shadow-md'
                     >
-                      <RefreshCw size={16} />
+                      <RefreshCw size='default' />
                     </Avatar>
                     <div>
                       <Text className='text-lg font-medium'>
@@ -509,7 +530,7 @@ const AddEditSubscriptionModal = ({
                       color='purple'
                       className='mr-2 shadow-md'
                     >
-                      <IconCreditCard size={16} />
+                      <IconCreditCard size='default' />
                     </Avatar>
                     <div>
                       <Text className='text-lg font-medium'>

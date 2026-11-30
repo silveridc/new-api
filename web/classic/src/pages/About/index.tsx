@@ -26,6 +26,7 @@ import {
   IllustrationConstructionDark,
 } from '@douyinfe/semi-illustrations';
 import { useTranslation } from 'react-i18next';
+import { isPlaygroundRecord } from '../../types/playground-pages';
 
 const About = () => {
   const { t } = useTranslation();
@@ -36,8 +37,10 @@ const About = () => {
   const displayAbout = async () => {
     setAbout(localStorage.getItem('about') || '');
     const res = await API.get('/api/about');
-    const { success, message, data } = res.data;
-    if (success) {
+    const body = res.data;
+    if (!isPlaygroundRecord(body)) return;
+    const { success, message, data } = body;
+    if (success && typeof data === 'string') {
       let aboutContent = data;
       if (!data.startsWith('https://')) {
         aboutContent = marked.parse(data);
@@ -52,7 +55,7 @@ const About = () => {
   };
 
   useEffect(() => {
-    displayAbout().then();
+    void displayAbout();
   }, []);
 
   const emptyStyle = {

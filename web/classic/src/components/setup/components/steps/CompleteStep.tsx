@@ -27,12 +27,27 @@ const { Text, Title } = Typography;
  * 完成步骤组件
  * 显示配置总结和初始化确认界面
  */
+import type {
+  SetupFormData,
+  SetupStatusStepProps,
+} from '../../../../types/auth-layout';
+
+interface CompleteStepProps extends SetupStatusStepProps {
+  formData: SetupFormData;
+}
+
 const CompleteStep = ({
   setupStatus,
   formData,
   renderNavigationButtons,
   t,
-}) => {
+}: CompleteStepProps): React.JSX.Element => {
+  let databaseType = 'PostgreSQL';
+  if (setupStatus.database_type === 'sqlite') databaseType = 'SQLite';
+  else if (setupStatus.database_type === 'mysql') databaseType = 'MySQL';
+  let usageModeLabel = t('演示站点模式');
+  if (formData.usageMode === 'external') usageModeLabel = t('对外运营模式');
+  else if (formData.usageMode === 'self') usageModeLabel = t('自用模式');
   return (
     <div className='text-center'>
       <Avatar color='green' className='mx-auto mb-4 shadow-lg'>
@@ -47,11 +62,7 @@ const CompleteStep = ({
 
       <Descriptions>
         <Descriptions.Item itemKey={t('数据库类型')}>
-          {setupStatus.database_type === 'sqlite'
-            ? 'SQLite'
-            : setupStatus.database_type === 'mysql'
-              ? 'MySQL'
-              : 'PostgreSQL'}
+          {databaseType}
         </Descriptions.Item>
         <Descriptions.Item itemKey={t('管理员账号')}>
           {setupStatus.root_init
@@ -59,11 +70,7 @@ const CompleteStep = ({
             : formData.username || t('未设置')}
         </Descriptions.Item>
         <Descriptions.Item itemKey={t('使用模式')}>
-          {formData.usageMode === 'external'
-            ? t('对外运营模式')
-            : formData.usageMode === 'self'
-              ? t('自用模式')
-              : t('演示站点模式')}
+          {usageModeLabel}
         </Descriptions.Item>
       </Descriptions>
 

@@ -45,7 +45,6 @@ import {
   Avatar,
   Row,
   Col,
-  InputNumber,
 } from '@douyinfe/semi-ui';
 import {
   IconCreditCard,
@@ -54,17 +53,34 @@ import {
   IconGift,
 } from '@douyinfe/semi-icons';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  EditingRedemption,
+  RedemptionFormValues,
+} from '../../../../types/users-payments';
+import {
+  isRedemptionDTO,
+  readStringList,
+} from '../../../../types/users-payments';
+import { readDomainResponse } from '../../../../types/models-tokens';
+interface EditRedemptionModalProps {
+  editingRedemption: EditingRedemption;
+  visiable: boolean;
+  handleClose: () => void;
+  refresh: () => void | Promise<void>;
+}
+
 const { Text, Title } = Typography;
 
-const EditRedemptionModal = (props) => {
+const EditRedemptionModal = (props: EditRedemptionModalProps) => {
   const { t } = useTranslation();
   const isEdit = props.editingRedemption.id !== undefined;
   const [loading, setLoading] = useState(isEdit);
   const isMobile = useIsMobile();
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<RedemptionFormValues> | null>(null);
   const [showQuotaInput, setShowQuotaInput] = useState(false);
 
-  const getInitValues = () => ({
+  const getInitValues = (): RedemptionFormValues => ({
     name: '',
     quota: 100000,
     amount: Number(quotaToDisplayAmount(100000).toFixed(6)),
@@ -78,16 +94,18 @@ const EditRedemptionModal = (props) => {
 
   const loadRedemption = async () => {
     setLoading(true);
-    let res = await API.get(`/api/redemption/${props.editingRedemption.id}`);
-    const { success, message, data } = res.data;
+    const res = await API.get(`/api/redemption/${props.editingRedemption.id}`);
+    const { success, message, data } = readDomainResponse(res.data);
     if (success) {
-      if (data.expired_time === 0) {
-        data.expired_time = null;
-      } else {
-        data.expired_time = new Date(data.expired_time * 1000);
-      }
-      data.amount = Number(quotaToDisplayAmount(data.quota || 0).toFixed(6));
-      formApiRef.current?.setValues({ ...getInitValues(), ...data });
+      if (!isRedemptionDTO(data)) throw new Error('Invalid redemption');
+      const formValues: RedemptionFormValues = {
+        ...getInitValues(),
+        ...data,
+        expired_time:
+          data.expired_time === 0 ? null : new Date(data.expired_time * 1000),
+        amount: Number(quotaToDisplayAmount(data.quota || 0).toFixed(6)),
+      };
+      formApiRef.current?.setValues(formValues);
     } else {
       showError(message);
     }
@@ -97,55 +115,54 @@ const EditRedemptionModal = (props) => {
   useEffect(() => {
     if (formApiRef.current) {
       if (isEdit) {
-        loadRedemption();
+        void loadRedemption();
       } else {
         formApiRef.current.setValues(getInitValues());
       }
     }
   }, [props.editingRedemption.id]);
 
-  const submit = async (values) => {
+  const submit = async (values: RedemptionFormValues) => {
     let name = values.name;
     if (!isEdit && (!name || name === '')) {
-      name = renderQuota(values.quota);
+      name = String(renderQuota(values.quota));
     }
     setLoading(true);
-    let localInputs = { ...values };
-    localInputs.count = parseInt(localInputs.count) || 0;
-    localInputs.quota = displayAmountToQuota(localInputs.amount);
-    if (localInputs.quota <= 0) {
+    const quota = displayAmountToQuota(values.amount);
+    if (quota <= 0) {
       showError(t('请输入金额'));
       setLoading(false);
       return;
     }
-    localInputs.name = name;
-    if (!localInputs.expired_time) {
-      localInputs.expired_time = 0;
-    } else {
-      localInputs.expired_time = Math.floor(
-        localInputs.expired_time.getTime() / 1000,
-      );
-    }
+    const localInputs = {
+      ...values,
+      name,
+      count: parseInt(String(values.count)) || 0,
+      quota,
+      expired_time: values.expired_time
+        ? Math.floor(new Date(values.expired_time).getTime() / 1000)
+        : 0,
+    };
     let res;
     if (isEdit) {
       res = await API.put(`/api/redemption/`, {
         ...localInputs,
-        id: parseInt(props.editingRedemption.id),
+        id: Number(props.editingRedemption.id),
       });
     } else {
       res = await API.post(`/api/redemption/`, {
         ...localInputs,
       });
     }
-    const { success, message, data } = res.data;
+    const { success, message, data } = readDomainResponse(res.data);
     if (success) {
       if (isEdit) {
         showSuccess(t('兑换码更新成功！'));
-        props.refresh();
+        void props.refresh();
         props.handleClose();
       } else {
         showSuccess(t('兑换码创建成功！'));
-        props.refresh();
+        void props.refresh();
         formApiRef.current?.setValues(getInitValues());
         props.handleClose();
       }
@@ -153,9 +170,10 @@ const EditRedemptionModal = (props) => {
       showError(message);
     }
     if (!isEdit && data) {
+      const keys = readStringList(data);
       let text = '';
-      for (let i = 0; i < data.length; i++) {
-        text += data[i] + '\n';
+      for (let i = 0; i < keys.length; i++) {
+        text += keys[i] + '\n';
       }
       Modal.confirm({
         title: t('兑换码创建成功'),
@@ -222,12 +240,14 @@ const EditRedemptionModal = (props) => {
         onCancel={() => handleCancel()}
       >
         <Spin spinning={loading}>
-          <Form
+          <Form<RedemptionFormValues>
             initValues={getInitValues()}
             getFormApi={(api) => (formApiRef.current = api)}
-            onSubmit={submit}
+            onSubmit={(values) => {
+              void submit(values);
+            }}
           >
-            {({ values }) => (
+            {({ values: _values }) => (
               <div className='p-2'>
                 <Card className='!rounded-2xl shadow-sm border-0 mb-6'>
                   {/* Header: Basic Info */}
@@ -237,7 +257,7 @@ const EditRedemptionModal = (props) => {
                       color='blue'
                       className='mr-2 shadow-md'
                     >
-                      <IconGift size={16} />
+                      <IconGift size='default' />
                     </Avatar>
                     <div>
                       <Text className='text-lg font-medium'>
@@ -285,7 +305,7 @@ const EditRedemptionModal = (props) => {
                       color='green'
                       className='mr-2 shadow-md'
                     >
-                      <IconCreditCard size={16} />
+                      <IconCreditCard size='default' />
                     </Avatar>
                     <div>
                       <Text className='text-lg font-medium'>
@@ -309,7 +329,8 @@ const EditRedemptionModal = (props) => {
                         step={0.000001}
                         style={{ width: '100%' }}
                         onChange={(val) => {
-                          const amount = val === '' || val == null ? 0 : val;
+                          const amount =
+                            val === '' || val == null ? 0 : Number(val);
                           formApiRef.current?.setValue('amount', amount);
                           formApiRef.current?.setValue(
                             'quota',
@@ -327,7 +348,10 @@ const EditRedemptionModal = (props) => {
                           ? `▾ ${t('收起原生额度输入')}`
                           : `▸ ${t('使用原生额度输入')}`}
                       </div>
-                      <div style={{ display: showQuotaInput ? 'block' : 'none' }} className='mt-2'>
+                      <div
+                        style={{ display: showQuotaInput ? 'block' : 'none' }}
+                        className='mt-2'
+                      >
                         <Form.InputNumber
                           field='quota'
                           label={t('额度')}
@@ -335,16 +359,19 @@ const EditRedemptionModal = (props) => {
                           rules={[
                             { required: true, message: t('请输入额度') },
                             {
-                              validator: (rule, v) => {
-                                const num = parseInt(v, 10);
+                              asyncValidator: (_rule, v: unknown) => {
+                                const num = parseInt(String(v), 10);
                                 return num > 0
                                   ? Promise.resolve()
-                                  : Promise.reject(t('额度必须大于0'));
+                                  : Promise.reject(
+                                      new Error(t('额度必须大于0')),
+                                    );
                               },
                             },
                           ]}
                           onChange={(val) => {
-                            const quota = val === '' || val == null ? 0 : val;
+                            const quota =
+                              val === '' || val == null ? 0 : Number(val);
                             formApiRef.current?.setValue('quota', quota);
                             formApiRef.current?.setValue(
                               'amount',
@@ -365,11 +392,13 @@ const EditRedemptionModal = (props) => {
                           rules={[
                             { required: true, message: t('请输入生成数量') },
                             {
-                              validator: (rule, v) => {
-                                const num = parseInt(v, 10);
+                              asyncValidator: (_rule, v: unknown) => {
+                                const num = parseInt(String(v), 10);
                                 return num > 0
                                   ? Promise.resolve()
-                                  : Promise.reject(t('生成数量必须大于0'));
+                                  : Promise.reject(
+                                      new Error(t('生成数量必须大于0')),
+                                    );
                               },
                             },
                           ]}

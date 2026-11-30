@@ -17,10 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
+import type { ReactElement } from 'react';
+import type {
+  ModelUsageData,
+  UsageSchemaRow,
+} from '../../../../../services/usageSchema';
+import type { PricingColumn } from '../../../../../types/model-pricing';
 import { Table, Tag, Typography } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
-import { collectModelUsageSchemas } from '../../../../../services/usageSchema';
+import {
+  collectModelUsageSchemas,
+  pickLocalizedText,
+} from '../../../../../services/usageSchema';
 
 const { Text, Title } = Typography;
 
@@ -29,7 +38,11 @@ const { Text, Title } = Typography;
  * 数据来自 /api/pricing 的 billing_usage_schema / billing_plugin_variants，
  * 仅做展示（对齐新版 @/features/pricing 的 billing_usage_schema 用法）。
  */
-export default function ModelUsageSchema({ modelData }) {
+export default function ModelUsageSchema({
+  modelData,
+}: {
+  modelData: ModelUsageData | null | undefined;
+}): ReactElement | null {
   const { t, i18n } = useTranslation();
 
   const sections = useMemo(
@@ -39,14 +52,14 @@ export default function ModelUsageSchema({ modelData }) {
 
   if (sections.length === 0) return null;
 
-  const columns = [
+  const columns: PricingColumn<UsageSchemaRow>[] = [
     {
       title: t('字段'),
       dataIndex: 'field',
       width: 160,
-      render: (text) => (
+      render: (_text, record) => (
         <Text code size='small'>
-          {text}
+          {record.field}
         </Text>
       ),
     },
@@ -63,9 +76,11 @@ export default function ModelUsageSchema({ modelData }) {
     {
       title: t('说明'),
       dataIndex: 'description',
-      render: (text, record) => (
+      render: (_text, record) => (
         <div>
-          <Text size='small'>{text === '-' ? t('暂无说明') : text}</Text>
+          <Text size='small'>
+            {record.description === '-' ? t('暂无说明') : record.description}
+          </Text>
           {record.enum_values.length > 0 && (
             <div style={{ marginTop: 4 }}>
               {record.enum_values.map((item) => (
@@ -109,7 +124,7 @@ export default function ModelUsageSchema({ modelData }) {
                   size='small'
                   style={{ display: 'block' }}
                 >
-                  {example.label}
+                  {pickLocalizedText(example.label, i18n.language)}
                   {Object.keys(example.facts || {}).length > 0
                     ? `: ${JSON.stringify(example.facts)}`
                     : ''}

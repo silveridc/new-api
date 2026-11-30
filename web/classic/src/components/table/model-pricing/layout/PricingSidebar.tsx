@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingPageProps } from '../../../../types/model-pricing';
 import { Button } from '@douyinfe/semi-ui';
 import PricingGroups from '../filter/PricingGroups';
 import PricingQuotaTypes from '../filter/PricingQuotaTypes';
@@ -29,15 +30,14 @@ import { resetPricingFilters } from '../../../../helpers/utils';
 import { usePricingFilterCounts } from '../../../../hooks/model-pricing/usePricingFilterCounts';
 
 const PricingSidebar = ({
-  showWithRecharge,
+  showWithRecharge: _showWithRecharge,
   setShowWithRecharge,
-  currency,
+  currency: _currency,
   setCurrency,
   handleChange,
-  setActiveKey,
-  showRatio,
+  showRatio: _showRatio,
   setShowRatio,
-  viewMode,
+  viewMode: _viewMode,
   setViewMode,
   filterGroup,
   setFilterGroup,
@@ -50,14 +50,14 @@ const PricingSidebar = ({
   setFilterVendor,
   filterTag,
   setFilterTag,
-  currentPage,
+  currentPage: _currentPage,
   setCurrentPage,
-  tokenUnit,
+  tokenUnit: _tokenUnit,
   setTokenUnit,
   loading,
   t,
   ...categoryProps
-}) => {
+}: PricingPageProps): ReactElement => {
   const {
     quotaTypeModels,
     endpointTypeModels,

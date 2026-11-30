@@ -31,6 +31,7 @@ import { API_ENDPOINTS } from '../../constants/common.constant';
 import { StatusContext } from '../../context/Status';
 import { useActualTheme } from '../../context/Theme';
 import { marked } from 'marked';
+import { isPlaygroundRecord } from '../../types/playground-pages';
 import { useTranslation } from 'react-i18next';
 import {
   IconGithubLogo,
@@ -84,8 +85,10 @@ const Home = () => {
   const displayHomePageContent = async () => {
     setHomePageContent(localStorage.getItem('home_page_content') || '');
     const res = await API.get('/api/home_page_content');
-    const { success, message, data } = res.data;
-    if (success) {
+    const body = res.data;
+    if (!isPlaygroundRecord(body)) return;
+    const { success, message, data } = body;
+    if (success && typeof data === 'string') {
       let content = data;
       if (!data.startsWith('https://')) {
         content = marked.parse(data);
@@ -98,8 +101,8 @@ const Home = () => {
         const iframe = document.querySelector('iframe');
         if (iframe) {
           iframe.onload = () => {
-            iframe.contentWindow.postMessage({ themeMode: actualTheme }, '*');
-            iframe.contentWindow.postMessage({ lang: i18n.language }, '*');
+            iframe.contentWindow?.postMessage({ themeMode: actualTheme }, '*');
+            iframe.contentWindow?.postMessage({ lang: i18n.language }, '*');
           };
         }
       }
@@ -124,8 +127,13 @@ const Home = () => {
       if (lastCloseDate !== today) {
         try {
           const res = await API.get('/api/notice');
-          const { success, data } = res.data;
-          if (success && data && data.trim() !== '') {
+          const body = res.data;
+          if (
+            isPlaygroundRecord(body) &&
+            body.success &&
+            typeof body.data === 'string' &&
+            body.data.trim() !== ''
+          ) {
             setNoticeVisible(true);
           }
         } catch (error) {
@@ -134,11 +142,11 @@ const Home = () => {
       }
     };
 
-    checkNoticeAndShow();
+    void checkNoticeAndShow();
   }, []);
 
   useEffect(() => {
-    displayHomePageContent().then();
+    void displayHomePageContent();
   }, []);
 
   useEffect(() => {
@@ -196,12 +204,20 @@ const Home = () => {
                               cycled={true}
                               list={endpointItems}
                               selectedIndex={endpointIndex}
-                              onSelect={({ index }) => setEndpointIndex(index)}
+                              onSelect={(item) => {
+                                if (
+                                  'index' in item &&
+                                  typeof item.index === 'number'
+                                )
+                                  setEndpointIndex(item.index);
+                              }}
                             />
                           </ScrollList>
                           <Button
                             type='primary'
-                            onClick={handleCopyBaseURL}
+                            onClick={() => {
+                              void handleCopyBaseURL();
+                            }}
                             icon={<IconCopy />}
                             className='!rounded-full'
                           />

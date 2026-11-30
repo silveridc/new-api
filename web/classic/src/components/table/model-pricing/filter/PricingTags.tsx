@@ -17,7 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import { useCallback, useMemo } from 'react';
+import type { ReactElement } from 'react';
+import type { PricingTagFilterProps } from '../../../../types/model-pricing';
 import SelectableButtonGroup from '../../../common/ui/SelectableButtonGroup';
 
 /**
@@ -36,10 +38,10 @@ const PricingTags = ({
   allModels = [],
   loading = false,
   t,
-}) => {
+}: PricingTagFilterProps): ReactElement => {
   // 提取系统所有标签
-  const getAllTags = React.useMemo(() => {
-    const tagSet = new Set();
+  const getAllTags = useMemo(() => {
+    const tagSet = new Set<string>();
 
     (allModels.length > 0 ? allModels : models).forEach((model) => {
       if (model.tags) {
@@ -55,8 +57,8 @@ const PricingTags = ({
   }, [allModels, models]);
 
   // 计算标签对应的模型数量
-  const getTagCount = React.useCallback(
-    (tag) => {
+  const getTagCount = useCallback(
+    (tag: string): number => {
       if (tag === 'all') return models.length;
 
       const tagLower = tag.toLowerCase();
@@ -72,7 +74,7 @@ const PricingTags = ({
     [models],
   );
 
-  const items = React.useMemo(() => {
+  const items = useMemo(() => {
     const result = [
       {
         value: 'all',

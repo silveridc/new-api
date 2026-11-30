@@ -19,6 +19,16 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+import type {
+  SystemInstanceDTO,
+  SystemInstanceRow,
+  SystemTaskDTO,
+  SystemTaskHistoryFilters,
+  SystemTaskRow,
+} from '../../types/system-info';
 import {
   Banner,
   Button,
@@ -29,13 +39,17 @@ import {
   Row,
   Select,
   Space,
-  Spin,
   Table,
   Tag,
   Typography,
 } from '@douyinfe/semi-ui';
 import { IconDelete, IconRefresh } from '@douyinfe/semi-icons';
-import { isRoot, showError, showSuccess, timestamp2string } from '../../helpers';
+import {
+  isRoot,
+  showError,
+  showSuccess,
+  timestamp2string,
+} from '../../helpers';
 import PerformanceSection from './PerformanceSection';
 import {
   SYSTEM_TASK_STATUS_OPTIONS,
@@ -48,21 +62,25 @@ import {
   buildInstanceRows,
   buildSystemTaskRows,
   systemTaskTypeLabel,
+  isSystemTaskStatus,
 } from '../../services/systemInfo';
 
 const { Text, Title } = Typography;
 
-function formatUnixSeconds(ts) {
+function formatUnixSeconds(ts: number): string {
   if (!ts) return '-';
   try {
     return timestamp2string(ts);
-  } catch (e) {
+  } catch {
     return '-';
   }
 }
 
-function statusTag(status, t) {
-  const map = {
+function statusTag(status: string, t: TFunction): React.JSX.Element {
+  const map: Record<
+    string,
+    { color: TagProps['color']; label: string } | undefined
+  > = {
     online: { color: 'green', label: t('在线') },
     stale: { color: 'orange', label: t('失联') },
     pending: { color: 'amber', label: t('等待中') },
@@ -74,10 +92,10 @@ function statusTag(status, t) {
   return <Tag color={item.color}>{item.label}</Tag>;
 }
 
-function InstancesPanel() {
+function InstancesPanel(): React.JSX.Element {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [instances, setInstances] = useState([]);
+  const [instances, setInstances] = useState<SystemInstanceDTO[]>([]);
 
   const loadInstances = useCallback(async () => {
     setLoading(true);
@@ -85,14 +103,18 @@ function InstancesPanel() {
       const data = await listSystemInstances();
       setInstances(data);
     } catch (error) {
-      showError(error.message || t('获取系统实例失败'));
+      showError(
+        error instanceof Error && error.message
+          ? error.message
+          : t('获取系统实例失败'),
+      );
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadInstances();
+    void loadInstances();
   }, [loadInstances]);
 
   const confirmDeleteStale = () => {
@@ -105,13 +127,17 @@ function InstancesPanel() {
           showSuccess(t('已删除 {{count}} 条实例记录', { count: deleted }));
           await loadInstances();
         } catch (error) {
-          showError(error.message || t('清理失联实例失败'));
+          showError(
+            error instanceof Error && error.message
+              ? error.message
+              : t('清理失联实例失败'),
+          );
         }
       },
     });
   };
 
-  const confirmDeleteOne = (row) => {
+  const confirmDeleteOne = (row: SystemInstanceRow): void => {
     Modal.confirm({
       title: t('删除实例'),
       content: (
@@ -125,19 +151,23 @@ function InstancesPanel() {
           showSuccess(t('已删除'));
           await loadInstances();
         } catch (error) {
-          showError(error.message || t('删除实例失败'));
+          showError(
+            error instanceof Error && error.message
+              ? error.message
+              : t('删除实例失败'),
+          );
         }
       },
     });
   };
 
-  const columns = [
+  const columns: ColumnProps<SystemInstanceRow>[] = [
     {
       title: t('节点'),
       dataIndex: 'display_name',
-      render: (text, record) => (
+      render: (_text: unknown, record) => (
         <div>
-          <Text strong>{text}</Text>
+          <Text strong>{record.display_name}</Text>
           {record.role === 'master' ? (
             <Tag color='violet' style={{ marginLeft: 6 }}>
               {t('主节点')}
@@ -156,42 +186,46 @@ function InstancesPanel() {
     {
       title: t('状态'),
       dataIndex: 'status',
-      render: (value) => statusTag(value, t),
+      render: (_value: unknown, record) => statusTag(record.status, t),
     },
     {
       title: t('CPU'),
       dataIndex: 'cpu_percent',
-      render: (value) =>
-        value === null ? '-' : `${Number(value).toFixed(1)}%`,
+      render: (_value: unknown, record) =>
+        record.cpu_percent === null
+          ? '-'
+          : `${Number(record.cpu_percent).toFixed(1)}%`,
     },
     {
       title: t('内存'),
       dataIndex: 'memory_percent',
-      render: (value) =>
-        value === null ? '-' : `${Number(value).toFixed(1)}%`,
+      render: (_value: unknown, record) =>
+        record.memory_percent === null
+          ? '-'
+          : `${Number(record.memory_percent).toFixed(1)}%`,
     },
     {
       title: t('启动时间'),
       dataIndex: 'started_at',
-      render: (ts) => (
+      render: (_ts: unknown, record) => (
         <Text type='tertiary' size='small'>
-          {formatUnixSeconds(ts)}
+          {formatUnixSeconds(record.started_at)}
         </Text>
       ),
     },
     {
       title: t('最后心跳'),
       dataIndex: 'last_seen_at',
-      render: (ts) => (
+      render: (_ts: unknown, record) => (
         <Text type='tertiary' size='small'>
-          {formatUnixSeconds(ts)}
+          {formatUnixSeconds(record.last_seen_at)}
         </Text>
       ),
     },
     {
       title: t('操作'),
       width: 80,
-      render: (_, record) => (
+      render: (_value: unknown, record) => (
         <Button
           icon={<IconDelete />}
           theme='borderless'
@@ -217,14 +251,14 @@ function InstancesPanel() {
             size='small'
             icon={<IconRefresh />}
             loading={loading}
-            onClick={loadInstances}
+            onClick={() => void loadInstances()}
           >
             {t('刷新')}
           </Button>
         </Space>
       }
     >
-      <Table
+      <Table<SystemInstanceRow>
         columns={columns}
         dataSource={buildInstanceRows(instances)}
         rowKey='key'
@@ -237,15 +271,18 @@ function InstancesPanel() {
   );
 }
 
-function TasksPanel() {
+function TasksPanel(): React.JSX.Element {
   const { t } = useTranslation();
   const [activeLoading, setActiveLoading] = useState(false);
-  const [activeTasks, setActiveTasks] = useState([]);
+  const [activeTasks, setActiveTasks] = useState<SystemTaskDTO[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyTasks, setHistoryTasks] = useState([]);
+  const [historyTasks, setHistoryTasks] = useState<SystemTaskDTO[]>([]);
   const [historyTotal, setHistoryTotal] = useState(0);
   const [historyPage, setHistoryPage] = useState(1);
-  const [filters, setFilters] = useState({ type: '', status: '' });
+  const [filters, setFilters] = useState<SystemTaskHistoryFilters>({
+    type: '',
+    status: '',
+  });
   const pageSize = 10;
 
   const loadActive = useCallback(async () => {
@@ -256,14 +293,21 @@ function TasksPanel() {
       });
       setActiveTasks(tasks);
     } catch (error) {
-      showError(error.message || t('获取系统任务失败'));
+      showError(
+        error instanceof Error && error.message
+          ? error.message
+          : t('获取系统任务失败'),
+      );
     } finally {
       setActiveLoading(false);
     }
   }, []);
 
   const loadHistory = useCallback(
-    async (page, nextFilters) => {
+    async (
+      page?: number,
+      nextFilters?: SystemTaskHistoryFilters,
+    ): Promise<void> => {
       setHistoryLoading(true);
       try {
         const offset = ((page || 1) - 1) * pageSize;
@@ -276,7 +320,11 @@ function TasksPanel() {
         setHistoryTasks(tasks);
         setHistoryTotal(total);
       } catch (error) {
-        showError(error.message || t('获取任务历史失败'));
+        showError(
+          error instanceof Error && error.message
+            ? error.message
+            : t('获取任务历史失败'),
+        );
       } finally {
         setHistoryLoading(false);
       }
@@ -285,15 +333,15 @@ function TasksPanel() {
   );
 
   useEffect(() => {
-    loadActive();
+    void loadActive();
     const timer = setInterval(() => {
-      loadActive();
+      void loadActive();
     }, 8000);
     return () => clearInterval(timer);
   }, [loadActive]);
 
   useEffect(() => {
-    loadHistory(1, filters);
+    void loadHistory(1, filters);
     setHistoryPage(1);
   }, [filters, loadHistory]);
 
@@ -317,21 +365,29 @@ function TasksPanel() {
           await loadHistory(1, filters);
           await loadActive();
         } catch (error) {
-          showError(error.message || t('清理任务历史失败'));
+          showError(
+            error instanceof Error && error.message
+              ? error.message
+              : t('清理任务历史失败'),
+          );
         }
       },
     });
   };
 
-  const taskColumns = [
+  const taskColumns: ColumnProps<SystemTaskRow>[] = [
     {
       title: t('类型'),
       dataIndex: 'type_label',
-      render: (text, record) => (
+      render: (_text: unknown, record) => (
         <div>
-          <Text strong>{t(text)}</Text>
+          <Text strong>{t(record.type_label)}</Text>
           <div>
-            <Text type='tertiary' size='small' copyable={{ content: record.task_id }}>
+            <Text
+              type='tertiary'
+              size='small'
+              copyable={{ content: record.task_id }}
+            >
               {record.task_id}
             </Text>
           </div>
@@ -342,30 +398,40 @@ function TasksPanel() {
       title: t('状态'),
       dataIndex: 'status',
       width: 100,
-      render: (value) => statusTag(value, t),
+      render: (_value: unknown, record) => statusTag(record.status, t),
     },
     {
       title: t('进度'),
       dataIndex: 'progress',
       width: 140,
-      render: (progress) =>
-        progress === null ? '-' : `${Math.round(progress)}%`,
+      render: (_progress: unknown, record) =>
+        record.progress === null ? '-' : `${Math.round(record.progress)}%`,
     },
     { title: t('执行者'), dataIndex: 'locked_by' },
     {
       title: t('结果 / 错误'),
       dataIndex: 'error',
-      render: (error, record) => {
-        if (error) {
+      render: (_error: unknown, record) => {
+        if (record.error) {
           return (
-            <Text type='danger' size='small' ellipsis={{ showTooltip: true }} style={{ maxWidth: 220 }}>
-              {error}
+            <Text
+              type='danger'
+              size='small'
+              ellipsis={{ showTooltip: true }}
+              style={{ maxWidth: 220 }}
+            >
+              {record.error}
             </Text>
           );
         }
         if (record.result && typeof record.result === 'object') {
           return (
-            <Text type='tertiary' size='small' ellipsis={{ showTooltip: true }} style={{ maxWidth: 220 }}>
+            <Text
+              type='tertiary'
+              size='small'
+              ellipsis={{ showTooltip: true }}
+              style={{ maxWidth: 220 }}
+            >
               {JSON.stringify(record.result)}
             </Text>
           );
@@ -376,16 +442,18 @@ function TasksPanel() {
     {
       title: t('更新时间'),
       dataIndex: 'updated_at',
-      render: (ts) => (
+      render: (_ts: unknown, record) => (
         <Text type='tertiary' size='small'>
-          {formatUnixSeconds(ts)}
+          {formatUnixSeconds(record.updated_at)}
         </Text>
       ),
     },
   ];
 
   const historyTypeOptions = useMemo(() => {
-    const types = new Set(historyTasks.map((task) => task.type).filter(Boolean));
+    const types = new Set(
+      historyTasks.map((task) => task.type).filter(Boolean),
+    );
     return [
       ...Array.from(types).map((type) => ({
         value: type,
@@ -404,13 +472,13 @@ function TasksPanel() {
             size='small'
             icon={<IconRefresh />}
             loading={activeLoading}
-            onClick={loadActive}
+            onClick={() => void loadActive()}
           >
             {t('刷新')}
           </Button>
         }
       >
-        <Table
+        <Table<SystemTaskRow>
           columns={taskColumns}
           dataSource={buildSystemTaskRows(activeTasks)}
           rowKey='key'
@@ -426,18 +494,21 @@ function TasksPanel() {
         style={{ marginTop: 12 }}
         headerExtraContent={
           <Space>
-            <Select
+            <Select<string>
               placeholder={t('类型')}
               value={filters.type || undefined}
               optionList={historyTypeOptions}
               style={{ width: 160 }}
               showClear
               onChange={(value) =>
-                setFilters((prev) => ({ ...prev, type: value || '' }))
+                setFilters((prev) => ({
+                  ...prev,
+                  type: typeof value === 'string' ? value : '',
+                }))
               }
               aria-label={t('任务类型筛选')}
             />
-            <Select
+            <Select<string>
               placeholder={t('状态')}
               value={filters.status || undefined}
               optionList={SYSTEM_TASK_STATUS_OPTIONS.map((o) => ({
@@ -447,7 +518,10 @@ function TasksPanel() {
               style={{ width: 140 }}
               showClear
               onChange={(value) =>
-                setFilters((prev) => ({ ...prev, status: value || '' }))
+                setFilters((prev) => ({
+                  ...prev,
+                  status: isSystemTaskStatus(value) ? value : '',
+                }))
               }
               aria-label={t('任务状态筛选')}
             />
@@ -457,7 +531,7 @@ function TasksPanel() {
           </Space>
         }
       >
-        <Table
+        <Table<SystemTaskRow>
           columns={taskColumns}
           dataSource={buildSystemTaskRows(historyTasks)}
           rowKey='key'
@@ -469,7 +543,7 @@ function TasksPanel() {
             total: historyTotal,
             onPageChange: (page) => {
               setHistoryPage(page);
-              loadHistory(page, filters);
+              void loadHistory(page, filters);
             },
           }}
           empty={<Empty description={t('暂无历史任务')} />}
@@ -479,7 +553,7 @@ function TasksPanel() {
   );
 }
 
-export default function SystemInfo() {
+export default function SystemInfo(): React.JSX.Element {
   const { t } = useTranslation();
   // perf-metrics 为用户级接口（管理员可见）；实例与后台任务接口为
   // RootAuth，仅 root 渲染对应面板。

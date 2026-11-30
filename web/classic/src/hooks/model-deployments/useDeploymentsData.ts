@@ -17,10 +17,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { TableProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { API, showError, showSuccess } from '../../helpers';
 import { ITEMS_PER_PAGE } from '../../constants';
+import { API, showError, showSuccess } from '../../helpers';
+import { isBoolean, isObject } from '../../services/dto';
+import type {
+  DeploymentColumnKeys,
+  DeploymentDto,
+  DeploymentPageDto,
+  DeploymentRow,
+  DeploymentSearchValues,
+  DeploymentVisibleColumns,
+  EditingDeployment,
+} from '../../types/model-deployments';
+import {
+  deploymentResponse,
+  isDeploymentContainers,
+  isDeploymentPage,
+} from '../../types/model-deployments';
 import { useTableCompactMode } from '../common/useTableCompactMode';
 
 export const useDeploymentsData = () => {
@@ -29,7 +46,7 @@ export const useDeploymentsData = () => {
   const requestSeq = useRef(0);
 
   // State management
-  const [deployments, setDeployments] = useState([]);
+  const [deployments, setDeployments] = useState<DeploymentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [activePage, setActivePage] = useState(1);
   const [pageSize, setPageSize] = useState(ITEMS_PER_PAGE);
@@ -39,19 +56,21 @@ export const useDeploymentsData = () => {
 
   // Modal states
   const [showEdit, setShowEdit] = useState(false);
-  const [editingDeployment, setEditingDeployment] = useState({
-    id: undefined,
-  });
+  const [editingDeployment, setEditingDeployment] = useState<EditingDeployment>(
+    {
+      id: undefined,
+    },
+  );
 
   // Row selection
-  const [selectedKeys, setSelectedKeys] = useState([]);
-  const rowSelection = {
-    getCheckboxProps: (record) => ({
-      name: record.deployment_name,
+  const [selectedKeys, setSelectedKeys] = useState<DeploymentRow[]>([]);
+  const rowSelection: TableProps<DeploymentRow>['rowSelection'] = {
+    getCheckboxProps: (_record) => ({
+      disabled: false,
     }),
     selectedRowKeys: selectedKeys.map((deployment) => deployment.id),
     onChange: (selectedRowKeys, selectedRows) => {
-      setSelectedKeys(selectedRows);
+      setSelectedKeys(selectedRows ?? []);
     },
   };
 
@@ -63,13 +82,17 @@ export const useDeploymentsData = () => {
 
   // ---------- helpers ----------
   // Safely extract array items from API payload
-  const extractItems = (payload) => {
-    const items = payload?.items || payload || [];
+  const extractItems = (
+    payload: DeploymentPageDto | DeploymentDto[] | undefined,
+  ): DeploymentDto[] => {
+    const items =
+      (Array.isArray(payload) ? payload : payload?.items) || payload || [];
     return Array.isArray(items) ? items : [];
   };
 
   // Form API reference
-  const [formApi, setFormApi] = useState(null);
+  const [formApi, setFormApi] =
+    useState<FormApi<DeploymentSearchValues> | null>(null);
 
   // Get form values helper function
   const getFormValues = () => formApi?.getValues() || formInitValues;
@@ -82,14 +105,14 @@ export const useDeploymentsData = () => {
     }, 500);
   };
 
-  const normalizeQuery = (terms) => {
+  const normalizeQuery = (terms: DeploymentSearchValues) => {
     const keyword = (terms?.searchKeyword ?? '').trim();
     const status = (terms?.searchStatus ?? '').trim();
     return { keyword, status };
   };
 
   // Column visibility
-  const COLUMN_KEYS = useMemo(
+  const COLUMN_KEYS = useMemo<DeploymentColumnKeys>(
     () => ({
       id: 'id',
       status: 'status',
@@ -109,8 +132,10 @@ export const useDeploymentsData = () => {
     [],
   );
 
-  const ensureRequiredColumns = (columns = {}) => {
-    const normalized = {
+  const ensureRequiredColumns = (
+    columns: DeploymentVisibleColumns = {},
+  ): DeploymentVisibleColumns => {
+    const normalized: DeploymentVisibleColumns = {
       ...columns,
       [COLUMN_KEYS.container_name]: true,
       [COLUMN_KEYS.actions]: true,
@@ -127,8 +152,16 @@ export const useDeploymentsData = () => {
     const saved = localStorage.getItem('deployments_visible_columns');
     if (saved) {
       try {
-        const parsed = JSON.parse(saved);
-        return ensureRequiredColumns(parsed);
+        const parsed: unknown = JSON.parse(saved);
+        return ensureRequiredColumns(
+          isObject(parsed)
+            ? Object.fromEntries(
+                Object.entries(parsed).filter(
+                  (pair): pair is [string, boolean] => isBoolean(pair[1]),
+                ),
+              )
+            : {},
+        );
       } catch (e) {
         console.error('Failed to parse saved column visibility:', e);
       }
@@ -154,7 +187,9 @@ export const useDeploymentsData = () => {
   const [showColumnSelector, setShowColumnSelector] = useState(false);
 
   // Save column visibility to localStorage
-  const saveColumnVisibility = (newVisibleColumns) => {
+  const saveColumnVisibility = (
+    newVisibleColumns: DeploymentVisibleColumns,
+  ) => {
     const normalized = ensureRequiredColumns(newVisibleColumns);
     localStorage.setItem(
       'deployments_visible_columns',
@@ -163,17 +198,35 @@ export const useDeploymentsData = () => {
     setVisibleColumnsState(normalized);
   };
 
-  const applyDeploymentsData = ({ data, page }) => {
+  const applyDeploymentsData = ({
+    data,
+    page,
+  }: {
+    data: DeploymentPageDto | DeploymentDto[];
+    page: number;
+  }) => {
     const items = extractItems(data);
-    setActivePage(data?.page ?? page);
-    setDeploymentCount(data?.total ?? items.length);
+    setActivePage((!Array.isArray(data) ? data?.page : undefined) ?? page);
+    setDeploymentCount(
+      (!Array.isArray(data) ? data?.total : undefined) ?? items.length,
+    );
     setSelectedKeys([]);
     setDeployments(
       items.map((deployment) => ({ ...deployment, key: deployment.id })),
     );
   };
 
-  const fetchDeployments = async ({ page, size, keyword, status }) => {
+  const fetchDeployments = async ({
+    page,
+    size,
+    keyword,
+    status,
+  }: {
+    page: number;
+    size: number;
+    keyword: string;
+    status: string;
+  }) => {
     const seq = ++requestSeq.current;
     const isSearchMode = Boolean(keyword) || Boolean(status);
 
@@ -199,7 +252,8 @@ export const useDeploymentsData = () => {
         url = `/api/deployments/?p=${page}&page_size=${size}`;
       }
 
-      const res = await API.get(url);
+      const raw = await API.get(url);
+      const res = { data: deploymentResponse(raw.data, isDeploymentPage) };
       if (seq !== requestSeq.current) return;
 
       const { success, message, data } = res.data;
@@ -235,9 +289,9 @@ export const useDeploymentsData = () => {
   };
 
   // Handle page change
-  const handlePageChange = (page) => {
+  const handlePageChange = (page: number) => {
     setActivePage(page);
-    fetchDeployments({
+    void fetchDeployments({
       page,
       size: pageSize,
       keyword: query.keyword,
@@ -246,10 +300,10 @@ export const useDeploymentsData = () => {
   };
 
   // Handle page size change
-  const handlePageSizeChange = (size) => {
+  const handlePageSizeChange = (size: number) => {
     setPageSize(size);
     setActivePage(1);
-    fetchDeployments({
+    void fetchDeployments({
       page: 1,
       size,
       keyword: query.keyword,
@@ -267,7 +321,7 @@ export const useDeploymentsData = () => {
   };
 
   // Search deployments (also supports pagination)
-  const searchDeployments = async (searchTerms) => {
+  const searchDeployments = async (searchTerms: DeploymentSearchValues) => {
     const nextQuery = normalizeQuery(searchTerms);
     setQuery(nextQuery);
     setActivePage(1);
@@ -280,9 +334,15 @@ export const useDeploymentsData = () => {
   };
 
   // Deployment operations
-  const startDeployment = async (deploymentId) => {
+  const startDeployment = async (deploymentId: string) => {
     try {
-      const res = await API.post(`/api/deployments/${deploymentId}/start`);
+      const resRaw = await API.post(`/api/deployments/${deploymentId}/start`);
+      const res = {
+        data: deploymentResponse(
+          resRaw.data,
+          (_value): _value is unknown => true,
+        ),
+      };
       if (res.data.success) {
         showSuccess(t('部署启动成功'));
         await refresh();
@@ -295,9 +355,15 @@ export const useDeploymentsData = () => {
     }
   };
 
-  const restartDeployment = async (deploymentId) => {
+  const restartDeployment = async (deploymentId: string) => {
     try {
-      const res = await API.post(`/api/deployments/${deploymentId}/restart`);
+      const resRaw = await API.post(`/api/deployments/${deploymentId}/restart`);
+      const res = {
+        data: deploymentResponse(
+          resRaw.data,
+          (_value): _value is unknown => true,
+        ),
+      };
       if (res.data.success) {
         showSuccess(t('部署重启成功'));
         await refresh();
@@ -310,9 +376,15 @@ export const useDeploymentsData = () => {
     }
   };
 
-  const deleteDeployment = async (deploymentId) => {
+  const deleteDeployment = async (deploymentId: string) => {
     try {
-      const res = await API.delete(`/api/deployments/${deploymentId}`);
+      const resRaw = await API.delete(`/api/deployments/${deploymentId}`);
+      const res = {
+        data: deploymentResponse(
+          resRaw.data,
+          (_value): _value is unknown => true,
+        ),
+      };
       if (res.data.success) {
         showSuccess(t('部署删除成功'));
         await refresh();
@@ -325,16 +397,19 @@ export const useDeploymentsData = () => {
     }
   };
 
-  const syncDeploymentToChannel = async (deployment) => {
+  const syncDeploymentToChannel = async (deployment: DeploymentDto) => {
     if (!deployment?.id) {
       showError(t('同步渠道失败：缺少部署信息'));
       return;
     }
 
     try {
-      const containersResp = await API.get(
+      const containersRaw = await API.get(
         `/api/deployments/${deployment.id}/containers`,
       );
+      const containersResp = {
+        data: deploymentResponse(containersRaw.data, isDeploymentContainers),
+      };
       if (!containersResp.data?.success) {
         showError(containersResp.data?.message || t('获取容器信息失败'));
         return;
@@ -369,7 +444,7 @@ export const useDeploymentsData = () => {
           typeof crypto !== 'undefined' && crypto.randomUUID
             ? `ionet-${crypto.randomUUID().replace(/-/g, '')}`
             : null;
-      } catch (err) {
+      } catch (_err) {
         randomKey = null;
       }
       if (!randomKey) {
@@ -398,7 +473,13 @@ export const useDeploymentsData = () => {
         },
       };
 
-      const createResp = await API.post('/api/channel/', payload);
+      const createRespRaw = await API.post('/api/channel/', payload);
+      const createResp = {
+        data: deploymentResponse(
+          createRespRaw.data,
+          (_value): _value is unknown => true,
+        ),
+      };
       if (createResp.data?.success) {
         showSuccess(t('已同步到渠道'));
       } else {
@@ -410,11 +491,20 @@ export const useDeploymentsData = () => {
     }
   };
 
-  const updateDeploymentName = async (deploymentId, newName) => {
+  const updateDeploymentName = async (
+    deploymentId: string,
+    newName: string,
+  ) => {
     try {
-      const res = await API.put(`/api/deployments/${deploymentId}/name`, {
+      const resRaw = await API.put(`/api/deployments/${deploymentId}/name`, {
         name: newName,
       });
+      const res = {
+        data: deploymentResponse(
+          resRaw.data,
+          (_value): _value is unknown => true,
+        ),
+      };
       if (res.data.success) {
         showSuccess(t('部署名称更新成功'));
         await refresh();
@@ -436,7 +526,13 @@ export const useDeploymentsData = () => {
 
     try {
       const ids = selectedKeys.map((deployment) => deployment.id);
-      const res = await API.post('/api/deployments/batch_delete', { ids });
+      const resRaw = await API.post('/api/deployments/batch_delete', { ids });
+      const res = {
+        data: deploymentResponse(
+          resRaw.data,
+          (_value): _value is unknown => true,
+        ),
+      };
       if (res.data.success) {
         showSuccess(t('批量删除成功'));
         setSelectedKeys([]);
@@ -451,7 +547,9 @@ export const useDeploymentsData = () => {
   };
 
   // Table row click handler
-  const handleRow = (record) => ({
+  const handleRow: NonNullable<TableProps<DeploymentRow>['onRow']> = (
+    _record,
+  ) => ({
     onClick: () => {
       // Handle row click if needed
     },
@@ -459,7 +557,7 @@ export const useDeploymentsData = () => {
 
   // Initial load
   useEffect(() => {
-    loadDeployments();
+    void loadDeployments();
   }, []);
 
   return {

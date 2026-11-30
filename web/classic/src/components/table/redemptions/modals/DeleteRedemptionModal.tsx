@@ -21,6 +21,9 @@ import React from 'react';
 import { Modal } from '@douyinfe/semi-ui';
 import { REDEMPTION_ACTIONS } from '../../../../constants/redemption.constants';
 
+import type { RedemptionsData } from '../../../../hooks/redemptions/useRedemptionsData';
+import type { RedemptionRow } from '../../../../types/users-payments';
+
 const DeleteRedemptionModal = ({
   visible,
   onCancel,
@@ -30,13 +33,21 @@ const DeleteRedemptionModal = ({
   redemptions,
   activePage,
   t,
+}: Pick<
+  RedemptionsData,
+  'manageRedemption' | 'refresh' | 'redemptions' | 'activePage' | 't'
+> & {
+  visible: boolean;
+  onCancel: () => void;
+  record: RedemptionRow | null;
 }) => {
   const handleConfirm = async () => {
+    if (!record) return;
     await manageRedemption(record.id, REDEMPTION_ACTIONS.DELETE, record);
     await refresh();
     setTimeout(() => {
       if (redemptions.length === 0 && activePage > 1) {
-        refresh(activePage - 1);
+        void refresh(activePage - 1);
       }
     }, 100);
     onCancel(); // Close modal after success
@@ -48,7 +59,6 @@ const DeleteRedemptionModal = ({
       visible={visible}
       onCancel={onCancel}
       onOk={handleConfirm}
-      type='warning'
     >
       {t('此修改将不可逆')}
     </Modal>

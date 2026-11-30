@@ -27,7 +27,15 @@ import HeaderLogo from './HeaderLogo';
 import Navigation from './Navigation';
 import ActionButtons from './ActionButtons';
 
-const HeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
+interface HeaderBarProps {
+  onMobileMenuToggle: () => void;
+  drawerOpen: boolean;
+}
+
+const HeaderBar = ({
+  onMobileMenuToggle,
+  drawerOpen,
+}: HeaderBarProps): React.JSX.Element => {
   const {
     userState,
     statusState,
@@ -42,7 +50,6 @@ const HeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
     isSelfUseMode,
     docsLink,
     isDemoSiteMode,
-    nextUiAvailable,
     isConsoleRoute,
     theme,
     headerNavModules,
@@ -50,7 +57,6 @@ const HeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
     rankingsRequireAuth,
     logout,
     handleLanguageChange,
-    handleSwitchToNextUi,
     handleThemeToggle,
     handleMobileMenuToggle,
     navigate,
@@ -123,8 +129,6 @@ const HeaderBar = ({ onMobileMenuToggle, drawerOpen }) => {
             isLoading={isLoading}
             isMobile={isMobile}
             isSelfUseMode={isSelfUseMode}
-            nextUiAvailable={nextUiAvailable}
-            onSwitchToNextUi={handleSwitchToNextUi}
             logout={logout}
             navigate={navigate}
             t={t}

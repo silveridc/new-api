@@ -28,18 +28,27 @@ import AdminStep from './components/steps/AdminStep';
 import UsageModeStep from './components/steps/UsageModeStep';
 import CompleteStep from './components/steps/CompleteStep';
 
-const SetupWizard = () => {
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { RadioChangeEvent } from '@douyinfe/semi-ui/lib/es/radio';
+import type {
+  SetupFormData,
+  SetupStatus,
+  UsageMode,
+} from '../../types/auth-layout';
+import { readApiBody, isRecord } from '../../types/auth-layout';
+
+const SetupWizard = (): React.JSX.Element => {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [setupStatus, setSetupStatus] = useState({
+  const [setupStatus, setSetupStatus] = useState<SetupStatus>({
     status: false,
     root_init: false,
     database_type: '',
   });
   const [currentStep, setCurrentStep] = useState(0);
-  const formRef = useRef(null);
+  const formRef = useRef<FormApi<SetupFormData> | null>(null);
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<SetupFormData>({
     username: '',
     password: '',
     confirmPassword: '',
@@ -74,15 +83,25 @@ const SetupWizard = () => {
   ];
 
   useEffect(() => {
-    fetchSetupStatus();
+    void fetchSetupStatus();
   }, []);
 
   const fetchSetupStatus = async () => {
     try {
       const res = await API.get('/api/setup');
-      const { success, data } = res.data;
-      if (success) {
-        setSetupStatus(data);
+      const { success, data } = readApiBody(res.data);
+      if (
+        success &&
+        isRecord(data) &&
+        typeof data.status === 'boolean' &&
+        typeof data.root_init === 'boolean' &&
+        typeof data.database_type === 'string'
+      ) {
+        setSetupStatus({
+          status: data.status,
+          root_init: data.root_init,
+          database_type: data.database_type,
+        });
 
         // If setup is already completed, redirect to home
         if (data.status) {
@@ -95,14 +114,15 @@ const SetupWizard = () => {
       } else {
         showError(t('获取初始化状态失败'));
       }
-    } catch (error) {
-      console.error('Failed to fetch setup status:', error);
+    } catch {
       showError(t('获取初始化状态失败'));
     }
   };
 
-  const handleUsageModeChange = (e) => {
-    const nextMode = e?.target?.value ?? e;
+  const handleUsageModeChange = (e: RadioChangeEvent | UsageMode): void => {
+    const nextMode: unknown = typeof e === 'string' ? e : e.target.value;
+    if (nextMode !== 'external' && nextMode !== 'self' && nextMode !== 'demo')
+      return;
     setFormData((prev) => ({ ...prev, usageMode: nextMode }));
     // 同步到表单，便于 getValues() 拿到 usageMode
     if (formRef.current) {
@@ -191,21 +211,20 @@ const SetupWizard = () => {
     }
 
     // Prepare submission data
-    const formValues = { ...values };
-    const usageMode = values.usageMode;
-    formValues.SelfUseModeEnabled = usageMode === 'self';
-    formValues.DemoSiteEnabled = usageMode === 'demo';
-
-    // Remove usageMode as it's not needed by the backend
-    delete formValues.usageMode;
+    const { usageMode, ...valuesWithoutMode } = values;
+    const formValues = {
+      ...valuesWithoutMode,
+      SelfUseModeEnabled: usageMode === 'self',
+      DemoSiteEnabled: usageMode === 'demo',
+    };
 
     // 提交表单至后端
     setLoading(true);
 
     // Submit to backend
-    API.post('/api/setup', formValues)
+    API.post('/api/setup', formValues, { skipErrorHandler: true })
       .then((res) => {
-        const { success, message } = res.data;
+        const { success, message } = readApiBody(res.data);
 
         if (success) {
           showNotice(t('系统初始化成功，正在跳转...'));
@@ -216,8 +235,8 @@ const SetupWizard = () => {
           showError(message || t('初始化失败，请重试'));
         }
       })
-      .catch((error) => {
-        console.error('API error:', error);
+      .catch(() => {
+        // Axios errors can contain the administrator password in config.data.
         showError(t('系统初始化失败，请重试'));
         setLoading(false);
       })
@@ -227,10 +246,19 @@ const SetupWizard = () => {
   };
 
   // 获取步骤内容
-  const getStepContent = (step) => {
+  const getStepContent = (step: number): React.JSX.Element | null => {
+    const renderNavigationButtons = () => (
+      <StepNavigation {...stepNavigationProps} />
+    );
     switch (step) {
       case 0:
-        return <DatabaseStep setupStatus={setupStatus} t={t} />;
+        return (
+          <DatabaseStep
+            setupStatus={setupStatus}
+            t={t}
+            renderNavigationButtons={renderNavigationButtons}
+          />
+        );
       case 1:
         return (
           <AdminStep
@@ -238,6 +266,7 @@ const SetupWizard = () => {
             formData={formData}
             setFormData={setFormData}
             formRef={formRef}
+            renderNavigationButtons={renderNavigationButtons}
             t={t}
           />
         );
@@ -246,12 +275,18 @@ const SetupWizard = () => {
           <UsageModeStep
             formData={formData}
             handleUsageModeChange={handleUsageModeChange}
+            renderNavigationButtons={renderNavigationButtons}
             t={t}
           />
         );
       case 3:
         return (
-          <CompleteStep setupStatus={setupStatus} formData={formData} t={t} />
+          <CompleteStep
+            setupStatus={setupStatus}
+            formData={formData}
+            t={t}
+            renderNavigationButtons={renderNavigationButtons}
+          />
         );
       default:
         return null;
@@ -298,7 +333,7 @@ const SetupWizard = () => {
           <Divider margin='12px' />
 
           {/* 表单容器 */}
-          <Form
+          <Form<SetupFormData>
             getFormApi={(formApi) => {
               formRef.current = formApi;
             }}
@@ -311,12 +346,7 @@ const SetupWizard = () => {
                   key={idx}
                   style={{ display: currentStep === idx ? 'block' : 'none' }}
                 >
-                  {React.cloneElement(getStepContent(idx), {
-                    ...stepNavigationProps,
-                    renderNavigationButtons: () => (
-                      <StepNavigation {...stepNavigationProps} />
-                    ),
-                  })}
+                  {getStepContent(idx)}
                 </div>
               ))}
             </div>

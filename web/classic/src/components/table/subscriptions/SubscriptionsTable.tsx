@@ -18,15 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useMemo } from 'react';
-import { Empty } from '@douyinfe/semi-ui';
 import CardTable from '../../common/ui/CardTable';
-import {
-  IllustrationNoResult,
-  IllustrationNoResultDark,
-} from '@douyinfe/semi-illustrations';
 import { getSubscriptionsColumns } from './SubscriptionsColumnDefs';
 
-const SubscriptionsTable = (subscriptionsData) => {
+import type { SubscriptionsData } from '../../../hooks/subscriptions/useSubscriptionsData';
+import type { SubscriptionColumnOptions } from './SubscriptionsColumnDefs';
+
+const SubscriptionsTable = (
+  subscriptionsData: SubscriptionsData & SubscriptionColumnOptions,
+) => {
   const {
     plans,
     loading,
@@ -54,7 +54,7 @@ const SubscriptionsTable = (subscriptionsData) => {
     return compactMode
       ? columns.map((col) => {
           if (col.dataIndex === 'operate') {
-            const { fixed, ...rest } = col;
+            const { fixed: _fixed, ...rest } = col;
             return rest;
           }
           return col;
@@ -70,17 +70,7 @@ const SubscriptionsTable = (subscriptionsData) => {
       pagination={false}
       hidePagination={true}
       loading={loading}
-      rowKey={(row) => row?.plan?.id}
-      empty={
-        <Empty
-          image={<IllustrationNoResult style={{ width: 150, height: 150 }} />}
-          darkModeImage={
-            <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
-          }
-          description={t('暂无订阅套餐')}
-          style={{ padding: 30 }}
-        />
-      }
+      rowKey={(row) => String(row?.plan.id ?? '')}
       className='overflow-hidden'
       size='middle'
     />

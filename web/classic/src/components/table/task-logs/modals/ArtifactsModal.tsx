@@ -16,6 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 import React, { useEffect, useState } from 'react';
+import type { TFunction } from 'i18next';
+import type {
+  TaskArtifact,
+  TaskArtifactsProjection,
+} from '../../../../services/taskArtifacts';
+import { serviceText } from '../../../../services/dto';
 import { useTranslation } from 'react-i18next';
 import { Banner, Button, Modal, Spin, Typography } from '@douyinfe/semi-ui';
 import { Download, FileText } from 'lucide-react';
@@ -30,10 +36,18 @@ const ARTIFACT_TYPE_LABELS = {
 };
 
 /** 单个产物卡片：图片/视频/音频内联预览 + 下载链接 */
-const ArtifactCard = ({ artifact, t }) => {
+const ArtifactCard = ({
+  artifact,
+  t,
+}: {
+  artifact: TaskArtifact;
+  t: TFunction;
+}) => {
   const [mediaFailed, setMediaFailed] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const label = t(ARTIFACT_TYPE_LABELS[artifact.type] || ARTIFACT_TYPE_LABELS.file);
+  const [revision] = useState(0);
+  const label = t(
+    ARTIFACT_TYPE_LABELS[artifact.type] || ARTIFACT_TYPE_LABELS.file,
+  );
 
   const media = () => {
     if (artifact.type === 'image') {
@@ -93,7 +107,12 @@ const ArtifactCard = ({ artifact, t }) => {
           </Button>
         </a>
       </div>
-      <Typography.Text type='tertiary' size='small' mono ellipsis={{ showTooltip: true }} style={{ maxWidth: '100%' }}>
+      <Typography.Text
+        type='tertiary'
+        size='small'
+        ellipsis={{ showTooltip: true }}
+        style={{ maxWidth: '100%' }}
+      >
         {artifact.key}
         {artifact.mime_type ? ` · ${artifact.mime_type}` : ''}
       </Typography.Text>
@@ -103,17 +122,6 @@ const ArtifactCard = ({ artifact, t }) => {
             type='danger'
             closeIcon={null}
             description={t('媒体预览失败，请重试。')}
-            action={
-              <Button
-                size='small'
-                onClick={() => {
-                  setMediaFailed(false);
-                  setRevision((value) => value + 1);
-                }}
-              >
-                {t('重试')}
-              </Button>
-            }
           />
         ) : (
           media()
@@ -128,9 +136,19 @@ const ArtifactCard = ({ artifact, t }) => {
  * 展示产物列表（视频/音频/图片/文件），兼容 legacy_content_url
  * （旧视频任务）与 legacy_audio_clips（旧 Suno 任务）。
  */
-const ArtifactsModal = ({ isModalOpen, setIsModalOpen, taskId }) => {
+const ArtifactsModal = ({
+  isModalOpen,
+  setIsModalOpen,
+  taskId,
+}: {
+  isModalOpen: boolean;
+  setIsModalOpen: (open: boolean) => void;
+  taskId: string;
+}) => {
   const { t } = useTranslation();
-  const [projection, setProjection] = useState(null);
+  const [projection, setProjection] = useState<TaskArtifactsProjection | null>(
+    null,
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -141,7 +159,13 @@ const ArtifactsModal = ({ isModalOpen, setIsModalOpen, taskId }) => {
     setProjection(null);
     getTaskArtifacts(taskId)
       .then((data) => setProjection(data))
-      .catch((loadError) => setError(loadError.message || String(loadError)))
+      .catch((loadError: unknown) =>
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : serviceText(loadError),
+        ),
+      )
       .finally(() => setLoading(false));
   }, [isModalOpen, taskId]);
 
@@ -151,13 +175,18 @@ const ArtifactsModal = ({ isModalOpen, setIsModalOpen, taskId }) => {
       visible={isModalOpen}
       onCancel={() => setIsModalOpen(false)}
       width={860}
-      footer={<Button onClick={() => setIsModalOpen(false)}>{t('关闭')}</Button>}
+      footer={
+        <Button onClick={() => setIsModalOpen(false)}>{t('关闭')}</Button>
+      }
     >
       <Spin spinning={loading}>
         {error ? (
           <Banner type='danger' closeIcon={null} description={error} />
         ) : null}
-        {projection && projection.artifacts.length === 0 && !projection.legacyContentUrl && !projection.legacyAudioClips?.length ? (
+        {projection &&
+        projection.artifacts.length === 0 &&
+        !projection.legacyContentUrl &&
+        !projection.legacyAudioClips?.length ? (
           <Banner
             type='info'
             closeIcon={null}
@@ -176,8 +205,12 @@ const ArtifactsModal = ({ isModalOpen, setIsModalOpen, taskId }) => {
           <ul className='list-disc pl-5'>
             {projection.legacyAudioClips.map((clip, index) => (
               <li key={index}>
-                <a href={clip.audio_url} target='_blank' rel='noopener noreferrer'>
-                  {clip.title || clip.clip_id || clip.audio_url}
+                <a
+                  href={clip.audio_url}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                >
+                  {serviceText(clip.title || clip.clip_id || clip.audio_url)}
                 </a>
               </li>
             ))}

@@ -19,11 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { API } = vi.hoisted(() => ({
-  API: { get: vi.fn() },
-}));
-
-vi.mock('../../helpers', () => ({ API }));
+import { calls as API, transport } from './http';
 
 import {
   DEFAULT_MAX_TOKEN_AUTO_GROUPS,
@@ -39,7 +35,7 @@ describe('tokenAutoGroups 契约', () => {
 
   describe('getTokenAutoGroups', () => {
     it('解析后端 groups 与 max_count', async () => {
-      API.get.mockResolvedValue({
+      transport.get.mockResolvedValue({
         data: {
           success: true,
           data: { groups: ['vip', 'default'], max_count: 3 },
@@ -51,14 +47,16 @@ describe('tokenAutoGroups 契约', () => {
     });
 
     it('缺字段/非法 max_count 回退默认', async () => {
-      API.get.mockResolvedValue({ data: { success: true, data: {} } });
+      transport.get.mockResolvedValue({ data: { success: true, data: {} } });
       const res = await getTokenAutoGroups();
       expect(res.groups).toEqual([]);
       expect(res.maxCount).toBe(DEFAULT_MAX_TOKEN_AUTO_GROUPS);
     });
 
     it('success=false 抛错', async () => {
-      API.get.mockResolvedValue({ data: { success: false, message: 'nope' } });
+      transport.get.mockResolvedValue({
+        data: { success: false, message: 'nope' },
+      });
       await expect(getTokenAutoGroups()).rejects.toThrow('nope');
     });
   });

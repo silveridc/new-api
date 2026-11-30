@@ -17,36 +17,64 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
-import {
-  Button,
-  Space,
-  Table,
-  Form,
-  Typography,
-  Empty,
-  Divider,
-  Modal,
-  Switch,
-} from '@douyinfe/semi-ui';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import { Plus, Edit, Trash2, Save, Activity } from 'lucide-react';
-import { API, showError, showSuccess } from '../../../helpers';
+import {
+  Button,
+  Divider,
+  Empty,
+  Form,
+  Modal,
+  Space,
+  Switch,
+  Table,
+  Typography,
+} from '@douyinfe/semi-ui';
+import type {
+  ColumnProps,
+  RowSelection,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import { Activity, Edit, Plus, Save, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { API, showError, showSuccess } from '../../../helpers';
+import { isObject } from '../../../services/dto';
+import type {
+  DashboardUptimeGroup,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
-const SettingsUptimeKuma = ({ options, refresh }) => {
+function isDashboardUptimeGroup(
+  value: unknown,
+): value is Omit<DashboardUptimeGroup, 'id'> & { id?: number } {
+  return (
+    isObject(value) &&
+    (value.id === undefined || typeof value.id === 'number') &&
+    typeof value.categoryName === 'string' &&
+    typeof value.url === 'string' &&
+    typeof value.slug === 'string'
+  );
+}
+
+const SettingsUptimeKuma = ({ options, refresh }: SettingsPageProps) => {
   const { t } = useTranslation();
 
-  const [uptimeGroupsList, setUptimeGroupsList] = useState([]);
+  const [uptimeGroupsList, setUptimeGroupsList] = useState<
+    DashboardUptimeGroup[]
+  >([]);
   const [showUptimeModal, setShowUptimeModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deletingGroup, setDeletingGroup] = useState(null);
-  const [editingGroup, setEditingGroup] = useState(null);
+  const [deletingGroup, setDeletingGroup] =
+    useState<DashboardUptimeGroup | null>(null);
+  const [editingGroup, setEditingGroup] = useState<DashboardUptimeGroup | null>(
+    null,
+  );
   const [modalLoading, setModalLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
@@ -57,15 +85,17 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<(string | number)[]>(
+    [],
+  );
   const [panelEnabled, setPanelEnabled] = useState(true);
 
-  const columns = [
+  const columns: ColumnProps<DashboardUptimeGroup>[] = [
     {
       title: t('分类名称'),
       dataIndex: 'categoryName',
       key: 'categoryName',
-      render: (text) => (
+      render: (text: string) => (
         <div
           style={{
             fontWeight: 'bold',
@@ -80,7 +110,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
       title: t('Uptime Kuma地址'),
       dataIndex: 'url',
       key: 'url',
-      render: (text) => (
+      render: (text: string) => (
         <div
           style={{
             maxWidth: '300px',
@@ -97,7 +127,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
       title: t('状态页面Slug'),
       dataIndex: 'slug',
       key: 'slug',
-      render: (text) => (
+      render: (text: string) => (
         <div
           style={{
             fontFamily: 'monospace',
@@ -113,7 +143,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
       key: 'action',
       fixed: 'right',
       width: 150,
-      render: (text, record) => (
+      render: (text: string, record) => (
         <Space>
           <Button
             icon={<Edit size={14} />}
@@ -138,15 +168,15 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
     },
   ];
 
-  const updateOption = async (key, value) => {
-    const res = await API.put('/api/option/', {
+  const updateOption = async (key: string, value: string) => {
+    const res = await API.put<SettingsMutationResponse>('/api/option/', {
       key,
       value,
     });
     const { success, message } = res.data;
     if (success) {
       showSuccess('Uptime Kuma配置已更新');
-      if (refresh) refresh();
+      if (refresh) void refresh();
     } else {
       showError(message);
     }
@@ -176,7 +206,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
     setShowUptimeModal(true);
   };
 
-  const handleEditGroup = (group) => {
+  const handleEditGroup = (group: DashboardUptimeGroup) => {
     setEditingGroup(group);
     setUptimeForm({
       categoryName: group.categoryName,
@@ -186,7 +216,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
     setShowUptimeModal(true);
   };
 
-  const handleDeleteGroup = (group) => {
+  const handleDeleteGroup = (group: DashboardUptimeGroup) => {
     setDeletingGroup(group);
     setShowDeleteModal(true);
   };
@@ -204,7 +234,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
     setDeletingGroup(null);
   };
 
-  const handleSaveGroup = async () => {
+  const handleSaveGroup = () => {
     if (!uptimeForm.categoryName || !uptimeForm.url || !uptimeForm.slug) {
       showError('请填写完整的分类信息');
       return;
@@ -212,7 +242,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
 
     try {
       new URL(uptimeForm.url);
-    } catch (error) {
+    } catch (_error) {
       showError('请输入有效的URL地址');
       return;
     }
@@ -249,21 +279,25 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
           : '分类已添加，请及时点击“保存设置”进行保存',
       );
     } catch (error) {
-      showError('操作失败: ' + error.message);
+      showError(
+        '操作失败: ' + (error instanceof Error ? error.message : String(error)),
+      );
     } finally {
       setModalLoading(false);
     }
   };
 
-  const parseUptimeGroups = (groupsStr) => {
+  const parseUptimeGroups = (groupsStr: SettingsOptionValue | undefined) => {
     if (!groupsStr) {
       setUptimeGroupsList([]);
       return;
     }
 
     try {
-      const parsed = JSON.parse(groupsStr);
-      const list = Array.isArray(parsed) ? parsed : [];
+      const parsed: unknown = JSON.parse(String(groupsStr));
+      const list = Array.isArray(parsed)
+        ? parsed.filter(isDashboardUptimeGroup)
+        : [];
       const listWithIds = list.map((item, index) => ({
         ...item,
         id: item.id || index + 1,
@@ -291,22 +325,22 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
     );
   }, [options['console_setting.uptime_kuma_enabled']]);
 
-  const handleToggleEnabled = async (checked) => {
+  const handleToggleEnabled = async (checked: boolean) => {
     const newValue = checked ? 'true' : 'false';
     try {
-      const res = await API.put('/api/option/', {
+      const res = await API.put<SettingsMutationResponse>('/api/option/', {
         key: 'console_setting.uptime_kuma_enabled',
         value: newValue,
       });
       if (res.data.success) {
         setPanelEnabled(checked);
         showSuccess(t('设置已保存'));
-        refresh?.();
+        void refresh?.();
       } else {
         showError(res.data.message);
       }
     } catch (err) {
-      showError(err.message);
+      showError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -366,7 +400,9 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
           </Button>
           <Button
             icon={<Save size={14} />}
-            onClick={submitUptimeGroups}
+            onClick={() => {
+              void submitUptimeGroups();
+            }}
             loading={loading}
             disabled={!hasChanges}
             type='secondary'
@@ -378,7 +414,12 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
 
         {/* 启用开关 */}
         <div className='order-1 md:order-2 flex items-center gap-2'>
-          <Switch checked={panelEnabled} onChange={handleToggleEnabled} />
+          <Switch
+            checked={panelEnabled}
+            onChange={(checked) => {
+              void handleToggleEnabled(checked);
+            }}
+          />
           <Text>{panelEnabled ? t('已启用') : t('已禁用')}</Text>
         </div>
       </div>
@@ -391,12 +432,12 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
     return uptimeGroupsList.slice(startIndex, endIndex);
   };
 
-  const rowSelection = {
+  const rowSelection: RowSelection<DashboardUptimeGroup> = {
     selectedRowKeys,
-    onChange: (selectedRowKeys, selectedRows) => {
-      setSelectedRowKeys(selectedRowKeys);
+    onChange: (selectedRowKeys, _selectedRows) => {
+      setSelectedRowKeys(selectedRowKeys ?? []);
     },
-    onSelect: (record, selected, selectedRows) => {
+    onSelect: (record, selected, _selectedRows) => {
       console.log(`选择行: ${selected}`, record);
     },
     onSelectAll: (selected, selectedRows) => {
@@ -404,7 +445,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
     },
     getCheckboxProps: (record) => ({
       disabled: false,
-      name: record.id,
+      name: String(record.id),
     }),
   };
 
@@ -423,12 +464,12 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
             total: uptimeGroupsList.length,
             showSizeChanger: true,
             showQuickJumper: true,
-            pageSizeOptions: ['5', '10', '20', '50'],
+            pageSizeOpts: [5, 10, 20, 50],
             onChange: (page, size) => {
               setCurrentPage(page);
               setPageSize(size);
             },
-            onShowSizeChange: (current, size) => {
+            onPageSizeChange: (size: number) => {
               setCurrentPage(1);
               setPageSize(size);
             },
@@ -461,7 +502,7 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
         confirmLoading={modalLoading}
         width={600}
       >
-        <Form
+        <Form<Omit<DashboardUptimeGroup, 'id'>>
           layout='vertical'
           initValues={uptimeForm}
           key={editingGroup ? editingGroup.id : 'new'}
@@ -507,7 +548,6 @@ const SettingsUptimeKuma = ({ options, refresh }) => {
         }}
         okText={t('确认删除')}
         cancelText={t('取消')}
-        type='warning'
         okButtonProps={{
           type: 'danger',
           theme: 'solid',

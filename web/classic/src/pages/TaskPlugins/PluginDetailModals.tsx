@@ -16,6 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 import React, { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table';
+import type {
+  TaskPluginDetail,
+  TaskPluginMeta,
+  TaskPluginVersion,
+} from '../../services/taskPlugins';
+import type {
+  PluginModalProps,
+  PluginVersionsModalProps,
+} from '../../types/task-plugins-pages';
+import { taskPluginErrorMessage } from '../../types/task-plugins-pages';
 import { useTranslation } from 'react-i18next';
 import {
   Banner,
@@ -41,9 +53,13 @@ import {
 } from '../../services/taskPlugins';
 
 /** 插件详情：meta 概要 + 源码查看（GET /api/plugin/task/:key[?version=]） */
-export const PluginDetailModal = ({ plugin, visible, onClose }) => {
+export const PluginDetailModal = ({
+  plugin,
+  visible,
+  onClose,
+}: PluginModalProps) => {
   const { t } = useTranslation();
-  const [detail, setDetail] = useState(null);
+  const [detail, setDetail] = useState<TaskPluginDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -56,11 +72,11 @@ export const PluginDetailModal = ({ plugin, visible, onClose }) => {
     setError('');
     getTaskPlugin(plugin.meta.key)
       .then((data) => setDetail(data))
-      .catch((err) => setError(err.message))
+      .catch((err) => setError(taskPluginErrorMessage(err)))
       .finally(() => setLoading(false));
   }, [visible, plugin?.meta?.key]);
 
-  const meta = detail?.meta || plugin?.meta || {};
+  const meta: Partial<TaskPluginMeta> = detail?.meta || plugin?.meta || {};
 
   return (
     <Modal
@@ -93,7 +109,9 @@ export const PluginDetailModal = ({ plugin, visible, onClose }) => {
             },
             {
               key: t('绑定渠道类型'),
-              value: (meta.channelTypes ?? []).map((type) => `#${type}`).join(' ') || t('任务插件'),
+              value:
+                (meta.channelTypes ?? []).map((type) => `#${type}`).join(' ') ||
+                t('任务插件'),
             },
           ]}
         />
@@ -111,9 +129,14 @@ export const PluginDetailModal = ({ plugin, visible, onClose }) => {
           row
           size='small'
           className='!mb-3'
-          data={getPluginAccessFacts(meta, t)}
+          data={getPluginAccessFacts(
+            { ...meta, allowedHosts: meta.allowedHosts ?? undefined },
+            t,
+          )}
         />
-        {error ? <Banner type='danger' closeIcon={null} description={error} /> : null}
+        {error ? (
+          <Banner type='danger' closeIcon={null} description={error} />
+        ) : null}
         <Typography.Text strong size='small'>
           {t('插件源码')}
         </Typography.Text>
@@ -131,9 +154,9 @@ export const PluginVersionsModal = ({
   visible,
   onClose,
   onChanged,
-}) => {
+}: PluginVersionsModalProps) => {
   const { t } = useTranslation();
-  const [versions, setVersions] = useState([]);
+  const [versions, setVersions] = useState<TaskPluginVersion[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -146,56 +169,60 @@ export const PluginVersionsModal = ({
       setVersions(await getTaskPluginVersions(key));
       setError('');
     } catch (loadError) {
-      setError(loadError.message);
+      setError(taskPluginErrorMessage(loadError));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (visible) load();
+    if (visible) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, key]);
 
-  const handleActivate = async (version) => {
+  const handleActivate = async (version: string) => {
+    if (!key) return;
     setBusy(true);
     try {
       await activateTaskPlugin(key, version);
       await load();
       await onChanged?.();
     } catch (activateError) {
-      setError(activateError.message);
+      setError(taskPluginErrorMessage(activateError));
     } finally {
       setBusy(false);
     }
   };
 
-  const handleDelete = async (version) => {
+  const handleDelete = async (version: string) => {
+    if (!key) return;
     setBusy(true);
     try {
       await deleteTaskPluginVersion(key, version);
       await load();
       await onChanged?.();
     } catch (deleteError) {
-      setError(deleteError.message);
+      setError(taskPluginErrorMessage(deleteError));
     } finally {
       setBusy(false);
     }
   };
 
-  const columns = [
+  const columns: ColumnProps<TaskPluginVersion>[] = [
     {
       title: t('版本'),
       dataIndex: 'version',
-      render: (version, record) => (
+      render: (_version: unknown, record?: TaskPluginVersion) => (
         <SpaceInline>
-          <Typography.Text mono>{version}</Typography.Text>
-          {record.active ? (
+          <Typography.Text {...{ mono: true }}>
+            {record?.version}
+          </Typography.Text>
+          {record?.active ? (
             <Tag color='green' size='small'>
               {t('当前')}
             </Tag>
           ) : null}
-          {!record.enabled ? (
+          {!record?.enabled ? (
             <Tag color='grey' size='small'>
               {t('保存时禁用')}
             </Tag>
@@ -206,43 +233,51 @@ export const PluginVersionsModal = ({
     {
       title: t('备注'),
       dataIndex: 'remark',
-      render: (remark) => remark || '-',
+      render: (_remark: unknown, record?: TaskPluginVersion) =>
+        record?.remark || '-',
     },
     {
       title: t('保存时间'),
       dataIndex: 'created_at',
-      render: (value) =>
-        value ? new Date(value * 1000).toLocaleString() : '-',
+      render: (_value: unknown, record?: TaskPluginVersion) =>
+        record?.created_at
+          ? new Date(record.created_at * 1000).toLocaleString()
+          : '-',
     },
     {
       title: t('操作'),
       dataIndex: 'operation',
-      render: (_, record) => (
-        <div className='flex gap-1'>
-          <Button
-            size='small'
-            theme='borderless'
-            disabled={record.active || busy}
-            onClick={() => handleActivate(record.version)}
-          >
-            {t('激活')}
-          </Button>
-          <Popconfirm
-            title={t('确认删除版本 v{{version}}？', { version: record.version })}
-            onConfirm={() => handleDelete(record.version)}
-          >
+      render: (_value: unknown, record?: TaskPluginVersion) =>
+        record ? (
+          <div className='flex gap-1'>
             <Button
               size='small'
               theme='borderless'
-              type='danger'
-              icon={<Trash2 size={12} />}
-              disabled={busy}
+              disabled={record.active || busy}
+              onClick={() => {
+                void handleActivate(record.version);
+              }}
             >
-              {t('删除')}
+              {t('激活')}
             </Button>
-          </Popconfirm>
-        </div>
-      ),
+            <Popconfirm
+              title={t('确认删除版本 v{{version}}？', {
+                version: record.version,
+              })}
+              onConfirm={() => handleDelete(record.version)}
+            >
+              <Button
+                size='small'
+                theme='borderless'
+                type='danger'
+                icon={<Trash2 size={12} />}
+                disabled={busy}
+              >
+                {t('删除')}
+              </Button>
+            </Popconfirm>
+          </div>
+        ) : null,
     },
   ];
 
@@ -254,11 +289,13 @@ export const PluginVersionsModal = ({
       width={680}
       footer={<Button onClick={onClose}>{t('关闭')}</Button>}
     >
-      {error ? <Banner type='danger' closeIcon={null} description={error} /> : null}
-      <Table
+      {error ? (
+        <Banner type='danger' closeIcon={null} description={error} />
+      ) : null}
+      <Table<TaskPluginVersion>
         columns={columns}
         dataSource={versions}
-        rowKey={(record) => `${record.key}-${record.version}`}
+        rowKey={(record) => `${record?.key}-${record?.version}`}
         loading={loading}
         pagination={false}
         size='small'
@@ -268,12 +305,12 @@ export const PluginVersionsModal = ({
   );
 };
 
-function SpaceInline({ children }) {
+function SpaceInline({ children }: { children?: ReactNode }) {
   return <span className='inline-flex items-center gap-1'>{children}</span>;
 }
 
 /** 试运行：POST /api/plugin/task/:key/dryrun { hook, member?, args } */
-export const DryRunModal = ({ plugin, visible, onClose }) => {
+export const DryRunModal = ({ plugin, visible, onClose }: PluginModalProps) => {
   const { t } = useTranslation();
   const [hook, setHook] = useState('');
   const [member, setMember] = useState('');
@@ -293,12 +330,17 @@ export const DryRunModal = ({ plugin, visible, onClose }) => {
   }, [visible, plugin?.meta?.key]);
 
   const handleRun = async () => {
-    let args;
+    if (!plugin) return;
+    let args: unknown;
     try {
       args = JSON.parse(argsText || '[]');
       if (!Array.isArray(args)) throw new Error('args must be an array');
     } catch (parseError) {
-      setError(t('参数必须是 JSON 数组：{{message}}', { message: parseError.message }));
+      setError(
+        t('参数必须是 JSON 数组：{{message}}', {
+          message: taskPluginErrorMessage(parseError),
+        }),
+      );
       return;
     }
     setSubmitting(true);
@@ -311,7 +353,7 @@ export const DryRunModal = ({ plugin, visible, onClose }) => {
       });
       setOutput(JSON.stringify(result, null, 2));
     } catch (runError) {
-      setError(runError.message);
+      setError(taskPluginErrorMessage(runError));
     } finally {
       setSubmitting(false);
     }
@@ -334,7 +376,9 @@ export const DryRunModal = ({ plugin, visible, onClose }) => {
           icon={<Play size={14} />}
           loading={submitting}
           disabled={!hook.trim()}
-          onClick={handleRun}
+          onClick={() => {
+            void handleRun();
+          }}
         >
           {t('运行')}
         </Button>,
@@ -360,7 +404,9 @@ export const DryRunModal = ({ plugin, visible, onClose }) => {
           className='w-full rounded-md border border-[var(--semi-color-border)] bg-[var(--semi-color-fill-0)] p-2 font-mono text-xs'
           placeholder='["arg1", 2, {"key": "value"}]'
         />
-        {error ? <Banner type='danger' closeIcon={null} description={error} /> : null}
+        {error ? (
+          <Banner type='danger' closeIcon={null} description={error} />
+        ) : null}
         {output ? (
           <div>
             <Typography.Text strong size='small'>

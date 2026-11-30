@@ -19,13 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { API } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-  },
-}));
-
-vi.mock('../../helpers', () => ({ API }));
+import { calls as API, transport } from './http';
 
 import {
   RANKING_PERIODS,
@@ -121,7 +115,9 @@ describe('rankings service contract', () => {
   });
 
   it('GETs /api/rankings with period param and unwraps data', async () => {
-    API.get.mockResolvedValue({ data: { success: true, data: SNAPSHOT } });
+    transport.get.mockResolvedValue({
+      data: { success: true, data: SNAPSHOT },
+    });
 
     const snapshot = await getRankings('month');
 
@@ -132,7 +128,7 @@ describe('rankings service contract', () => {
   });
 
   it('rejects with backend message when success=false', async () => {
-    API.get.mockResolvedValue({
+    transport.get.mockResolvedValue({
       data: { success: false, message: 'invalid period' },
     });
     await expect(getRankings('bogus')).rejects.toThrow('invalid period');

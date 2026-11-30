@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import ReactMarkdown from 'react-markdown';
+import type { Components } from 'react-markdown';
+import type { PluggableList } from 'unified';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github.css';
 import './markdown.css';
@@ -42,8 +44,24 @@ mermaid.initialize({
   securityLevel: 'loose',
 });
 
-export function Mermaid(props) {
-  const ref = useRef(null);
+export interface MarkdownContentProps {
+  content: string;
+  className?: string;
+  animated?: boolean;
+  previousContentLength?: number;
+}
+
+export interface MarkdownRendererProps
+  extends
+    MarkdownContentProps,
+    Omit<React.HTMLAttributes<HTMLDivElement>, 'content' | 'children'> {
+  loading?: boolean;
+  fontSize?: number;
+  fontFamily?: string;
+}
+
+export function Mermaid(props: { code: string }): React.ReactElement | null {
+  const ref = useRef<HTMLDivElement>(null);
   const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
@@ -53,9 +71,12 @@ export function Mermaid(props) {
           nodes: [ref.current],
           suppressErrors: true,
         })
-        .catch((e) => {
+        .catch((e: unknown) => {
           setHasError(true);
-          console.error('[Mermaid] ', e.message);
+          console.error(
+            '[Mermaid] ',
+            e instanceof Error ? e.message : String(e),
+          );
         });
     }
   }, [props.code]);
@@ -93,8 +114,8 @@ export function Mermaid(props) {
   );
 }
 
-function SandboxedHtmlPreview({ code }) {
-  const iframeRef = useRef(null);
+function SandboxedHtmlPreview({ code }: { code: string }): React.ReactElement {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const [iframeHeight, setIframeHeight] = useState(150);
 
   useEffect(() => {
@@ -136,20 +157,23 @@ function SandboxedHtmlPreview({ code }) {
   );
 }
 
-export function PreCode(props) {
-  const ref = useRef(null);
+export const PreCode: NonNullable<Components['pre']> = (props) => {
+  const ref = useRef<HTMLPreElement>(null);
   const [mermaidCode, setMermaidCode] = useState('');
   const [htmlCode, setHtmlCode] = useState('');
   const { t } = useTranslation();
 
   const renderArtifacts = useDebouncedCallback(() => {
     if (!ref.current) return;
-    const mermaidDom = ref.current.querySelector('code.language-mermaid');
+    const mermaidDom = ref.current.querySelector<HTMLElement>(
+      'code.language-mermaid',
+    );
     if (mermaidDom) {
       setMermaidCode(mermaidDom.innerText);
     }
-    const htmlDom = ref.current.querySelector('code.language-html');
-    const refText = ref.current.querySelector('code')?.innerText;
+    const htmlDom =
+      ref.current.querySelector<HTMLElement>('code.language-html');
+    const refText = ref.current.querySelector<HTMLElement>('code')?.innerText;
     if (htmlDom) {
       setHtmlCode(htmlDom.innerText);
     } else if (
@@ -176,8 +200,8 @@ export function PreCode(props) {
         'latex',
       ];
       codeElements.forEach((codeElement) => {
-        let languageClass = codeElement.className.match(/language-(\w+)/);
-        let name = languageClass ? languageClass[1] : '';
+        const languageClass = codeElement.className.match(/language-(\w+)/);
+        const name = languageClass ? languageClass[1] : '';
         if (wrapLanguages.includes(name)) {
           codeElement.style.whiteSpace = 'pre-wrap';
         }
@@ -226,7 +250,7 @@ export function PreCode(props) {
                 if (ref.current) {
                   const codeElement = ref.current.querySelector('code');
                   const code = codeElement?.textContent ?? '';
-                  copy(code).then((success) => {
+                  void copy(code).then((success) => {
                     if (success) {
                       Toast.success(t('代码已复制到剪贴板'));
                     } else {
@@ -275,10 +299,10 @@ export function PreCode(props) {
       )}
     </>
   );
-}
+};
 
-function CustomCode(props) {
-  const ref = useRef(null);
+const CustomCode: NonNullable<Components['code']> = (props) => {
+  const ref = useRef<HTMLElement>(null);
   const [collapsed, setCollapsed] = useState(true);
   const [showToggle, setShowToggle] = useState(false);
   const { t } = useTranslation();
@@ -338,14 +362,19 @@ function CustomCode(props) {
       {renderShowMoreButton()}
     </div>
   );
-}
+};
 
-function escapeBrackets(text) {
+function escapeBrackets(text: string): string {
   const pattern =
     /(```[\s\S]*?```|`.*?`)|\\\[([\s\S]*?[^\\])\\\]|\\\((.*?)\\\)/g;
   return text.replace(
     pattern,
-    (match, codeBlock, squareBracket, roundBracket) => {
+    (
+      match: string,
+      codeBlock: string | undefined,
+      squareBracket: string | undefined,
+      roundBracket: string | undefined,
+    ) => {
       if (codeBlock) {
         return codeBlock;
       } else if (squareBracket) {
@@ -358,7 +387,7 @@ function escapeBrackets(text) {
   );
 }
 
-function tryWrapHtmlCode(text) {
+function tryWrapHtmlCode(text: string): string {
   // 尝试包装HTML代码
   if (text.includes('```')) {
     return text;
@@ -366,19 +395,32 @@ function tryWrapHtmlCode(text) {
   return text
     .replace(
       /([`]*?)(\w*?)([\n\r]*?)(<!DOCTYPE html>)/g,
-      (match, quoteStart, lang, newLine, doctype) => {
+      (
+        match: string,
+        quoteStart: string,
+        _lang: string,
+        _newLine: string,
+        doctype: string,
+      ) => {
         return !quoteStart ? '\n```html\n' + doctype : match;
       },
     )
     .replace(
       /(<\/body>)([\r\n\s]*?)(<\/html>)([\n\r]*)([`]*)([\n\r]*?)/g,
-      (match, bodyEnd, space, htmlEnd, newLine, quoteEnd) => {
+      (
+        match: string,
+        bodyEnd: string,
+        space: string,
+        htmlEnd: string,
+        _newLine: string,
+        quoteEnd: string,
+      ) => {
         return !quoteEnd ? bodyEnd + space + htmlEnd + '\n```\n' : match;
       },
     );
 }
 
-function _MarkdownContent(props) {
+function MarkdownContentView(props: MarkdownContentProps): React.ReactElement {
   const {
     content,
     className,
@@ -394,7 +436,7 @@ function _MarkdownContent(props) {
   const isUserMessage = className && className.includes('user-message');
 
   const rehypePluginsBase = useMemo(() => {
-    const base = [
+    const base: PluggableList = [
       RehypeKatex,
       [
         RehypeHighlight,
@@ -457,10 +499,10 @@ function _MarkdownContent(props) {
                 textDecoration: 'none',
               }}
               onMouseEnter={(e) => {
-                e.target.style.textDecoration = 'underline';
+                e.currentTarget.style.textDecoration = 'underline';
               }}
               onMouseLeave={(e) => {
-                e.target.style.textDecoration = 'none';
+                e.currentTarget.style.textDecoration = 'none';
               }}
             />
           );
@@ -632,9 +674,11 @@ function _MarkdownContent(props) {
   );
 }
 
-export const MarkdownContent = React.memo(_MarkdownContent);
+export const MarkdownContent = React.memo(MarkdownContentView);
 
-export function MarkdownRenderer(props) {
+export function MarkdownRenderer(
+  props: MarkdownRendererProps,
+): React.ReactElement {
   const {
     content,
     loading,

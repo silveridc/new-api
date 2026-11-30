@@ -17,7 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-export const reducer = (state, action) => {
+import type { Status } from '../../types/status';
+
+export interface StatusState {
+  status: Status | undefined;
+}
+
+export type StatusAction = { type: 'set'; payload: Status } | { type: 'unset' };
+
+export const reducer = (
+  state: StatusState,
+  action: StatusAction,
+): StatusState => {
   switch (action.type) {
     case 'set':
       return {
@@ -34,6 +45,6 @@ export const reducer = (state, action) => {
   }
 };
 
-export const initialState = {
+export const initialState: StatusState = {
   status: undefined,
 };

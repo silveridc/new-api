@@ -17,106 +17,218 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-/**
- * 供应商管理数据层。契约来源：
- * - 后端 model/vendor_management.go：VendorOperation{action, vendor_ids|model_ids,
- *   target_vendor_id, expected_version}。preview 返回 {action, sources, target,
- *   models, version}，apply 必须带回同一个 version；version 不匹配即 409
- *   VENDOR_CONFLICT（他人已改动），删除仍被模型引用的供应商返回 409
- *   VENDOR_REFERENCED 并附 reference_counts。
- * - 列表走 GET /api/vendors/search（keyword 模糊匹配 name/description，
- *   association=linked|unlinked 按是否关联模型过滤）。
- * - 新版前端参考实现：web/src/features/models/vendor-api.ts
- */
+import { API } from '../helpers/api-client';
+import { translateServerText } from '../helpers';
+import {
+  isObject,
+  isNumber,
+  isString,
+  optional,
+  isList,
+  serverMessage,
+  serviceText,
+} from './dto';
 
-import { API, translateServerText } from '../helpers';
-
-export const VENDOR_ACTION = {
+export type VendorAction = 'assign' | 'merge' | 'delete';
+export interface Vendor {
+  id: number;
+  name?: string;
+  description?: string;
+  icon?: string;
+  status?: number;
+  model_count?: number;
+  version?: string;
+  created_time?: number;
+  updated_time?: number;
+}
+export interface VendorOperation {
+  action?: VendorAction;
+  vendor_ids?: number[];
+  model_ids?: number[];
+  target_vendor_id?: number;
+  expected_version?: string;
+}
+export interface VendorAssignmentModel {
+  id: number;
+  model_name?: string;
+  name_rule?: number;
+  vendor_id?: number;
+  vendor_name?: string;
+  updated_time?: number;
+}
+export interface VendorOperationPreview {
+  action: string;
+  sources: Vendor[];
+  target: Vendor | null;
+  models: VendorAssignmentModel[];
+  version: string;
+}
+export interface VendorOperationResult {
+  updated_models: number[] | null;
+  deleted_vendors: number[] | null;
+}
+export interface VendorSearchQuery {
+  keyword?: string;
+  association?: string;
+  page?: number;
+  pageSize?: number;
+}
+export interface VendorPage {
+  items: Vendor[];
+  total: number;
+}
+export class VendorApiError extends Error {
+  code = '';
+  referenceCounts: Record<string, number> | null = null;
+}
+export const VENDOR_ACTION: { [K in VendorAction]: K } = {
   assign: 'assign',
   merge: 'merge',
   delete: 'delete',
 };
-
 export const VENDOR_CONFLICT = 'VENDOR_CONFLICT';
 export const VENDOR_REFERENCED = 'VENDOR_REFERENCED';
 
-/** 把失败响应折叠成带 code / referenceCounts 的 Error，展示文案交给调用方。 */
-function buildVendorError(payload) {
-  const error = new Error(payload?.message || '');
-  error.code = typeof payload?.code === 'string' ? payload.code : '';
-  error.referenceCounts = payload?.reference_counts || null;
-  return error;
+function isVendor(value: unknown): value is Vendor {
+  return (
+    isObject(value) &&
+    isNumber(value.id) &&
+    ['name', 'description', 'icon', 'version'].every((key) =>
+      optional(value[key], isString),
+    ) &&
+    ['model_count', 'status', 'created_time', 'updated_time'].every((key) =>
+      optional(value[key], isNumber),
+    )
+  );
+}
+function isAssignment(value: unknown): value is VendorAssignmentModel {
+  return (
+    isObject(value) &&
+    isNumber(value.id) &&
+    optional(value.model_name, isString) &&
+    optional(value.vendor_name, isString) &&
+    ['name_rule', 'vendor_id', 'updated_time'].every((key) =>
+      optional(value[key], isNumber),
+    )
+  );
+}
+function isPreview(value: unknown): value is VendorOperationPreview {
+  return (
+    isObject(value) &&
+    isString(value.action) &&
+    isString(value.version) &&
+    isList(value.sources, isVendor) &&
+    (value.target === null || isVendor(value.target)) &&
+    isList(value.models, isAssignment)
+  );
+}
+function isResult(value: unknown): value is VendorOperationResult {
+  return (
+    isObject(value) &&
+    (value.updated_models === null || isList(value.updated_models, isNumber)) &&
+    (value.deleted_vendors === null || isList(value.deleted_vendors, isNumber))
+  );
+}
+function isCounts(value: unknown): value is Record<string, number> {
+  return isObject(value) && Object.values(value).every(isNumber);
 }
 
-async function requestVendorOperation(url, operation) {
+/** Keep 409 conflict codes and reference counts accessible to callers. */
+function buildVendorError(payload: unknown): VendorApiError {
+  const body = isObject(payload) ? payload : {};
+  const error = new VendorApiError(serverMessage(body.message, ''));
+  error.code = isString(body.code) ? body.code : '';
+  error.referenceCounts = isCounts(body.reference_counts)
+    ? body.reference_counts
+    : null;
+  return error;
+}
+async function requestVendorOperation(
+  url: string,
+  operation: VendorOperation,
+): Promise<unknown> {
   let response;
   try {
     response = await API.post(url, operation);
   } catch (error) {
-    // 409 等业务冲突走 axios 拒绝分支，响应体里仍有 code / reference_counts
-    if (error.response?.data) {
-      throw buildVendorError(error.response.data);
-    }
+    const failure =
+      isObject(error) && isObject(error.response) ? error.response : undefined;
+    if (failure?.data) throw buildVendorError(failure.data);
     throw error;
   }
-  if (!response.data?.success) {
-    throw buildVendorError(response.data);
-  }
-  return response.data.data;
+  const body = response.data;
+  if (!isObject(body) || !body.success) throw buildVendorError(body);
+  return body.data;
 }
-
 export async function searchVendors({
   keyword = '',
   association = '',
   page = 1,
   pageSize = 20,
-} = {}) {
-  const params = { p: page, page_size: pageSize };
+}: VendorSearchQuery = {}): Promise<VendorPage> {
+  const params: {
+    p: number;
+    page_size: number;
+    keyword?: string;
+    association?: string;
+  } = { p: page, page_size: pageSize };
   if (keyword) params.keyword = keyword;
   if (association) params.association = association;
   let response;
   try {
     response = await API.get('/api/vendors/search', { params });
   } catch (error) {
-    if (error.response?.data) {
-      throw buildVendorError(error.response.data);
-    }
+    const failure =
+      isObject(error) && isObject(error.response) ? error.response : undefined;
+    if (failure?.data) throw buildVendorError(failure.data);
     throw error;
   }
-  if (!response.data?.success) {
-    throw buildVendorError(response.data);
-  }
-  const data = response.data.data || {};
-  return {
-    items: data.items || [],
-    total: data.total || 0,
-  };
+  const body = response.data;
+  if (!isObject(body) || !body.success) throw buildVendorError(body);
+  const data = isObject(body.data) ? body.data : {};
+  const items: unknown = data.items || [];
+  const total: unknown = data.total || 0;
+  if (!isList(items, isVendor) || !isNumber(total))
+    throw buildVendorError(body);
+  return { items, total };
 }
-
-export function previewVendorOperation(operation) {
-  return requestVendorOperation('/api/vendors/operations/preview', operation);
+export async function previewVendorOperation(
+  operation: VendorOperation,
+): Promise<VendorOperationPreview> {
+  const data = await requestVendorOperation(
+    '/api/vendors/operations/preview',
+    operation,
+  );
+  if (!isPreview(data)) throw buildVendorError(undefined);
+  return data;
 }
-
-export function applyVendorOperation(operation) {
-  return requestVendorOperation('/api/vendors/operations', operation);
+export async function applyVendorOperation(
+  operation: VendorOperation,
+): Promise<VendorOperationResult> {
+  const data = await requestVendorOperation(
+    '/api/vendors/operations',
+    operation,
+  );
+  if (!isResult(data)) throw buildVendorError(undefined);
+  return data;
 }
-
-/** 供应商接口错误 → 界面文案；未命中映射的原始报错保持透出。 */
-export function getVendorErrorText(error, t) {
-  if (error?.code === VENDOR_REFERENCED) {
-    const count = Object.values(error.referenceCounts || {}).reduce(
-      (sum, value) => sum + value,
-      0,
-    );
+export function getVendorErrorText(
+  error: unknown,
+  t: (key: string, params?: { count: number }) => string,
+): string {
+  const failure = isObject(error) ? error : {};
+  if (failure.code === VENDOR_REFERENCED) {
+    const counts = isCounts(failure.referenceCounts)
+      ? failure.referenceCounts
+      : {};
+    const count = Object.values(counts).reduce((sum, value) => sum + value, 0);
     return t('所选供应商仍关联 {{count}} 个模型，请先转移或解除关联。', {
       count,
     });
   }
-  if (error?.code === VENDOR_CONFLICT) {
+  if (failure.code === VENDOR_CONFLICT)
     return t('供应商数据已变更，请重新预览后再执行。');
-  }
-  if (error?.message) {
-    return translateServerText(error.message) || t('操作失败');
-  }
+  if (failure.message)
+    return translateServerText(serviceText(failure.message)) || t('操作失败');
   return t('操作失败');
 }

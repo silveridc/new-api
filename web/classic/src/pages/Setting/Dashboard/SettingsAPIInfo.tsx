@@ -17,42 +17,66 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
-import {
-  Button,
-  Space,
-  Table,
-  Form,
-  Typography,
-  Empty,
-  Divider,
-  Avatar,
-  Modal,
-  Tag,
-  Switch,
-} from '@douyinfe/semi-ui';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import { Plus, Edit, Trash2, Save, Settings } from 'lucide-react';
-import { API, showError, showSuccess } from '../../../helpers';
+import {
+  Avatar,
+  Button,
+  Divider,
+  Empty,
+  Form,
+  Modal,
+  Space,
+  Switch,
+  Table,
+  Tag,
+  Typography,
+} from '@douyinfe/semi-ui';
+import type {
+  ColumnProps,
+  RowSelection,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import { Edit, Plus, Save, Settings, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { API, showError, showSuccess } from '../../../helpers';
+import { isObject } from '../../../services/dto';
+import type {
+  DashboardApiInfo,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
-const SettingsAPIInfo = ({ options, refresh }) => {
+function isDashboardApiInfo(
+  value: unknown,
+): value is Omit<DashboardApiInfo, 'id'> & { id?: number } {
+  return (
+    isObject(value) &&
+    (value.id === undefined || typeof value.id === 'number') &&
+    typeof value.url === 'string' &&
+    typeof value.description === 'string' &&
+    typeof value.route === 'string' &&
+    typeof value.color === 'string'
+  );
+}
+
+const SettingsAPIInfo = ({ options, refresh }: SettingsPageProps) => {
   const { t } = useTranslation();
 
-  const [apiInfoList, setApiInfoList] = useState([]);
+  const [apiInfoList, setApiInfoList] = useState<DashboardApiInfo[]>([]);
   const [showApiModal, setShowApiModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deletingApi, setDeletingApi] = useState(null);
-  const [editingApi, setEditingApi] = useState(null);
+  const [deletingApi, setDeletingApi] = useState<DashboardApiInfo | null>(null);
+  const [editingApi, setEditingApi] = useState<DashboardApiInfo | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
-  const [apiForm, setApiForm] = useState({
+  const [apiForm, setApiForm] = useState<Omit<DashboardApiInfo, 'id'>>({
     url: '',
     description: '',
     route: '',
@@ -60,12 +84,17 @@ const SettingsAPIInfo = ({ options, refresh }) => {
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<(string | number)[]>(
+    [],
+  );
 
   // 面板启用状态 state
   const [panelEnabled, setPanelEnabled] = useState(true);
 
-  const colorOptions = [
+  const colorOptions: {
+    value: NonNullable<React.ComponentProps<typeof Avatar>['color']>;
+    label: string;
+  }[] = [
     { value: 'blue', label: 'blue' },
     { value: 'green', label: 'green' },
     { value: 'cyan', label: 'cyan' },
@@ -84,15 +113,15 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     { value: 'grey', label: 'grey' },
   ];
 
-  const updateOption = async (key, value) => {
-    const res = await API.put('/api/option/', {
+  const updateOption = async (key: string, value: string) => {
+    const res = await API.put<SettingsMutationResponse>('/api/option/', {
       key,
       value,
     });
     const { success, message } = res.data;
     if (success) {
       showSuccess('API信息已更新');
-      if (refresh) refresh();
+      if (refresh) void refresh();
     } else {
       showError(message);
     }
@@ -123,7 +152,7 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     setShowApiModal(true);
   };
 
-  const handleEditApi = (api) => {
+  const handleEditApi = (api: DashboardApiInfo) => {
     setEditingApi(api);
     setApiForm({
       url: api.url,
@@ -134,7 +163,7 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     setShowApiModal(true);
   };
 
-  const handleDeleteApi = (api) => {
+  const handleDeleteApi = (api: DashboardApiInfo) => {
     setDeletingApi(api);
     setShowDeleteModal(true);
   };
@@ -150,7 +179,7 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     setDeletingApi(null);
   };
 
-  const handleSaveApi = async () => {
+  const handleSaveApi = () => {
     if (!apiForm.url || !apiForm.route || !apiForm.description) {
       showError('请填写完整的API信息');
       return;
@@ -182,21 +211,32 @@ const SettingsAPIInfo = ({ options, refresh }) => {
           : 'API信息已添加，请及时点击“保存设置”进行保存',
       );
     } catch (error) {
-      showError('操作失败: ' + error.message);
+      showError(
+        '操作失败: ' + (error instanceof Error ? error.message : String(error)),
+      );
     } finally {
       setModalLoading(false);
     }
   };
 
-  const parseApiInfo = (apiInfoStr) => {
+  const parseApiInfo = (apiInfoStr: SettingsOptionValue | undefined) => {
     if (!apiInfoStr) {
       setApiInfoList([]);
       return;
     }
 
     try {
-      const parsed = JSON.parse(apiInfoStr);
-      setApiInfoList(Array.isArray(parsed) ? parsed : []);
+      const parsed: unknown = JSON.parse(String(apiInfoStr));
+      setApiInfoList(
+        Array.isArray(parsed)
+          ? parsed
+              .filter(isDashboardApiInfo)
+              .filter(
+                (entry): entry is DashboardApiInfo =>
+                  typeof entry.id === 'number',
+              )
+          : [],
+      );
     } catch (error) {
       console.error('解析API信息失败:', error);
       setApiInfoList([]);
@@ -219,26 +259,26 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     );
   }, [options['console_setting.api_info_enabled']]);
 
-  const handleToggleEnabled = async (checked) => {
+  const handleToggleEnabled = async (checked: boolean) => {
     const newValue = checked ? 'true' : 'false';
     try {
-      const res = await API.put('/api/option/', {
+      const res = await API.put<SettingsMutationResponse>('/api/option/', {
         key: 'console_setting.api_info_enabled',
         value: newValue,
       });
       if (res.data.success) {
         setPanelEnabled(checked);
         showSuccess(t('设置已保存'));
-        refresh?.();
+        void refresh?.();
       } else {
         showError(res.data.message);
       }
     } catch (err) {
-      showError(err.message);
+      showError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  const columns = [
+  const columns: ColumnProps<DashboardApiInfo>[] = [
     {
       title: 'ID',
       dataIndex: 'id',
@@ -246,8 +286,14 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     {
       title: t('API地址'),
       dataIndex: 'url',
-      render: (text, record) => (
-        <Tag color={record.color} shape='circle' style={{ maxWidth: '280px' }}>
+      render: (text: string, record) => (
+        <Tag
+          color={
+            colorOptions.find((option) => option.value === record.color)?.value
+          }
+          shape='circle'
+          style={{ maxWidth: '280px' }}
+        >
           {text}
         </Tag>
       ),
@@ -255,24 +301,31 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     {
       title: t('线路描述'),
       dataIndex: 'route',
-      render: (text, record) => <Tag shape='circle'>{text}</Tag>,
+      render: (text: string, _record) => <Tag shape='circle'>{text}</Tag>,
     },
     {
       title: t('说明'),
       dataIndex: 'description',
       ellipsis: true,
-      render: (text, record) => <Tag shape='circle'>{text || '-'}</Tag>,
+      render: (text: string, _record) => (
+        <Tag shape='circle'>{text || '-'}</Tag>
+      ),
     },
     {
       title: t('颜色'),
       dataIndex: 'color',
-      render: (color) => <Avatar size='extra-extra-small' color={color} />,
+      render: (color: string) => (
+        <Avatar
+          size='extra-extra-small'
+          color={colorOptions.find((option) => option.value === color)?.value}
+        />
+      ),
     },
     {
       title: t('操作'),
       fixed: 'right',
       width: 150,
-      render: (_, record) => (
+      render: (_: string, record) => (
         <Space>
           <Button
             icon={<Edit size={14} />}
@@ -353,7 +406,9 @@ const SettingsAPIInfo = ({ options, refresh }) => {
           </Button>
           <Button
             icon={<Save size={14} />}
-            onClick={submitApiInfo}
+            onClick={() => {
+              void submitApiInfo();
+            }}
             loading={loading}
             disabled={!hasChanges}
             type='secondary'
@@ -365,7 +420,12 @@ const SettingsAPIInfo = ({ options, refresh }) => {
 
         {/* 启用开关 */}
         <div className='order-1 md:order-2 flex items-center gap-2'>
-          <Switch checked={panelEnabled} onChange={handleToggleEnabled} />
+          <Switch
+            checked={panelEnabled}
+            onChange={(checked) => {
+              void handleToggleEnabled(checked);
+            }}
+          />
           <Text>{panelEnabled ? t('已启用') : t('已禁用')}</Text>
         </div>
       </div>
@@ -379,12 +439,12 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     return apiInfoList.slice(startIndex, endIndex);
   };
 
-  const rowSelection = {
+  const rowSelection: RowSelection<DashboardApiInfo> = {
     selectedRowKeys,
-    onChange: (selectedRowKeys, selectedRows) => {
-      setSelectedRowKeys(selectedRowKeys);
+    onChange: (selectedRowKeys, _selectedRows) => {
+      setSelectedRowKeys(selectedRowKeys ?? []);
     },
-    onSelect: (record, selected, selectedRows) => {
+    onSelect: (record, selected, _selectedRows) => {
       console.log(`选择行: ${selected}`, record);
     },
     onSelectAll: (selected, selectedRows) => {
@@ -392,7 +452,7 @@ const SettingsAPIInfo = ({ options, refresh }) => {
     },
     getCheckboxProps: (record) => ({
       disabled: false,
-      name: record.id,
+      name: String(record.id),
     }),
   };
 
@@ -411,12 +471,12 @@ const SettingsAPIInfo = ({ options, refresh }) => {
             total: apiInfoList.length,
             showSizeChanger: true,
             showQuickJumper: true,
-            pageSizeOptions: ['5', '10', '20', '50'],
+            pageSizeOpts: [5, 10, 20, 50],
             onChange: (page, size) => {
               setCurrentPage(page);
               setPageSize(size);
             },
-            onShowSizeChange: (current, size) => {
+            onPageSizeChange: (size: number) => {
               setCurrentPage(1);
               setPageSize(size);
             },
@@ -448,7 +508,7 @@ const SettingsAPIInfo = ({ options, refresh }) => {
         cancelText={t('取消')}
         confirmLoading={modalLoading}
       >
-        <Form
+        <Form<Omit<DashboardApiInfo, 'id'>>
           layout='vertical'
           initValues={apiForm}
           key={editingApi ? editingApi.id : 'new'}
@@ -478,11 +538,19 @@ const SettingsAPIInfo = ({ options, refresh }) => {
             field='color'
             label={t('标识颜色')}
             optionList={colorOptions}
-            onChange={(value) => setApiForm({ ...apiForm, color: value })}
-            render={(option) => (
+            onChange={(value: unknown) =>
+              setApiForm({ ...apiForm, color: String(value) })
+            }
+            renderOptionItem={(option) => (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Avatar size='extra-extra-small' color={option.value} />
-                {option.label}
+                <Avatar
+                  size='extra-extra-small'
+                  color={
+                    colorOptions.find((entry) => entry.value === option.value)
+                      ?.value
+                  }
+                />
+                {typeof option.label === 'string' ? option.label : ''}
               </div>
             )}
           />
@@ -499,7 +567,6 @@ const SettingsAPIInfo = ({ options, refresh }) => {
         }}
         okText={t('确认删除')}
         cancelText={t('取消')}
-        type='warning'
         okButtonProps={{
           type: 'danger',
           theme: 'solid',

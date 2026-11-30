@@ -23,13 +23,9 @@ import { Modal } from '@douyinfe/semi-ui';
 import {
   API,
   getTodayStartTimestamp,
-  isAdmin,
   showError,
   showSuccess,
   timestamp2string,
-  renderQuota,
-  renderNumber,
-  getLogOther,
   copy,
   renderClaudeLogContent,
   renderLogContent,
@@ -41,7 +37,38 @@ import {
 } from '../../helpers';
 import { ITEMS_PER_PAGE } from '../../constants';
 import { useTableCompactMode } from '../common/useTableCompactMode';
+import { useAdminCapabilities } from '../common/useAdminCapabilities';
 import ParamOverrideEntry from '../../components/table/usage-logs/components/ParamOverrideEntry';
+import type { ReactNode, MouseEvent } from 'react';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form/interface';
+import type {
+  BillingDisplayMode,
+  ModelPriceOptions,
+} from '../../types/pricing-display';
+import type {
+  UsageLogRow,
+  UsageLogDTO,
+  UsageLogFormValues,
+  LogDetailRow,
+  LogUserProfile,
+  ChannelAffinity,
+  ChannelAffinityTarget,
+  ParamOverrideTarget,
+  UsageLogOther,
+  UsageLogStat,
+} from '../../types/logs';
+import {
+  readUsageLogOther,
+  readLogUserProfile,
+  readColumnVisibility,
+  readLogResponse,
+  isLogPage,
+  isUsageLogDTO,
+  isUsageLogStat,
+} from '../../types/logs';
+import { isObject } from '../../services/dto';
+
+export type LogsData = ReturnType<typeof useLogsData>;
 
 export const useLogsData = () => {
   const { t } = useTranslation();
@@ -66,8 +93,10 @@ export const useLogsData = () => {
   };
 
   // Basic state
-  const [logs, setLogs] = useState([]);
-  const [expandData, setExpandData] = useState({});
+  const [logs, setLogs] = useState<UsageLogRow[]>([]);
+  const [expandData, setExpandData] = useState<Record<number, LogDetailRow[]>>(
+    {},
+  );
   const [showStat, setShowStat] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingStat, setLoadingStat] = useState(false);
@@ -77,7 +106,8 @@ export const useLogsData = () => {
   const [logType, setLogType] = useState(0);
 
   // User and admin
-  const isAdminUser = isAdmin();
+  const { can } = useAdminCapabilities();
+  const isAdminUser = can('log', 'read');
   // Role-specific storage key to prevent different roles from overwriting each other
   const STORAGE_KEY = isAdminUser
     ? 'logs-table-columns-admin'
@@ -87,14 +117,16 @@ export const useLogsData = () => {
     : 'logs-billing-display-mode-user';
 
   // Statistics state
-  const [stat, setStat] = useState({
+  const [stat, setStat] = useState<UsageLogStat>({
     quota: 0,
     token: 0,
   });
 
   // Form state
-  const [formApi, setFormApi] = useState(null);
-  let now = new Date();
+  const [formApi, setFormApi] = useState<FormApi<UsageLogFormValues> | null>(
+    null,
+  );
+  const now = new Date();
   const formInitValues = {
     username: '',
     token_name: '',
@@ -110,7 +142,7 @@ export const useLogsData = () => {
   };
 
   // Get default column visibility based on user role
-  const getDefaultColumnVisibility = () => {
+  const getDefaultColumnVisibility = (): Record<string, boolean> => {
     return {
       [COLUMN_KEYS.TIME]: true,
       [COLUMN_KEYS.CHANNEL]: isAdminUser,
@@ -139,8 +171,8 @@ export const useLogsData = () => {
     }
 
     try {
-      const parsed = JSON.parse(savedColumns);
-      const merged = { ...defaults, ...parsed };
+      const parsed: unknown = JSON.parse(savedColumns);
+      const merged = { ...defaults, ...readColumnVisibility(parsed) };
 
       if (!isAdminUser) {
         merged[COLUMN_KEYS.CHANNEL] = false;
@@ -155,7 +187,7 @@ export const useLogsData = () => {
     }
   };
 
-  const getInitialBillingDisplayMode = () => {
+  const getInitialBillingDisplayMode = (): BillingDisplayMode => {
     const savedMode = localStorage.getItem(BILLING_DISPLAY_MODE_STORAGE_KEY);
     if (savedMode === 'price' || savedMode === 'ratio') {
       return savedMode;
@@ -166,7 +198,9 @@ export const useLogsData = () => {
   };
 
   // Column visibility state
-  const [visibleColumns, setVisibleColumns] = useState(getInitialVisibleColumns);
+  const [visibleColumns, setVisibleColumns] = useState(
+    getInitialVisibleColumns,
+  );
   const [showColumnSelector, setShowColumnSelector] = useState(false);
   const [billingDisplayMode, setBillingDisplayMode] = useState(
     getInitialBillingDisplayMode,
@@ -177,7 +211,7 @@ export const useLogsData = () => {
 
   // User info modal state
   const [showUserInfo, setShowUserInfoModal] = useState(false);
-  const [userInfoData, setUserInfoData] = useState(null);
+  const [userInfoData, setUserInfoData] = useState<LogUserProfile | null>(null);
 
   // Channel affinity usage cache stats modal state (admin only)
   const [
@@ -185,9 +219,10 @@ export const useLogsData = () => {
     setShowChannelAffinityUsageCacheModal,
   ] = useState(false);
   const [channelAffinityUsageCacheTarget, setChannelAffinityUsageCacheTarget] =
-    useState(null);
+    useState<ChannelAffinityTarget | null>(null);
   const [showParamOverrideModal, setShowParamOverrideModal] = useState(false);
-  const [paramOverrideTarget, setParamOverrideTarget] = useState(null);
+  const [paramOverrideTarget, setParamOverrideTarget] =
+    useState<ParamOverrideTarget | null>(null);
 
   // Initialize default column visibility
   const initDefaultColumns = () => {
@@ -197,15 +232,18 @@ export const useLogsData = () => {
   };
 
   // Handle column visibility change
-  const handleColumnVisibilityChange = (columnKey, checked) => {
+  const handleColumnVisibilityChange = (
+    columnKey: string,
+    checked: boolean,
+  ) => {
     const updatedColumns = { ...visibleColumns, [columnKey]: checked };
     setVisibleColumns(updatedColumns);
   };
 
   // Handle "Select All" checkbox
-  const handleSelectAll = (checked) => {
-    const allKeys = Object.keys(COLUMN_KEYS).map((key) => COLUMN_KEYS[key]);
-    const updatedColumns = {};
+  const handleSelectAll = (checked: boolean) => {
+    const allKeys = Object.values(COLUMN_KEYS);
+    const updatedColumns: Record<string, boolean> = {};
 
     allKeys.forEach((key) => {
       if (
@@ -236,7 +274,7 @@ export const useLogsData = () => {
 
   // 获取表单值的辅助函数，确保所有值都是字符串
   const getFormValues = () => {
-    const formValues = formApi ? formApi.getValues() : {};
+    const formValues: UsageLogFormValues = formApi ? formApi.getValues() : {};
 
     let start_timestamp = timestamp2string(getTodayStartTimestamp());
     let end_timestamp = timestamp2string(now.getTime() / 1000 + 3600);
@@ -274,13 +312,16 @@ export const useLogsData = () => {
       logType: formLogType,
     } = getFormValues();
     const currentLogType = formLogType !== undefined ? formLogType : logType;
-    let localStartTimestamp = Date.parse(start_timestamp) / 1000;
-    let localEndTimestamp = Date.parse(end_timestamp) / 1000;
+    const localStartTimestamp = Date.parse(start_timestamp) / 1000;
+    const localEndTimestamp = Date.parse(end_timestamp) / 1000;
     let url = `/api/log/self/stat?type=${currentLogType}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&group=${group}`;
     url = encodeURI(url);
-    let res = await API.get(url);
-    const { success, message, data } = res.data;
-    if (success) {
+    const res = await API.get(url);
+    const { success, message, data } = readLogResponse(
+      res.data,
+      isUsageLogStat,
+    );
+    if (success && data) {
       setStat(data);
     } else {
       showError(message);
@@ -299,13 +340,16 @@ export const useLogsData = () => {
       logType: formLogType,
     } = getFormValues();
     const currentLogType = formLogType !== undefined ? formLogType : logType;
-    let localStartTimestamp = Date.parse(start_timestamp) / 1000;
-    let localEndTimestamp = Date.parse(end_timestamp) / 1000;
+    const localStartTimestamp = Date.parse(start_timestamp) / 1000;
+    const localEndTimestamp = Date.parse(end_timestamp) / 1000;
     let url = `/api/log/stat?type=${currentLogType}&username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&channel=${channel}&group=${group}`;
     url = encodeURI(url);
-    let res = await API.get(url);
-    const { success, message, data } = res.data;
-    if (success) {
+    const res = await API.get(url);
+    const { success, message, data } = readLogResponse(
+      res.data,
+      isUsageLogStat,
+    );
+    if (success && data) {
       setStat(data);
     } else {
       showError(message);
@@ -327,21 +371,24 @@ export const useLogsData = () => {
   };
 
   // User info function
-  const showUserInfoFunc = async (userId) => {
+  const showUserInfoFunc = async (userId: number) => {
     if (!isAdminUser) {
       return;
     }
     const res = await API.get(`/api/user/${userId}`);
-    const { success, message, data } = res.data;
-    if (success) {
-      setUserInfoData(data);
+    const payload = isObject(res.data) ? res.data : {};
+    const profile = readLogUserProfile(payload.data);
+    if (payload.success && profile) {
+      setUserInfoData(profile);
       setShowUserInfoModal(true);
     } else {
-      showError(message);
+      showError(payload.message);
     }
   };
 
-  const openChannelAffinityUsageCacheModal = (affinity) => {
+  const openChannelAffinityUsageCacheModal = (
+    affinity: ChannelAffinity | null,
+  ) => {
     const a = affinity || {};
     setChannelAffinityUsageCacheTarget({
       rule_name: a.rule_name || a.reason || '',
@@ -352,7 +399,10 @@ export const useLogsData = () => {
     setShowChannelAffinityUsageCacheModal(true);
   };
 
-  const openParamOverrideModal = (log, other) => {
+  const openParamOverrideModal = (
+    log: UsageLogRow,
+    other: UsageLogOther | null,
+  ) => {
     const lines = Array.isArray(other?.po) ? other.po.filter(Boolean) : [];
     if (lines.length === 0) {
       return;
@@ -367,8 +417,15 @@ export const useLogsData = () => {
   };
 
   // Format logs data
-  const setLogsFormat = (logs) => {
-    const requestConversionDisplayValue = (conversionChain) => {
+  const setLogsFormat = (items: UsageLogDTO[]) => {
+    const logs: UsageLogRow[] = items.map((log) => ({
+      ...log,
+      timestamp2string: timestamp2string(log.created_at),
+      key: log.id,
+    }));
+    const requestConversionDisplayValue = (
+      conversionChain: string[] | undefined,
+    ) => {
       const chain = Array.isArray(conversionChain)
         ? conversionChain.filter(Boolean)
         : [];
@@ -378,14 +435,17 @@ export const useLogsData = () => {
       return `${chain.join(' -> ')}`;
     };
 
-    let expandDatesLocal = {};
+    const expandDatesLocal: Record<number, LogDetailRow[]> = {};
     for (let i = 0; i < logs.length; i++) {
       logs[i].timestamp2string = timestamp2string(logs[i].created_at);
       logs[i].key = logs[i].id;
-      let other = getLogOther(logs[i].other);
-      let expandDataLocal = [];
+      const other = readUsageLogOther(logs[i].other);
+      const expandDataLocal: LogDetailRow[] = [];
 
-      if (isAdminUser && (logs[i].type === 0 || logs[i].type === 2 || logs[i].type === 6)) {
+      if (
+        isAdminUser &&
+        (logs[i].type === 0 || logs[i].type === 2 || logs[i].type === 6)
+      ) {
         expandDataLocal.push({
           key: t('渠道信息'),
           value: `${logs[i].channel} - ${logs[i].channel_name || '[未知]'}`,
@@ -415,16 +475,16 @@ export const useLogsData = () => {
           value: other.text_output,
         });
       }
-      if (other?.cache_tokens > 0) {
+      if ((other?.cache_tokens ?? 0) > 0) {
         expandDataLocal.push({
           key: t('缓存 Tokens'),
-          value: other.cache_tokens,
+          value: other?.cache_tokens,
         });
       }
-      if (other?.cache_creation_tokens > 0) {
+      if ((other?.cache_creation_tokens ?? 0) > 0) {
         expandDataLocal.push({
           key: t('缓存创建 Tokens'),
-          value: other.cache_creation_tokens,
+          value: other?.cache_creation_tokens,
         });
       }
       if (logs[i].type === 2) {
@@ -432,7 +492,10 @@ export const useLogsData = () => {
           expandDataLocal.push({
             key: t('日志详情'),
             value: other?.claude
-              ? renderClaudeLogContent({ ...other, displayMode: billingDisplayMode })
+              ? renderClaudeLogContent({
+                  ...other,
+                  displayMode: billingDisplayMode,
+                })
               : renderLogContent({ ...other, displayMode: billingDisplayMode }),
           });
         }
@@ -450,7 +513,7 @@ export const useLogsData = () => {
         }
       }
       if (logs[i].type === 2) {
-        let modelMapped =
+        const modelMapped =
           other?.is_model_mapped &&
           other?.upstream_model_name &&
           other?.upstream_model_name !== '';
@@ -461,7 +524,7 @@ export const useLogsData = () => {
           });
           expandDataLocal.push({
             key: t('实际模型'),
-            value: other.upstream_model_name,
+            value: other?.upstream_model_name,
           });
         }
 
@@ -470,9 +533,9 @@ export const useLogsData = () => {
           Boolean(other?.violation_fee_code) ||
           Boolean(other?.violation_fee_marker);
 
-        let content = '';
+        let content: ReactNode = '';
         if (!isViolationFeeLog && other?.billing_mode !== 'tiered_expr') {
-          const logOpts = {
+          const logOpts: ModelPriceOptions = {
             ...other,
             prompt_tokens: logs[i].prompt_tokens,
             completion_tokens: logs[i].completion_tokens,
@@ -522,7 +585,14 @@ export const useLogsData = () => {
           expandDataLocal.push({
             key: t('失败原因'),
             value: (
-              <div style={{ maxWidth: 600, whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.6 }}>
+              <div
+                style={{
+                  maxWidth: 600,
+                  whiteSpace: 'normal',
+                  wordBreak: 'break-word',
+                  lineHeight: 1.6,
+                }}
+              >
                 {other.reason}
               </div>
             ),
@@ -539,12 +609,13 @@ export const useLogsData = () => {
         const ss = other.stream_status;
         const isOk = ss.status === 'ok';
         const statusLabel = isOk ? '✓ ' + t('正常') : '✗ ' + t('异常');
-        let streamValue = statusLabel + ' (' + (ss.end_reason || 'unknown') + ')';
-        if (ss.error_count > 0) {
+        let streamValue =
+          statusLabel + ' (' + (ss.end_reason || 'unknown') + ')';
+        if ((ss.error_count ?? 0) > 0) {
           streamValue += ` [${t('软错误')}: ${ss.error_count}]`;
         }
         if (ss.end_error) {
-          streamValue += ` - ${ss.end_error}`;
+          streamValue += ` - ${t(ss.end_error, { skipInterpolation: true })}`;
         }
         expandDataLocal.push({
           key: t('流状态'),
@@ -554,7 +625,14 @@ export const useLogsData = () => {
           expandDataLocal.push({
             key: t('流错误详情'),
             value: (
-              <div style={{ maxWidth: 600, whiteSpace: 'pre-line', wordBreak: 'break-word', lineHeight: 1.6 }}>
+              <div
+                style={{
+                  maxWidth: 600,
+                  whiteSpace: 'pre-line',
+                  wordBreak: 'break-word',
+                  lineHeight: 1.6,
+                }}
+              >
                 {ss.errors.join('\n')}
               </div>
             ),
@@ -728,7 +806,11 @@ export const useLogsData = () => {
   };
 
   // Load logs function
-  const loadLogs = async (startIdx, pageSize, customLogType = null) => {
+  const loadLogs = async (
+    startIdx: number,
+    pageSize: number,
+    customLogType: number | null = null,
+  ) => {
     setLoading(true);
 
     let url = '';
@@ -751,8 +833,8 @@ export const useLogsData = () => {
           ? formLogType
           : logType;
 
-    let localStartTimestamp = Date.parse(start_timestamp) / 1000;
-    let localEndTimestamp = Date.parse(end_timestamp) / 1000;
+    const localStartTimestamp = Date.parse(start_timestamp) / 1000;
+    const localEndTimestamp = Date.parse(end_timestamp) / 1000;
     if (isAdminUser) {
       url = `/api/log/?p=${startIdx}&page_size=${pageSize}&type=${currentLogType}&username=${username}&token_name=${token_name}&model_name=${model_name}&start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&channel=${channel}&group=${group}&request_id=${request_id}`;
     } else {
@@ -760,12 +842,16 @@ export const useLogsData = () => {
     }
     url = encodeURI(url);
     const res = await API.get(url);
-    const { success, message, data } = res.data;
-    if (success) {
-      const newPageData = data.items;
-      setActivePage(data.page);
-      setPageSize(data.page_size);
-      setLogCount(data.total);
+    const { success, message, data } = readLogResponse(
+      res.data,
+      (value): value is import('../../types/logs').LogPage<UsageLogDTO> =>
+        isLogPage(value, isUsageLogDTO),
+    );
+    if (success && data) {
+      const newPageData = data.items || [];
+      setActivePage(data.page || 1);
+      setPageSize(data.page_size || pageSize);
+      setLogCount(data.total || 0);
 
       setLogsFormat(newPageData);
     } else {
@@ -775,12 +861,12 @@ export const useLogsData = () => {
   };
 
   // Page handlers
-  const handlePageChange = (page) => {
+  const handlePageChange = (page: number) => {
     setActivePage(page);
-    loadLogs(page, pageSize).then((r) => {});
+    void loadLogs(page, pageSize);
   };
 
-  const handlePageSizeChange = async (size) => {
+  const handlePageSizeChange = (size: number) => {
     localStorage.setItem('page-size', size + '');
     setPageSize(size);
     setActivePage(1);
@@ -794,12 +880,12 @@ export const useLogsData = () => {
   // Refresh function
   const refresh = async () => {
     setActivePage(1);
-    handleEyeClick();
+    void handleEyeClick();
     await loadLogs(1, pageSize);
   };
 
   // Copy text function
-  const copyText = async (e, text) => {
+  const copyText = async (e: MouseEvent, text: string) => {
     e.stopPropagation();
     if (await copy(text)) {
       showSuccess('已复制：' + text);
@@ -811,7 +897,7 @@ export const useLogsData = () => {
   // Initialize data
   useEffect(() => {
     const localPageSize =
-      parseInt(localStorage.getItem('page-size')) || ITEMS_PER_PAGE;
+      parseInt(localStorage.getItem('page-size') || '') || ITEMS_PER_PAGE;
     setPageSize(localPageSize);
     loadLogs(activePage, localPageSize)
       .then()
@@ -823,7 +909,7 @@ export const useLogsData = () => {
   // Initialize statistics when formApi is available
   useEffect(() => {
     if (formApi) {
-      handleEyeClick();
+      void handleEyeClick();
     }
   }, [formApi]);
 

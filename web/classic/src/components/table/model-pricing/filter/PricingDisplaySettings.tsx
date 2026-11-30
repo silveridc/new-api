@@ -17,7 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type {
+  PricingDisplaySettingsProps,
+  PricingCurrency,
+  PricingFilterOption,
+} from '../../../../types/model-pricing';
 import SelectableButtonGroup from '../../../common/ui/SelectableButtonGroup';
 
 const PricingDisplaySettings = ({
@@ -34,7 +39,7 @@ const PricingDisplaySettings = ({
   setTokenUnit,
   loading = false,
   t,
-}) => {
+}: PricingDisplaySettingsProps): ReactElement => {
   const supportsCurrencyDisplay = siteDisplayType !== 'TOKENS';
 
   const items = [
@@ -60,13 +65,13 @@ const PricingDisplaySettings = ({
     },
   ];
 
-  const currencyItems = [
+  const currencyItems: PricingFilterOption<PricingCurrency>[] = [
     { value: 'USD', label: 'USD ($)' },
     { value: 'CNY', label: 'CNY (¥)' },
     { value: 'CUSTOM', label: t('自定义货币') },
   ];
 
-  const handleChange = (value) => {
+  const handleChange = (value: string): void => {
     switch (value) {
       case 'recharge':
         setShowWithRecharge(!showWithRecharge);
@@ -85,7 +90,8 @@ const PricingDisplaySettings = ({
 
   const getActiveValues = () => {
     const activeValues = [];
-    if (supportsCurrencyDisplay && showWithRecharge) activeValues.push('recharge');
+    if (supportsCurrencyDisplay && showWithRecharge)
+      activeValues.push('recharge');
     if (showRatio) activeValues.push('ratio');
     if (viewMode === 'table') activeValues.push('tableView');
     if (tokenUnit === 'K') activeValues.push('tokenUnit');

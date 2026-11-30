@@ -17,13 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingFilterModalProps } from '../../../../types/model-pricing';
 import { Modal } from '@douyinfe/semi-ui';
 import { resetPricingFilters } from '../../../../helpers/utils';
 import FilterModalContent from './components/FilterModalContent';
 import FilterModalFooter from './components/FilterModalFooter';
 
-const PricingFilterModal = ({ visible, onClose, sidebarProps, t }) => {
+const PricingFilterModal = ({
+  visible,
+  onClose,
+  sidebarProps,
+  t,
+}: PricingFilterModalProps): ReactElement => {
   const handleResetFilters = () =>
     resetPricingFilters({
       handleChange: sidebarProps.handleChange,

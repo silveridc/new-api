@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { MjLogsData } from '../../../../hooks/mj-logs/useMjLogsData';
 import { Modal, ImagePreview } from '@douyinfe/semi-ui';
 
 const ContentModal = ({
@@ -27,7 +28,15 @@ const ContentModal = ({
   isModalOpenurl,
   setIsModalOpenurl,
   modalImageUrl,
-}) => {
+}: Pick<
+  MjLogsData,
+  | 'isModalOpen'
+  | 'setIsModalOpen'
+  | 'modalContent'
+  | 'isModalOpenurl'
+  | 'setIsModalOpenurl'
+  | 'modalImageUrl'
+>) => {
   return (
     <>
       {/* Text Content Modal */}
@@ -35,7 +44,7 @@ const ContentModal = ({
         visible={isModalOpen}
         onOk={() => setIsModalOpen(false)}
         onCancel={() => setIsModalOpen(false)}
-        closable={null}
+        closable={false}
         bodyStyle={{ height: '400px', overflow: 'auto' }}
         width={800}
       >

@@ -69,7 +69,9 @@ const TaskLogsPage = () => {
             pageSize: taskLogsData.pageSize,
             total: taskLogsData.logCount,
             onPageChange: taskLogsData.handlePageChange,
-            onPageSizeChange: taskLogsData.handlePageSizeChange,
+            onPageSizeChange: (size) => {
+              void taskLogsData.handlePageSizeChange(size);
+            },
             isMobile: isMobile,
             t: taskLogsData.t,
           })}

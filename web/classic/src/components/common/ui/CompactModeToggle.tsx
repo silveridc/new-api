@@ -18,8 +18,16 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { TFunction } from 'i18next';
 import { Button } from '@douyinfe/semi-ui';
+import type { ButtonProps } from '@douyinfe/semi-ui/lib/es/button';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
+
+export interface CompactModeToggleProps extends ButtonProps {
+  compactMode: boolean;
+  setCompactMode: (compactMode: boolean) => void;
+  t: TFunction;
+}
 
 /**
  * 紧凑模式切换按钮组件
@@ -34,7 +42,7 @@ const CompactModeToggle = ({
   type = 'tertiary',
   className = '',
   ...props
-}) => {
+}: CompactModeToggleProps): React.ReactElement | null => {
   const isMobile = useIsMobile();
 
   // 在移动端隐藏紧凑列表切换按钮

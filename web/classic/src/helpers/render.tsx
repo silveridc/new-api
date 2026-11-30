@@ -18,6 +18,27 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import i18next from 'i18next';
+import type { TFunction, TOptions } from 'i18next';
+import type { MouseEvent, ReactElement, ReactNode } from 'react';
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+import type { optionRenderProps } from '@douyinfe/semi-ui/lib/es/select';
+import type { IconType as LobeIconType } from '@lobehub/icons';
+import type { IconType as ReactIconType } from 'react-icons';
+import type { ElementContent, Root } from 'hast';
+import type {
+  BillingDisplayMode,
+  BillingOutputMode,
+  BillingSummarySegment,
+  BillingPricingField,
+  BillingTier,
+  BillingTierPrices,
+  BillingTierCondition,
+  BillingConditionVariable,
+  BillingConditionOperator,
+  CurrencyDisplayConfig,
+  ModelPriceOptions,
+  TieredModelPriceOptions,
+} from '../types/pricing-display';
 import { Modal, Tag, Typography, Avatar } from '@douyinfe/semi-ui';
 import { copy, showSuccess } from './utils';
 import { MOBILE_BREAKPOINT } from '../hooks/common/useIsMobile';
@@ -27,6 +48,8 @@ import {
   BILLING_VAR_REGEX,
 } from '../constants';
 import { visit } from 'unist-util-visit';
+import sglangLogo from '../assets/brand-icons/sglang.svg';
+import sub2apiLogo from '../assets/brand-icons/sub2api.svg';
 import * as LobeIcons from '@lobehub/icons';
 import {
   OpenAI,
@@ -61,6 +84,8 @@ import {
   Jimeng,
   Perplexity,
   Replicate,
+  NewAPI,
+  Vllm,
 } from '@lobehub/icons';
 
 import {
@@ -80,6 +105,7 @@ import {
   Package,
   Server,
   CalendarClock,
+  Puzzle,
 } from 'lucide-react';
 import {
   SiAtlassian,
@@ -108,7 +134,7 @@ import {
 } from 'react-icons/si';
 
 // 获取侧边栏Lucide图标组件
-export function getLucideIcon(key, selected = false) {
+export function getLucideIcon(key: string, selected = false): ReactElement {
   const size = 16;
   const strokeWidth = 2;
   const SELECTED_COLOR = 'var(--semi-color-primary)';
@@ -157,12 +183,42 @@ export function getLucideIcon(key, selected = false) {
   }
 }
 
+export interface ModelCategory {
+  label: string;
+  icon: ReactNode;
+  filter: (model: { model_name: string }) => boolean;
+}
+export type ModelCategoryKey =
+  | 'all'
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'moonshot'
+  | 'zhipu'
+  | 'qwen'
+  | 'deepseek'
+  | 'minimax'
+  | 'baidu'
+  | 'xunfei'
+  | 'midjourney'
+  | 'tencent'
+  | 'cohere'
+  | 'cloudflare'
+  | 'ai360'
+  | 'jina'
+  | 'mistral'
+  | 'xai'
+  | 'llama'
+  | 'doubao'
+  | 'yi';
+export type ModelCategories = Record<ModelCategoryKey, ModelCategory>;
+
 // 获取模型分类
 export const getModelCategories = (() => {
-  let categoriesCache = null;
-  let lastLocale = null;
+  let categoriesCache: ModelCategories | null = null;
+  let lastLocale: string | null = null;
 
-  return (t) => {
+  return (t: TFunction): ModelCategories => {
     const currentLocale = i18next.language;
     if (categoriesCache && lastLocale === currentLocale) {
       return categoriesCache;
@@ -178,19 +234,19 @@ export const getModelCategories = (() => {
         label: 'OpenAI',
         icon: <OpenAI />,
         filter: (model) =>
-            model.model_name.toLowerCase().includes('gpt') ||
-            model.model_name.toLowerCase().includes('dall-e') ||
-            model.model_name.toLowerCase().includes('whisper') ||
-            model.model_name.toLowerCase().includes('tts-1') ||
-            model.model_name.toLowerCase().includes('text-embedding-3') ||
-            model.model_name.toLowerCase().includes('text-moderation') ||
-            model.model_name.toLowerCase().includes('babbage') ||
-            model.model_name.toLowerCase().includes('davinci') ||
-            model.model_name.toLowerCase().includes('curie') ||
-            model.model_name.toLowerCase().includes('ada') ||
-            model.model_name.toLowerCase().includes('o1') ||
-            model.model_name.toLowerCase().includes('o3') ||
-            model.model_name.toLowerCase().includes('o4'),
+          model.model_name.toLowerCase().includes('gpt') ||
+          model.model_name.toLowerCase().includes('dall-e') ||
+          model.model_name.toLowerCase().includes('whisper') ||
+          model.model_name.toLowerCase().includes('tts-1') ||
+          model.model_name.toLowerCase().includes('text-embedding-3') ||
+          model.model_name.toLowerCase().includes('text-moderation') ||
+          model.model_name.toLowerCase().includes('babbage') ||
+          model.model_name.toLowerCase().includes('davinci') ||
+          model.model_name.toLowerCase().includes('curie') ||
+          model.model_name.toLowerCase().includes('ada') ||
+          model.model_name.toLowerCase().includes('o1') ||
+          model.model_name.toLowerCase().includes('o3') ||
+          model.model_name.toLowerCase().includes('o4'),
       },
       anthropic: {
         label: 'Anthropic',
@@ -201,30 +257,30 @@ export const getModelCategories = (() => {
         label: 'Gemini',
         icon: <Gemini.Color />,
         filter: (model) =>
-            model.model_name.toLowerCase().includes('gemini') ||
-            model.model_name.toLowerCase().includes('gemma') ||
-            model.model_name.toLowerCase().includes('learnlm') ||
-            model.model_name.toLowerCase().startsWith('embedding-') ||
-            model.model_name.toLowerCase().includes('text-embedding-004') ||
-            model.model_name.toLowerCase().includes('imagen-4') ||
-            model.model_name.toLowerCase().includes('veo-') ||
-            model.model_name.toLowerCase().includes('aqa'),
+          model.model_name.toLowerCase().includes('gemini') ||
+          model.model_name.toLowerCase().includes('gemma') ||
+          model.model_name.toLowerCase().includes('learnlm') ||
+          model.model_name.toLowerCase().startsWith('embedding-') ||
+          model.model_name.toLowerCase().includes('text-embedding-004') ||
+          model.model_name.toLowerCase().includes('imagen-4') ||
+          model.model_name.toLowerCase().includes('veo-') ||
+          model.model_name.toLowerCase().includes('aqa'),
       },
       moonshot: {
         label: 'Moonshot',
         icon: <Moonshot />,
         filter: (model) =>
-            model.model_name.toLowerCase().includes('moonshot') ||
-            model.model_name.toLowerCase().includes('kimi'),
+          model.model_name.toLowerCase().includes('moonshot') ||
+          model.model_name.toLowerCase().includes('kimi'),
       },
       zhipu: {
         label: t('智谱'),
         icon: <Zhipu.Color />,
         filter: (model) =>
-            model.model_name.toLowerCase().includes('chatglm') ||
-            model.model_name.toLowerCase().includes('glm-') ||
-            model.model_name.toLowerCase().includes('cogview') ||
-            model.model_name.toLowerCase().includes('cogvideo'),
+          model.model_name.toLowerCase().includes('chatglm') ||
+          model.model_name.toLowerCase().includes('glm-') ||
+          model.model_name.toLowerCase().includes('cogview') ||
+          model.model_name.toLowerCase().includes('cogvideo'),
       },
       qwen: {
         label: t('通义千问'),
@@ -240,8 +296,8 @@ export const getModelCategories = (() => {
         label: 'MiniMax',
         icon: <Minimax.Color />,
         filter: (model) =>
-            model.model_name.toLowerCase().includes('abab') ||
-            model.model_name.toLowerCase().includes('minimax'),
+          model.model_name.toLowerCase().includes('abab') ||
+          model.model_name.toLowerCase().includes('minimax'),
       },
       baidu: {
         label: t('文心一言'),
@@ -267,9 +323,9 @@ export const getModelCategories = (() => {
         label: 'Cohere',
         icon: <Cohere.Color />,
         filter: (model) =>
-            model.model_name.toLowerCase().includes('command') ||
-            model.model_name.toLowerCase().includes('c4ai-') ||
-            model.model_name.toLowerCase().includes('embed-'),
+          model.model_name.toLowerCase().includes('command') ||
+          model.model_name.toLowerCase().includes('c4ai-') ||
+          model.model_name.toLowerCase().includes('embed-'),
       },
       cloudflare: {
         label: 'Cloudflare',
@@ -290,11 +346,11 @@ export const getModelCategories = (() => {
         label: 'Mistral AI',
         icon: <Mistral.Color />,
         filter: (model) =>
-            model.model_name.toLowerCase().includes('mistral') ||
-            model.model_name.toLowerCase().includes('codestral') ||
-            model.model_name.toLowerCase().includes('pixtral') ||
-            model.model_name.toLowerCase().includes('voxtral') ||
-            model.model_name.toLowerCase().includes('magistral'),
+          model.model_name.toLowerCase().includes('mistral') ||
+          model.model_name.toLowerCase().includes('codestral') ||
+          model.model_name.toLowerCase().includes('pixtral') ||
+          model.model_name.toLowerCase().includes('voxtral') ||
+          model.model_name.toLowerCase().includes('magistral'),
       },
       xai: {
         label: 'xAI',
@@ -328,7 +384,7 @@ export const getModelCategories = (() => {
  * @param {number} channelType - 渠道类型值
  * @returns {JSX.Element|null} - 对应的厂商图标组件
  */
-export function getChannelIcon(channelType) {
+export function getChannelIcon(channelType: number): ReactElement | null {
   const iconSize = 14;
 
   switch (channelType) {
@@ -406,6 +462,20 @@ export function getChannelIcon(channelType) {
       return <Doubao.Color size={iconSize} />;
     case 56: // Replicate
       return <Replicate size={iconSize} />;
+    case 58: // 高级自定义
+      return <Settings size={iconSize} />;
+    case 59: // Sub2API
+      return (
+        <img src={sub2apiLogo} alt='' width={iconSize} height={iconSize} />
+      );
+    case 60: // New API
+      return <NewAPI.Color size={iconSize} />;
+    case 61: // 任务插件
+      return <Puzzle size={iconSize} />;
+    case 62: // vLLM
+      return <Vllm size={iconSize} />;
+    case 63: // SGLang
+      return <img src={sglangLogo} alt='' width={iconSize} height={iconSize} />;
     case 8: // 自定义渠道
     case 22: // 知识库：FastGPT
       return <FastGPT.Color size={iconSize} />;
@@ -426,7 +496,10 @@ export function getChannelIcon(channelType) {
  * @param {number} size - 图标大小，默认为 14
  * @returns {JSX.Element} - 对应的图标组件或 Avatar
  */
-export function getLobeHubIcon(iconName, size = 14) {
+export function getLobeHubIcon(
+  iconName: string | null | undefined,
+  size = 14,
+): ReactElement {
   if (typeof iconName === 'string') iconName = iconName.trim();
   // 如果没有图标名称，返回 Avatar
   if (!iconName) {
@@ -436,32 +509,39 @@ export function getLobeHubIcon(iconName, size = 14) {
   // 解析组件路径与点号链式属性
   const segments = String(iconName).split('.');
   const baseKey = segments[0];
-  const BaseIcon = LobeIcons[baseKey];
+  const iconRegistry: Readonly<Record<string, unknown>> = LobeIcons;
+  const BaseIcon = iconRegistry[baseKey];
+  const variant: unknown =
+    BaseIcon && (typeof BaseIcon === 'object' || typeof BaseIcon === 'function')
+      ? Reflect.get(BaseIcon, segments[1])
+      : undefined;
 
-  let IconComponent = undefined;
+  let IconComponent: unknown = undefined;
   let propStartIndex = 1;
 
-  if (BaseIcon && segments.length > 1 && BaseIcon[segments[1]]) {
-    IconComponent = BaseIcon[segments[1]];
+  if (BaseIcon && segments.length > 1 && variant) {
+    IconComponent = variant;
     propStartIndex = 2;
   } else {
-    IconComponent = LobeIcons[baseKey];
+    IconComponent = iconRegistry[baseKey];
     propStartIndex = 1;
   }
 
   // 失败兜底
   if (
-      !IconComponent ||
-      (typeof IconComponent !== 'function' && typeof IconComponent !== 'object')
+    !IconComponent ||
+    (typeof IconComponent !== 'function' && typeof IconComponent !== 'object')
   ) {
     const firstLetter = String(iconName).charAt(0).toUpperCase();
     return <Avatar size='extra-extra-small'>{firstLetter}</Avatar>;
   }
 
   // 解析点号链式属性，形如：key={...}、key='...'、key="..."、key=123、key、key=true/false
-  const props = {};
+  const props: Record<string, string | number | boolean> = {};
 
-  const parseValue = (raw) => {
+  const parseValue = (
+    raw: string | null | undefined,
+  ): string | number | boolean => {
     if (raw == null) return true;
     let v = String(raw).trim();
     // 去除一层花括号包裹
@@ -470,8 +550,8 @@ export function getLobeHubIcon(iconName, size = 14) {
     }
     // 去除引号
     if (
-        (v.startsWith('"') && v.endsWith('"')) ||
-        (v.startsWith("'") && v.endsWith("'"))
+      (v.startsWith('"') && v.endsWith('"')) ||
+      (v.startsWith("'") && v.endsWith("'"))
     ) {
       return v.slice(1, -1);
     }
@@ -500,10 +580,12 @@ export function getLobeHubIcon(iconName, size = 14) {
   // 兼容第二参数 size，若字符串中未显式指定 size，则使用函数入参
   if (props.size == null && size != null) props.size = size;
 
-  return <IconComponent {...props} />;
+  // The component comes from the installed Lobe registry, not a wire DTO.
+  const ResolvedIcon = IconComponent as LobeIconType;
+  return <ResolvedIcon {...props} />;
 }
 
-const oauthProviderIconMap = {
+const oauthProviderIconMap: Record<string, ReactIconType> = {
   github: SiGithub,
   gitlab: SiGitlab,
   gitea: SiGitea,
@@ -530,23 +612,23 @@ const oauthProviderIconMap = {
   dropbox: SiDropbox,
 };
 
-function isHttpUrl(value) {
+function isHttpUrl(value: string | null | undefined): boolean {
   return /^https?:\/\//i.test(value || '');
 }
 
-function isSimpleEmoji(value) {
+function isSimpleEmoji(value: string | null | undefined): boolean {
   if (!value) return false;
   const trimmed = String(value).trim();
   return trimmed.length > 0 && trimmed.length <= 4 && !isHttpUrl(trimmed);
 }
 
-function normalizeOAuthIconKey(raw) {
+function normalizeOAuthIconKey(raw: string): string {
   return raw
-      .trim()
-      .toLowerCase()
-      .replace(/^ri:/, '')
-      .replace(/^react-icons:/, '')
-      .replace(/^si:/, '');
+    .trim()
+    .toLowerCase()
+    .replace(/^ri:/, '')
+    .replace(/^react-icons:/, '')
+    .replace(/^si:/, '');
 }
 
 /**
@@ -557,7 +639,10 @@ function normalizeOAuthIconKey(raw) {
  * - full URL image: https://example.com/logo.png
  * - emoji: 🐱
  */
-export function getOAuthProviderIcon(iconName, size = 20) {
+export function getOAuthProviderIcon(
+  iconName: string | null | undefined,
+  size: number | string = 20,
+): ReactElement {
   const raw = String(iconName || '').trim();
   const iconSize = Number(size) > 0 ? Number(size) : 20;
 
@@ -567,28 +652,28 @@ export function getOAuthProviderIcon(iconName, size = 20) {
 
   if (isHttpUrl(raw)) {
     return (
-        <img
-            src={raw}
-            alt='provider icon'
-            width={iconSize}
-            height={iconSize}
-            style={{ borderRadius: 4, objectFit: 'cover' }}
-        />
+      <img
+        src={raw}
+        alt='provider icon'
+        width={iconSize}
+        height={iconSize}
+        style={{ borderRadius: 4, objectFit: 'cover' }}
+      />
     );
   }
 
   if (isSimpleEmoji(raw)) {
     return (
-        <span
-            style={{
-              width: iconSize,
-              height: iconSize,
-              lineHeight: `${iconSize}px`,
-              textAlign: 'center',
-              display: 'inline-block',
-              fontSize: Math.max(Math.floor(iconSize * 0.8), 14),
-            }}
-        >
+      <span
+        style={{
+          width: iconSize,
+          height: iconSize,
+          lineHeight: `${iconSize}px`,
+          textAlign: 'center',
+          display: 'inline-block',
+          fontSize: Math.max(Math.floor(iconSize * 0.8), 14),
+        }}
+      >
         {raw}
       </span>
     );
@@ -601,7 +686,7 @@ export function getOAuthProviderIcon(iconName, size = 20) {
   }
 
   return (
-      <Avatar size='extra-extra-small'>{raw.charAt(0).toUpperCase()}</Avatar>
+    <Avatar size='extra-extra-small'>{raw.charAt(0).toUpperCase()}</Avatar>
   );
 }
 
@@ -622,7 +707,7 @@ const colors = [
   'teal',
   'violet',
   'yellow',
-];
+] as const;
 
 // 基础10色色板 (N ≤ 10)
 const baseColors = [
@@ -663,7 +748,7 @@ const extendedColors = [
 ];
 
 // 模型颜色映射
-export const modelColorMap = {
+export const modelColorMap: Record<string, string> = {
   'dall-e': 'rgb(147,112,219)', // 深紫色
   // 'dall-e-2': 'rgb(147,112,219)', // 介于紫色和蓝色之间的色调
   'dall-e-3': 'rgb(153,50,204)', // 介于紫罗兰和洋红之间的色调
@@ -706,7 +791,7 @@ export const modelColorMap = {
   'claude-3-haiku-20240307': 'rgb(255,175,146)', // 浅橙色
 };
 
-export function modelToColor(modelName) {
+export function modelToColor(modelName: string): string {
   // 1. 如果模型在预定义的 modelColorMap 中，使用预定义颜色
   if (modelColorMap[modelName]) {
     return modelColorMap[modelName];
@@ -728,17 +813,25 @@ export function modelToColor(modelName) {
   return colorPalette[index];
 }
 
-export function stringToColor(str) {
+export function stringToColor(str: string): (typeof colors)[number] {
   let sum = 0;
   for (let i = 0; i < str.length; i++) {
     sum += str.charCodeAt(i);
   }
-  let i = sum % colors.length;
+  const i = sum % colors.length;
   return colors[i];
 }
 
+export type ModelTagOptions = Pick<
+  TagProps,
+  'color' | 'size' | 'shape' | 'onClick' | 'suffixIcon'
+>;
+
 // 渲染带有模型图标的标签
-export function renderModelTag(modelName, options = {}) {
+export function renderModelTag(
+  modelName: string,
+  options: ModelTagOptions = {},
+): ReactElement {
   const {
     color,
     size = 'default',
@@ -748,7 +841,7 @@ export function renderModelTag(modelName, options = {}) {
   } = options;
 
   const categories = getModelCategories(i18next.t);
-  let icon = null;
+  let icon: ReactNode = null;
 
   for (const [key, category] of Object.entries(categories)) {
     if (key !== 'all' && category.filter({ model_name: modelName })) {
@@ -758,20 +851,20 @@ export function renderModelTag(modelName, options = {}) {
   }
 
   return (
-      <Tag
-          color={color || stringToColor(modelName)}
-          prefixIcon={icon}
-          suffixIcon={suffixIcon}
-          size={size}
-          shape={shape}
-          onClick={onClick}
-      >
-        {modelName}
-      </Tag>
+    <Tag
+      color={color || stringToColor(modelName)}
+      prefixIcon={icon}
+      suffixIcon={suffixIcon}
+      size={size}
+      shape={shape}
+      onClick={onClick}
+    >
+      {modelName}
+    </Tag>
   );
 }
 
-export function renderText(text, limit) {
+export function renderText(text: string, limit: number): string {
   if (text.length > limit) {
     return text.slice(0, limit - 3) + '...';
   }
@@ -783,16 +876,16 @@ export function renderText(text, limit) {
  * @param {string} group - The input group string
  * @returns {JSX.Element} - The rendered group tags
  */
-export function renderGroup(group) {
+export function renderGroup(group: string): ReactElement {
   if (group === '') {
     return (
-        <Tag key='default' color='white' shape='circle'>
-          {i18next.t('用户分组')}
-        </Tag>
+      <Tag key='default' color='white' shape='circle'>
+        {i18next.t('用户分组')}
+      </Tag>
     );
   }
 
-  const tagColors = {
+  const tagColors: Record<string, TagProps['color']> = {
     vip: 'yellow',
     pro: 'yellow',
     svip: 'red',
@@ -802,56 +895,58 @@ export function renderGroup(group) {
   const groups = group.split(',').sort();
 
   return (
-      <span key={group}>
+    <span key={group}>
       {groups.map((group) => (
-          <Tag
-              color={tagColors[group] || stringToColor(group)}
-              key={group}
-              shape='circle'
-              onClick={async (event) => {
-                event.stopPropagation();
-                if (await copy(group)) {
-                  showSuccess(i18next.t('已复制：') + group);
-                } else {
-                  Modal.error({
-                    title: i18next.t('无法复制到剪贴板，请手动复制'),
-                    content: group,
-                  });
-                }
-              }}
-          >
-            {group}
-          </Tag>
+        <Tag
+          color={tagColors[group] || stringToColor(group)}
+          key={group}
+          shape='circle'
+          onClick={(event) => {
+            event.stopPropagation();
+            void copy(group).then((copied) => {
+              if (copied) {
+                showSuccess(i18next.t('已复制：') + group);
+              } else {
+                Modal.error({
+                  title: i18next.t('无法复制到剪贴板，请手动复制'),
+                  content: group,
+                });
+              }
+            });
+          }}
+        >
+          {group}
+        </Tag>
       ))}
     </span>
   );
 }
 
-export function renderRatio(ratio) {
-  let color = 'green';
-  if (ratio > 5) {
+export function renderRatio(ratio: number | string): ReactElement {
+  let color: TagProps['color'] = 'green';
+  if (Number(ratio) > 5) {
     color = 'red';
-  } else if (ratio > 3) {
+  } else if (Number(ratio) > 3) {
     color = 'orange';
-  } else if (ratio > 1) {
+  } else if (Number(ratio) > 1) {
     color = 'blue';
   }
   return (
-      <Tag color={color}>
-        {ratio}x {i18next.t('倍率')}
-      </Tag>
+    <Tag color={color}>
+      {ratio}x {i18next.t('倍率')}
+    </Tag>
   );
 }
 
 const measureTextWidth = (
-    text,
-    style = {
-      fontSize: '14px',
-      fontFamily:
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    },
-    containerWidth,
-) => {
+  text: string,
+  style = {
+    fontSize: '14px',
+    fontFamily:
+      '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  },
+  _containerWidth?: number,
+): number => {
   const span = document.createElement('span');
 
   span.style.visibility = 'hidden';
@@ -870,9 +965,17 @@ const measureTextWidth = (
   return width;
 };
 
-export function truncateText(text, maxWidth = 200) {
+export function truncateText(text: string, maxWidth?: number | string): string;
+export function truncateText(
+  text: string | null | undefined,
+  maxWidth?: number | string,
+): string | null | undefined;
+export function truncateText(
+  text: string | null | undefined,
+  maxWidth: number | string = 200,
+): string | null | undefined {
   const isMobileScreen = window.matchMedia(
-      `(max-width: ${MOBILE_BREAKPOINT - 1}px)`,
+    `(max-width: ${MOBILE_BREAKPOINT - 1}px)`,
   ).matches;
   if (!isMobileScreen) {
     return text;
@@ -889,7 +992,7 @@ export function truncateText(text, maxWidth = 200) {
     }
 
     const width = measureTextWidth(text);
-    if (width <= actualMaxWidth) return text;
+    if (width <= Number(actualMaxWidth)) return text;
 
     let left = 0;
     let right = text.length;
@@ -900,7 +1003,7 @@ export function truncateText(text, maxWidth = 200) {
       const truncated = text.slice(0, mid) + '...';
       const currentWidth = measureTextWidth(truncated);
 
-      if (currentWidth <= actualMaxWidth) {
+      if (currentWidth <= Number(actualMaxWidth)) {
         result = truncated;
         left = mid + 1;
       } else {
@@ -911,8 +1014,8 @@ export function truncateText(text, maxWidth = 200) {
     return result;
   } catch (error) {
     console.warn(
-        'Text measurement failed, falling back to character count',
-        error,
+      'Text measurement failed, falling back to character count',
+      error,
     );
     if (text.length > 20) {
       return text.slice(0, 17) + '...';
@@ -921,21 +1024,20 @@ export function truncateText(text, maxWidth = 200) {
   }
 }
 
-export const renderGroupOption = (item) => {
-  const {
-    disabled,
-    selected,
-    label,
-    value,
-    focused,
-    className,
-    style,
-    onMouseEnter,
-    onClick,
-    empty,
-    emptyContent,
-    ...rest
-  } = item;
+export type GroupOptionRenderProps = Pick<
+  optionRenderProps,
+  'disabled' | 'selected' | 'label' | 'value' | 'focused'
+> & {
+  ratio?: unknown;
+  onClick?: (event: MouseEvent) => void;
+  onMouseEnter?: (event: MouseEvent) => void;
+};
+
+export const renderGroupOption = (
+  item: GroupOptionRenderProps,
+): ReactElement => {
+  const { disabled, selected, label, value, focused, onMouseEnter, onClick } =
+    item;
 
   const baseStyle = {
     display: 'flex',
@@ -955,36 +1057,41 @@ export const renderGroupOption = (item) => {
 
   const handleClick = () => {
     if (!disabled && onClick) {
-      onClick();
+      // Semi declares an event, but the legacy renderer intentionally invokes
+      // this callback without it. Keep that call contract instead of forwarding.
+      const selectOption = onClick as (event?: MouseEvent) => void;
+      selectOption();
     }
   };
 
-  const handleMouseEnter = (e) => {
+  const handleMouseEnter = (e: MouseEvent): void => {
     if (!disabled && onMouseEnter) {
       onMouseEnter(e);
     }
   };
 
   return (
-      <div
-          style={baseStyle}
-          onClick={handleClick}
-          onMouseEnter={handleMouseEnter}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <Typography.Text strong type={disabled ? 'tertiary' : undefined}>
-            {value}
-          </Typography.Text>
-          <Typography.Text type='secondary' size='small'>
-            {label}
-          </Typography.Text>
-        </div>
-        {item.ratio && renderRatio(item.ratio)}
+    <div
+      style={baseStyle}
+      onClick={handleClick}
+      onMouseEnter={handleMouseEnter}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        <Typography.Text strong type={disabled ? 'tertiary' : undefined}>
+          {value}
+        </Typography.Text>
+        <Typography.Text type='secondary' size='small'>
+          {label}
+        </Typography.Text>
       </div>
+      {typeof item.ratio === 'number' || typeof item.ratio === 'string'
+        ? item.ratio && renderRatio(item.ratio)
+        : null}
+    </div>
   );
 };
 
-export function renderNumber(num) {
+export function renderNumber(num: number): number | string {
   if (num >= 1000000000) {
     return (num / 1000000000).toFixed(1) + 'B';
   } else if (num >= 1000000) {
@@ -996,39 +1103,48 @@ export function renderNumber(num) {
   }
 }
 
-export function renderQuotaNumberWithDigit(num, digits = 2) {
+export function renderQuotaNumberWithDigit(
+  num: number,
+  digits = 2,
+): number | string {
   if (typeof num !== 'number' || isNaN(num)) {
     return 0;
   }
   const quotaDisplayType = localStorage.getItem('quota_display_type') || 'USD';
-  num = num.toFixed(digits);
+  const formatted = num.toFixed(digits);
   if (quotaDisplayType === 'CNY') {
-    return '¥' + num;
+    return '¥' + formatted;
   } else if (quotaDisplayType === 'USD') {
-    return '$' + num;
+    return '$' + formatted;
   } else if (quotaDisplayType === 'CUSTOM') {
     const statusStr = localStorage.getItem('status');
     let symbol = '¤';
     try {
       if (statusStr) {
-        const s = JSON.parse(statusStr);
-        symbol = s?.custom_currency_symbol || symbol;
+        const s: unknown = JSON.parse(statusStr);
+        symbol =
+          s &&
+          typeof s === 'object' &&
+          'custom_currency_symbol' in s &&
+          typeof s.custom_currency_symbol === 'string'
+            ? s.custom_currency_symbol || symbol
+            : symbol;
       }
-    } catch (e) {}
-    return symbol + num;
+    } catch (_e) {}
+    return symbol + formatted;
   } else {
-    return num;
+    return formatted;
   }
 }
 
-export function renderNumberWithPoint(num) {
+export function renderNumberWithPoint(num: number | undefined): string {
   if (num === undefined) return '';
-  num = num.toFixed(2);
-  if (num >= 100000) {
+  const formatted = num.toFixed(2);
+  if (Number(formatted) >= 100000) {
     // Convert number to string to manipulate it
-    let numStr = num.toString();
+    const numStr = formatted;
     // Find the position of the decimal point
-    let decimalPointIndex = numStr.indexOf('.');
+    const decimalPointIndex = numStr.indexOf('.');
 
     let wholePart = numStr;
     let decimalPart = '';
@@ -1040,36 +1156,39 @@ export function renderNumberWithPoint(num) {
     }
 
     // Take the first two and last two digits of the whole number part
-    let shortenedWholePart = wholePart.slice(0, 2) + '..' + wholePart.slice(-2);
+    const shortenedWholePart =
+      wholePart.slice(0, 2) + '..' + wholePart.slice(-2);
 
     // Return the formatted number
     return shortenedWholePart + decimalPart;
   }
 
   // If the number is less than 100,000, return it unmodified
-  return num;
+  return formatted;
 }
 
-export function getQuotaPerUnit() {
-  let quotaPerUnit = localStorage.getItem('quota_per_unit');
-  quotaPerUnit = parseFloat(quotaPerUnit);
-  return quotaPerUnit;
+export function getQuotaPerUnit(): number {
+  return parseFloat(String(localStorage.getItem('quota_per_unit')));
 }
 
-export function renderUnitWithQuota(quota) {
-  let quotaPerUnit = localStorage.getItem('quota_per_unit');
-  quotaPerUnit = parseFloat(quotaPerUnit);
-  quota = parseFloat(quota);
-  return quotaPerUnit * quota;
+export function renderUnitWithQuota(quota: number | string): number {
+  const quotaPerUnit = parseFloat(
+    String(localStorage.getItem('quota_per_unit')),
+  );
+  const numericQuota = parseFloat(String(quota));
+  return quotaPerUnit * numericQuota;
 }
 
-export function getQuotaWithUnit(quota, digits = 6) {
-  let quotaPerUnit = localStorage.getItem('quota_per_unit');
-  quotaPerUnit = parseFloat(quotaPerUnit);
+export function getQuotaWithUnit(quota: number, digits = 6): string {
+  const quotaPerUnit = parseFloat(
+    String(localStorage.getItem('quota_per_unit')),
+  );
   return (quota / quotaPerUnit).toFixed(digits);
 }
 
-export function renderQuotaWithAmount(amount) {
+export function renderQuotaWithAmount(
+  amount: number | string,
+): number | string {
   const quotaDisplayType = localStorage.getItem('quota_display_type') || 'USD';
   if (quotaDisplayType === 'TOKENS') {
     return renderNumber(renderUnitWithQuota(amount));
@@ -1077,8 +1196,8 @@ export function renderQuotaWithAmount(amount) {
 
   const numericAmount = Number(amount);
   const formattedAmount = Number.isFinite(numericAmount)
-      ? numericAmount.toFixed(2)
-      : amount;
+    ? numericAmount.toFixed(2)
+    : amount;
 
   if (quotaDisplayType === 'CNY') {
     return '¥' + formattedAmount;
@@ -1087,10 +1206,16 @@ export function renderQuotaWithAmount(amount) {
     let symbol = '¤';
     try {
       if (statusStr) {
-        const s = JSON.parse(statusStr);
-        symbol = s?.custom_currency_symbol || symbol;
+        const s: unknown = JSON.parse(statusStr);
+        symbol =
+          s &&
+          typeof s === 'object' &&
+          'custom_currency_symbol' in s &&
+          typeof s.custom_currency_symbol === 'string'
+            ? s.custom_currency_symbol || symbol
+            : symbol;
       }
-    } catch (e) {}
+    } catch (_e) {}
     return symbol + formattedAmount;
   }
   return '$' + formattedAmount;
@@ -1100,7 +1225,7 @@ export function renderQuotaWithAmount(amount) {
  * 获取当前货币配置信息
  * @returns {Object} - { symbol, rate, type }
  */
-export function getCurrencyConfig() {
+export function getCurrencyConfig(): CurrencyDisplayConfig {
   const quotaDisplayType = localStorage.getItem('quota_display_type') || 'USD';
   const statusStr = localStorage.getItem('status');
 
@@ -1111,18 +1236,36 @@ export function getCurrencyConfig() {
     symbol = '¥';
     try {
       if (statusStr) {
-        const s = JSON.parse(statusStr);
-        rate = s?.usd_exchange_rate || 7;
+        const s: unknown = JSON.parse(statusStr);
+        rate =
+          s &&
+          typeof s === 'object' &&
+          'usd_exchange_rate' in s &&
+          typeof s.usd_exchange_rate === 'number'
+            ? s.usd_exchange_rate || 7
+            : 7;
       }
-    } catch (e) {}
+    } catch (_e) {}
   } else if (quotaDisplayType === 'CUSTOM') {
     try {
       if (statusStr) {
-        const s = JSON.parse(statusStr);
-        symbol = s?.custom_currency_symbol || '¤';
-        rate = s?.custom_currency_exchange_rate || 1;
+        const s: unknown = JSON.parse(statusStr);
+        symbol =
+          s &&
+          typeof s === 'object' &&
+          'custom_currency_symbol' in s &&
+          typeof s.custom_currency_symbol === 'string'
+            ? s.custom_currency_symbol || '¤'
+            : '¤';
+        rate =
+          s &&
+          typeof s === 'object' &&
+          'custom_currency_exchange_rate' in s &&
+          typeof s.custom_currency_exchange_rate === 'number'
+            ? s.custom_currency_exchange_rate || 1
+            : 1;
       }
-    } catch (e) {}
+    } catch (_e) {}
   }
 
   return { symbol, rate, type: quotaDisplayType };
@@ -1134,16 +1277,17 @@ export function getCurrencyConfig() {
  * @param {number} digits - 小数位数
  * @returns {string} - 格式化后的货币字符串
  */
-export function convertUSDToCurrency(usdAmount, digits = 2) {
+export function convertUSDToCurrency(usdAmount: number, digits = 2): string {
   const { symbol, rate } = getCurrencyConfig();
   const convertedAmount = usdAmount * rate;
   return symbol + convertedAmount.toFixed(digits);
 }
 
-export function renderQuota(quota, digits = 2) {
-  let quotaPerUnit = localStorage.getItem('quota_per_unit');
+export function renderQuota(quota: number, digits = 2): number | string {
+  const quotaPerUnit = parseFloat(
+    String(localStorage.getItem('quota_per_unit')),
+  );
   const quotaDisplayType = localStorage.getItem('quota_display_type') || 'USD';
-  quotaPerUnit = parseFloat(quotaPerUnit);
   if (quotaDisplayType === 'TOKENS') {
     return renderNumber(quota);
   }
@@ -1155,10 +1299,16 @@ export function renderQuota(quota, digits = 2) {
     let usdRate = 1;
     try {
       if (statusStr) {
-        const s = JSON.parse(statusStr);
-        usdRate = s?.usd_exchange_rate || 1;
+        const s: unknown = JSON.parse(statusStr);
+        usdRate =
+          s &&
+          typeof s === 'object' &&
+          'usd_exchange_rate' in s &&
+          typeof s.usd_exchange_rate === 'number'
+            ? s.usd_exchange_rate || 1
+            : 1;
       }
-    } catch (e) {}
+    } catch (_e) {}
     value = resultUSD * usdRate;
     symbol = '¥';
   } else if (quotaDisplayType === 'CUSTOM') {
@@ -1167,11 +1317,23 @@ export function renderQuota(quota, digits = 2) {
     let rate = 1;
     try {
       if (statusStr) {
-        const s = JSON.parse(statusStr);
-        symbolCustom = s?.custom_currency_symbol || symbolCustom;
-        rate = s?.custom_currency_exchange_rate || rate;
+        const s: unknown = JSON.parse(statusStr);
+        symbolCustom =
+          s &&
+          typeof s === 'object' &&
+          'custom_currency_symbol' in s &&
+          typeof s.custom_currency_symbol === 'string'
+            ? s.custom_currency_symbol || symbolCustom
+            : symbolCustom;
+        rate =
+          s &&
+          typeof s === 'object' &&
+          'custom_currency_exchange_rate' in s &&
+          typeof s.custom_currency_exchange_rate === 'number'
+            ? s.custom_currency_exchange_rate || rate
+            : rate;
       }
-    } catch (e) {}
+    } catch (_e) {}
     value = resultUSD * rate;
     symbol = symbolCustom;
   }
@@ -1183,7 +1345,7 @@ export function renderQuota(quota, digits = 2) {
   return symbol + fixedResult;
 }
 
-function isValidGroupRatio(ratio) {
+function isValidGroupRatio(ratio: number | undefined): ratio is number {
   return Number.isFinite(ratio) && ratio !== -1;
 }
 
@@ -1193,11 +1355,18 @@ function isValidGroupRatio(ratio) {
  * @param {number} user_group_ratio - The user-specific group ratio
  * @returns {Object} - Object containing { ratio, label, useUserGroupRatio }
  */
-function getEffectiveRatio(groupRatio, user_group_ratio) {
+function getEffectiveRatio(
+  groupRatio: number | undefined,
+  user_group_ratio: number | undefined,
+): {
+  ratio: number | undefined;
+  label: string;
+  useUserGroupRatio: boolean;
+} {
   const useUserGroupRatio = isValidGroupRatio(user_group_ratio);
   const ratioLabel = useUserGroupRatio
-      ? i18next.t('专属倍率')
-      : i18next.t('分组倍率');
+    ? i18next.t('专属倍率')
+    : i18next.t('分组倍率');
   const effectiveRatio = useUserGroupRatio ? user_group_ratio : groupRatio;
 
   return {
@@ -1211,7 +1380,10 @@ function getQuotaDisplayType() {
   return localStorage.getItem('quota_display_type') || 'USD';
 }
 
-function resolveBillingDisplayMode(displayMode, modelPrice = -1) {
+function resolveBillingDisplayMode(
+  displayMode: BillingDisplayMode | undefined,
+  modelPrice = -1,
+): BillingDisplayMode {
   if (modelPrice !== -1) {
     return 'price';
   }
@@ -1221,7 +1393,10 @@ function resolveBillingDisplayMode(displayMode, modelPrice = -1) {
   return displayMode === 'ratio' ? 'ratio' : 'price';
 }
 
-function isPriceDisplayMode(displayMode, modelPrice = -1) {
+function isPriceDisplayMode(
+  displayMode: BillingDisplayMode | undefined,
+  modelPrice = -1,
+): boolean {
   return resolveBillingDisplayMode(displayMode, modelPrice) === 'price';
 }
 
@@ -1229,24 +1404,34 @@ function shouldUseRatioBillingProcess(modelPrice = -1) {
   return modelPrice === -1 && getQuotaDisplayType() === 'TOKENS';
 }
 
-function formatCompactDisplayPrice(usdAmount, digits = 6) {
+function formatCompactDisplayPrice(usdAmount: number, digits = 6): string {
   const { symbol, rate } = getCurrencyConfig();
   const amount = Number((usdAmount * rate).toFixed(digits));
   return `${symbol}${amount}`;
 }
 
-function appendPricePart(parts, condition, key, vars) {
+function appendPricePart(
+  parts: string[],
+  condition: boolean,
+  key: string,
+  vars: TOptions,
+): void {
   if (!condition) {
     return;
   }
   parts.push(i18next.t(key, vars));
 }
 
-function joinBillingSummary(parts) {
+function joinBillingSummary(
+  parts: (string | null | undefined | false)[],
+): string {
   return parts.filter(Boolean).join('，');
 }
 
-function getGroupRatioText(groupRatio, user_group_ratio) {
+function getGroupRatioText(
+  groupRatio: number | undefined,
+  user_group_ratio: number | undefined,
+): string {
   const { ratio, label } = getEffectiveRatio(groupRatio, user_group_ratio);
   return i18next.t('{{ratioType}} {{ratio}}x', {
     ratioType: label,
@@ -1254,7 +1439,10 @@ function getGroupRatioText(groupRatio, user_group_ratio) {
   });
 }
 
-function formatRatioValue(value, digits = 6) {
+function formatRatioValue(
+  value: number | string | undefined,
+  digits = 6,
+): number {
   const num = Number(value);
   if (!Number.isFinite(num)) {
     return 0;
@@ -1262,22 +1450,43 @@ function formatRatioValue(value, digits = 6) {
   return Number(num.toFixed(digits));
 }
 
-function renderDisplayAmountFromUsd(usdAmount, digits = 6) {
+function renderDisplayAmountFromUsd(
+  usdAmount: number | undefined,
+  digits = 6,
+): number | string {
   return renderQuotaWithAmount(Number(Number(usdAmount || 0).toFixed(digits)));
 }
 
-function formatBillingDisplayPrice(usdAmount, rate, digits = 6) {
+function formatBillingDisplayPrice(
+  usdAmount: number,
+  rate: number,
+  digits = 6,
+): string {
   return (usdAmount * rate).toFixed(digits);
 }
 
-function buildBillingText(key, vars) {
+function buildBillingText(key: string, vars?: TOptions): string {
   return i18next.t(key, vars);
 }
 
 function buildBillingPriceText(
-    key,
-    { symbol, usdAmount, rate, amountKey = 'price', digits = 6, ...vars },
-) {
+  key: string,
+  {
+    symbol,
+    usdAmount,
+    rate,
+    amountKey = 'price',
+    digits = 6,
+    ...vars
+  }: {
+    symbol: string;
+    usdAmount: number;
+    rate: number;
+    amountKey?: string;
+    digits?: number;
+    [key: string]: unknown;
+  },
+): string {
   return buildBillingText(key, {
     symbol,
     [amountKey]: formatBillingDisplayPrice(usdAmount, rate, digits),
@@ -1285,7 +1494,10 @@ function buildBillingPriceText(
   });
 }
 
-function renderBillingArticle(lines, { showReferenceNote = true } = {}) {
+function renderBillingArticle(
+  lines: ReactNode[],
+  { showReferenceNote = true } = {},
+): ReactElement {
   const articleLines = lines.filter(Boolean);
 
   if (showReferenceNote) {
@@ -1293,55 +1505,75 @@ function renderBillingArticle(lines, { showReferenceNote = true } = {}) {
   }
 
   return (
-      <article>
-        {articleLines.map((line, index) => (
-            <p key={index}>{line}</p>
-        ))}
-      </article>
+    <article>
+      {articleLines.map((line, index) => (
+        <p key={index}>{line}</p>
+      ))}
+    </article>
   );
+}
+
+interface PriceSimpleCoreOptions {
+  modelRatio?: number;
+  modelPrice?: number;
+  groupRatio?: number;
+  user_group_ratio?: number;
+  cacheTokens?: number;
+  cacheRatio?: number;
+  cacheCreationTokens?: number;
+  cacheCreationRatio?: number;
+  cacheCreationTokens5m?: number;
+  cacheCreationRatio5m?: number;
+  cacheCreationTokens1h?: number;
+  cacheCreationRatio1h?: number;
+  image?: boolean;
+  imageRatio?: number;
+  isSystemPromptOverride?: boolean;
+  displayMode?: BillingDisplayMode;
+  outputMode?: BillingOutputMode;
 }
 
 // Shared core for simple price rendering (used by OpenAI-like and Claude-like variants)
 function renderPriceSimpleCore({
-                                 modelRatio,
-                                 modelPrice = -1,
-                                 groupRatio,
-                                 user_group_ratio,
-                                 cacheTokens = 0,
-                                 cacheRatio = 1.0,
-                                 cacheCreationTokens = 0,
-                                 cacheCreationRatio = 1.0,
-                                 cacheCreationTokens5m = 0,
-                                 cacheCreationRatio5m = 1.0,
-                                 cacheCreationTokens1h = 0,
-                                 cacheCreationRatio1h = 1.0,
-                                 image = false,
-                                 imageRatio = 1.0,
-                                 isSystemPromptOverride = false,
-                                 displayMode = 'price',
-                                 outputMode = 'text',
-                               }) {
+  modelRatio,
+  modelPrice = -1,
+  groupRatio,
+  user_group_ratio,
+  cacheTokens = 0,
+  cacheRatio = 1.0,
+  cacheCreationTokens = 0,
+  cacheCreationRatio = 1.0,
+  cacheCreationTokens5m = 0,
+  cacheCreationRatio5m = 1.0,
+  cacheCreationTokens1h = 0,
+  cacheCreationRatio1h = 1.0,
+  image = false,
+  imageRatio = 1.0,
+  isSystemPromptOverride = false,
+  displayMode = 'price',
+  outputMode = 'text',
+}: PriceSimpleCoreOptions): string | BillingSummarySegment[] {
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
-      groupRatio,
-      user_group_ratio,
+    groupRatio,
+    user_group_ratio,
   );
   const finalGroupRatio = effectiveGroupRatio;
 
   const { symbol, rate } = getCurrencyConfig();
   const hasSplitCacheCreation =
-      cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
+    cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
 
   const shouldShowLegacyCacheCreation =
-      !hasSplitCacheCreation && cacheCreationTokens !== 0;
+    !hasSplitCacheCreation && cacheCreationTokens !== 0;
 
   const shouldShowCache = cacheTokens !== 0;
   const shouldShowCacheCreation5m =
-      hasSplitCacheCreation && cacheCreationTokens5m > 0;
+    hasSplitCacheCreation && cacheCreationTokens5m > 0;
   const shouldShowCacheCreation1h =
-      hasSplitCacheCreation && cacheCreationTokens1h > 0;
+    hasSplitCacheCreation && cacheCreationTokens1h > 0;
 
   if (outputMode === 'segments') {
-    const segments = [
+    const segments: BillingSummarySegment[] = [
       {
         tone: 'primary',
         text: getGroupRatioText(groupRatio, user_group_ratio),
@@ -1352,16 +1584,16 @@ function renderPriceSimpleCore({
       segments.push({
         tone: 'secondary',
         text: isPriceDisplayMode(displayMode, modelPrice)
-            ? i18next.t('模型价格 {{price}}', {
+          ? i18next.t('模型价格 {{price}}', {
               price: formatCompactDisplayPrice(modelPrice),
             })
-            : i18next.t('按次'),
+          : i18next.t('按次'),
       });
     } else if (isPriceDisplayMode(displayMode, modelPrice)) {
       segments.push({
         tone: 'secondary',
         text: i18next.t('输入 {{price}} / 1M tokens', {
-          price: formatCompactDisplayPrice(modelRatio * 2.0),
+          price: formatCompactDisplayPrice(Number(modelRatio) * 2.0),
         }),
       });
 
@@ -1369,7 +1601,9 @@ function renderPriceSimpleCore({
         segments.push({
           tone: 'secondary',
           text: i18next.t('缓存读 {{price}} / 1M tokens', {
-            price: formatCompactDisplayPrice(modelRatio * 2.0 * cacheRatio),
+            price: formatCompactDisplayPrice(
+              Number(modelRatio) * 2.0 * cacheRatio,
+            ),
           }),
         });
       }
@@ -1379,7 +1613,7 @@ function renderPriceSimpleCore({
           tone: 'secondary',
           text: i18next.t('5m缓存创建 {{price}} / 1M tokens', {
             price: formatCompactDisplayPrice(
-                modelRatio * 2.0 * cacheCreationRatio5m,
+              Number(modelRatio) * 2.0 * cacheCreationRatio5m,
             ),
           }),
         });
@@ -1389,7 +1623,7 @@ function renderPriceSimpleCore({
           tone: 'secondary',
           text: i18next.t('1h缓存创建 {{price}} / 1M tokens', {
             price: formatCompactDisplayPrice(
-                modelRatio * 2.0 * cacheCreationRatio1h,
+              Number(modelRatio) * 2.0 * cacheCreationRatio1h,
             ),
           }),
         });
@@ -1399,7 +1633,7 @@ function renderPriceSimpleCore({
           tone: 'secondary',
           text: i18next.t('缓存创建 {{price}} / 1M tokens', {
             price: formatCompactDisplayPrice(
-                modelRatio * 2.0 * cacheCreationRatio,
+              Number(modelRatio) * 2.0 * cacheCreationRatio,
             ),
           }),
         });
@@ -1409,7 +1643,9 @@ function renderPriceSimpleCore({
         segments.push({
           tone: 'secondary',
           text: i18next.t('图片输入 {{price}} / 1M tokens', {
-            price: formatCompactDisplayPrice(modelRatio * 2.0 * imageRatio),
+            price: formatCompactDisplayPrice(
+              Number(modelRatio) * 2.0 * imageRatio,
+            ),
           }),
         });
       }
@@ -1435,11 +1671,11 @@ function renderPriceSimpleCore({
           segments.push({
             tone: 'secondary',
             text: i18next.t(
-                '缓存创建: 5m {{cacheCreationRatio5m}} / 1h {{cacheCreationRatio1h}}',
-                {
-                  cacheCreationRatio5m: cacheCreationRatio5m,
-                  cacheCreationRatio1h: cacheCreationRatio1h,
-                },
+              '缓存创建: 5m {{cacheCreationRatio5m}} / 1h {{cacheCreationRatio1h}}',
+              {
+                cacheCreationRatio5m: cacheCreationRatio5m,
+                cacheCreationRatio1h: cacheCreationRatio1h,
+              },
             ),
           });
         } else if (shouldShowCacheCreation5m) {
@@ -1509,61 +1745,65 @@ function renderPriceSimpleCore({
     const parts = [];
     if (modelPrice !== -1) {
       parts.push(
-          i18next.t('模型价格 {{price}}', {
-            price: formatCompactDisplayPrice(modelPrice),
-          }),
+        i18next.t('模型价格 {{price}}', {
+          price: formatCompactDisplayPrice(modelPrice),
+        }),
       );
       parts.push(getGroupRatioText(groupRatio, user_group_ratio));
       return joinBillingSummary(parts);
     }
 
     parts.push(
-        i18next.t('输入 {{price}} / 1M tokens', {
-          price: formatCompactDisplayPrice(modelRatio * 2.0),
-        }),
+      i18next.t('输入 {{price}} / 1M tokens', {
+        price: formatCompactDisplayPrice(Number(modelRatio) * 2.0),
+      }),
     );
 
     if (shouldShowCache) {
       parts.push(
-          i18next.t('缓存读 {{price}} / 1M tokens', {
-            price: formatCompactDisplayPrice(modelRatio * 2.0 * cacheRatio),
-          }),
+        i18next.t('缓存读 {{price}} / 1M tokens', {
+          price: formatCompactDisplayPrice(
+            Number(modelRatio) * 2.0 * cacheRatio,
+          ),
+        }),
       );
     }
 
     if (hasSplitCacheCreation && shouldShowCacheCreation5m) {
       parts.push(
-          i18next.t('5m缓存创建 {{price}} / 1M tokens', {
-            price: formatCompactDisplayPrice(
-                modelRatio * 2.0 * cacheCreationRatio5m,
-            ),
-          }),
+        i18next.t('5m缓存创建 {{price}} / 1M tokens', {
+          price: formatCompactDisplayPrice(
+            Number(modelRatio) * 2.0 * cacheCreationRatio5m,
+          ),
+        }),
       );
     }
     if (hasSplitCacheCreation && shouldShowCacheCreation1h) {
       parts.push(
-          i18next.t('1h缓存创建 {{price}} / 1M tokens', {
-            price: formatCompactDisplayPrice(
-                modelRatio * 2.0 * cacheCreationRatio1h,
-            ),
-          }),
+        i18next.t('1h缓存创建 {{price}} / 1M tokens', {
+          price: formatCompactDisplayPrice(
+            Number(modelRatio) * 2.0 * cacheCreationRatio1h,
+          ),
+        }),
       );
     }
     if (!hasSplitCacheCreation && shouldShowLegacyCacheCreation) {
       parts.push(
-          i18next.t('缓存创建 {{price}} / 1M tokens', {
-            price: formatCompactDisplayPrice(
-                modelRatio * 2.0 * cacheCreationRatio,
-            ),
-          }),
+        i18next.t('缓存创建 {{price}} / 1M tokens', {
+          price: formatCompactDisplayPrice(
+            Number(modelRatio) * 2.0 * cacheCreationRatio,
+          ),
+        }),
       );
     }
 
     if (image) {
       parts.push(
-          i18next.t('图片输入 {{price}} / 1M tokens', {
-            price: formatCompactDisplayPrice(modelRatio * 2.0 * imageRatio),
-          }),
+        i18next.t('图片输入 {{price}} / 1M tokens', {
+          price: formatCompactDisplayPrice(
+            Number(modelRatio) * 2.0 * imageRatio,
+          ),
+        }),
       );
     }
 
@@ -1588,9 +1828,9 @@ function renderPriceSimpleCore({
   if (hasSplitCacheCreation) {
     if (shouldShowCacheCreation5m && shouldShowCacheCreation1h) {
       parts.push(
-          i18next.t(
-              '缓存创建: 5m {{cacheCreationRatio5m}} / 1h {{cacheCreationRatio1h}}',
-          ),
+        i18next.t(
+          '缓存创建: 5m {{cacheCreationRatio5m}} / 1h {{cacheCreationRatio1h}}',
+        ),
       );
     } else if (shouldShowCacheCreation5m) {
       parts.push(i18next.t('缓存创建: 5m {{cacheCreationRatio5m}}'));
@@ -1626,19 +1866,23 @@ function renderPriceSimpleCore({
   return result;
 }
 
-export function renderTaskBillingProcess(other, content) {
+export function renderTaskBillingProcess(
+  other: { task_id?: unknown } | null | undefined,
+  content: ReactNode,
+): ReactElement {
   if (other?.task_id != null) {
-    return renderBillingArticle(
-        [content].filter(Boolean),
-        { showReferenceNote: false },
-    );
+    return renderBillingArticle([content].filter(Boolean), {
+      showReferenceNote: false,
+    });
   }
   return renderBillingArticle([
     buildBillingText('任务预扣费（将在任务完成后按实际token重算）'),
   ]);
 }
 
-export function renderModelPrice(opts) {
+export function renderModelPrice(
+  opts: ModelPriceOptions,
+): string | ReactElement {
   const {
     prompt_tokens: inputTokens = 0,
     completion_tokens: completionTokens = 0,
@@ -1663,13 +1907,13 @@ export function renderModelPrice(opts) {
     audio_input_price: audioInputPrice = 0,
     image_generation_call: imageGenerationCall = false,
     image_generation_call_price: imageGenerationCallPrice = 0,
-    displayMode = 'price',
+    displayMode: _displayMode = 'price',
   } = opts;
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
-      _groupRatio,
-      user_group_ratio,
+    _groupRatio,
+    user_group_ratio,
   );
-  let groupRatio = effectiveGroupRatio;
+  const groupRatio = effectiveGroupRatio;
   const completionRatio = _completionRatio ?? 0;
 
   const { symbol, rate } = getCurrencyConfig();
@@ -1683,150 +1927,154 @@ export function renderModelPrice(opts) {
           rate,
         }),
         buildBillingPriceText(
-            '按次 {{symbol}}{{price}} * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
-            {
-              symbol,
-              usdAmount: modelPrice,
+          '按次 {{symbol}}{{price}} * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
+          {
+            symbol,
+            usdAmount: modelPrice,
+            rate,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amountKey: 'price',
+            total: formatBillingDisplayPrice(
+              modelPrice * Number(groupRatio),
               rate,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amountKey: 'price',
-              total: formatBillingDisplayPrice(modelPrice * groupRatio, rate),
-            },
+            ),
+          },
         ),
       ]);
     }
 
-    const inputRatioPrice = modelRatio * 2.0;
-    const completionRatioPrice = modelRatio * 2.0 * completionRatio;
-    const cacheRatioPrice = modelRatio * 2.0 * cacheRatio;
-    const imageRatioPrice = modelRatio * 2.0 * imageRatio;
+    const inputRatioPrice = Number(modelRatio) * 2.0;
+    const completionRatioPrice =
+      Number(modelRatio) * 2.0 * Number(completionRatio);
+    const cacheRatioPrice = Number(modelRatio) * 2.0 * cacheRatio;
+    const imageRatioPrice = Number(modelRatio) * 2.0 * imageRatio;
     let effectiveInputTokens =
-        inputTokens - cacheTokens + cacheTokens * cacheRatio;
+      inputTokens - cacheTokens + cacheTokens * cacheRatio;
     if (image && imageOutputTokens > 0) {
       effectiveInputTokens =
-          inputTokens - imageOutputTokens + imageOutputTokens * imageRatio;
+        inputTokens - imageOutputTokens + imageOutputTokens * imageRatio;
     }
     if (audioInputTokens > 0) {
       effectiveInputTokens -= audioInputTokens;
     }
     const price =
-        (effectiveInputTokens / 1000000) * inputRatioPrice * groupRatio +
-        (audioInputTokens / 1000000) * audioInputPrice * groupRatio +
-        (completionTokens / 1000000) * completionRatioPrice * groupRatio +
-        (webSearchCallCount / 1000) * webSearchPrice * groupRatio +
-        (fileSearchCallCount / 1000) * fileSearchPrice * groupRatio +
-        imageGenerationCallPrice * groupRatio;
+      (effectiveInputTokens / 1000000) * inputRatioPrice * Number(groupRatio) +
+      (audioInputTokens / 1000000) * audioInputPrice * Number(groupRatio) +
+      (completionTokens / 1000000) * completionRatioPrice * Number(groupRatio) +
+      (webSearchCallCount / 1000) * webSearchPrice * Number(groupRatio) +
+      (fileSearchCallCount / 1000) * fileSearchPrice * Number(groupRatio) +
+      imageGenerationCallPrice * Number(groupRatio);
 
     let inputDesc = '';
     if (image && imageOutputTokens > 0) {
       inputDesc = buildBillingPriceText(
-          '(输入 {{nonImageInput}} tokens + 图片输入 {{imageInput}} tokens / 1M tokens * {{symbol}}{{price}}',
-          {
-            nonImageInput: inputTokens - imageOutputTokens,
-            imageInput: imageOutputTokens,
-            symbol,
-            usdAmount: inputRatioPrice,
-            rate,
-          },
+        '(输入 {{nonImageInput}} tokens + 图片输入 {{imageInput}} tokens / 1M tokens * {{symbol}}{{price}}',
+        {
+          nonImageInput: inputTokens - imageOutputTokens,
+          imageInput: imageOutputTokens,
+          symbol,
+          usdAmount: inputRatioPrice,
+          rate,
+        },
       );
     } else if (cacheTokens > 0) {
       inputDesc = buildBillingText(
-          '(输入 {{nonCacheInput}} tokens / 1M tokens * {{symbol}}{{price}} + 缓存 {{cacheInput}} tokens / 1M tokens * {{symbol}}{{cachePrice}}',
-          {
-            nonCacheInput: inputTokens - cacheTokens,
-            cacheInput: cacheTokens,
-            symbol,
-            price: formatBillingDisplayPrice(inputRatioPrice, rate),
-            cachePrice: formatBillingDisplayPrice(cacheRatioPrice, rate),
-          },
+        '(输入 {{nonCacheInput}} tokens / 1M tokens * {{symbol}}{{price}} + 缓存 {{cacheInput}} tokens / 1M tokens * {{symbol}}{{cachePrice}}',
+        {
+          nonCacheInput: inputTokens - cacheTokens,
+          cacheInput: cacheTokens,
+          symbol,
+          price: formatBillingDisplayPrice(inputRatioPrice, rate),
+          cachePrice: formatBillingDisplayPrice(cacheRatioPrice, rate),
+        },
       );
     } else if (audioInputSeperatePrice && audioInputTokens > 0) {
       inputDesc = buildBillingText(
-          '(输入 {{nonAudioInput}} tokens / 1M tokens * {{symbol}}{{price}} + 音频输入 {{audioInput}} tokens / 1M tokens * {{symbol}}{{audioPrice}}',
-          {
-            nonAudioInput: inputTokens - audioInputTokens,
-            audioInput: audioInputTokens,
-            symbol,
-            price: formatBillingDisplayPrice(inputRatioPrice, rate),
-            audioPrice: formatBillingDisplayPrice(audioInputPrice, rate),
-          },
+        '(输入 {{nonAudioInput}} tokens / 1M tokens * {{symbol}}{{price}} + 音频输入 {{audioInput}} tokens / 1M tokens * {{symbol}}{{audioPrice}}',
+        {
+          nonAudioInput: inputTokens - audioInputTokens,
+          audioInput: audioInputTokens,
+          symbol,
+          price: formatBillingDisplayPrice(inputRatioPrice, rate),
+          audioPrice: formatBillingDisplayPrice(audioInputPrice, rate),
+        },
       );
     } else {
       inputDesc = buildBillingPriceText(
-          '(输入 {{input}} tokens / 1M tokens * {{symbol}}{{price}}',
-          {
-            input: inputTokens,
-            symbol,
-            usdAmount: inputRatioPrice,
-            rate,
-          },
+        '(输入 {{input}} tokens / 1M tokens * {{symbol}}{{price}}',
+        {
+          input: inputTokens,
+          symbol,
+          usdAmount: inputRatioPrice,
+          rate,
+        },
       );
     }
 
     const outputDesc = buildBillingText(
-        '输出 {{completion}} tokens / 1M tokens * {{symbol}}{{compPrice}}) * {{ratioType}} {{ratio}}',
-        {
-          completion: completionTokens,
-          symbol,
-          compPrice: formatBillingDisplayPrice(completionRatioPrice, rate),
-          ratio: groupRatio,
-          ratioType: ratioLabel,
-        },
+      '输出 {{completion}} tokens / 1M tokens * {{symbol}}{{compPrice}}) * {{ratioType}} {{ratio}}',
+      {
+        completion: completionTokens,
+        symbol,
+        compPrice: formatBillingDisplayPrice(completionRatioPrice, rate),
+        ratio: groupRatio,
+        ratioType: ratioLabel,
+      },
     );
 
     const extraServices = [
       webSearch && webSearchCallCount > 0
-          ? buildBillingPriceText(
-              ' + Web搜索 {{count}}次 / 1K 次 * {{symbol}}{{price}} * {{ratioType}} {{ratio}}',
-              {
-                count: webSearchCallCount,
-                symbol,
-                usdAmount: webSearchPrice,
-                rate,
-                ratio: groupRatio,
-                ratioType: ratioLabel,
-              },
+        ? buildBillingPriceText(
+            ' + Web搜索 {{count}}次 / 1K 次 * {{symbol}}{{price}} * {{ratioType}} {{ratio}}',
+            {
+              count: webSearchCallCount,
+              symbol,
+              usdAmount: webSearchPrice,
+              rate,
+              ratio: groupRatio,
+              ratioType: ratioLabel,
+            },
           )
-          : '',
+        : '',
       fileSearch && fileSearchCallCount > 0
-          ? buildBillingPriceText(
-              ' + 文件搜索 {{count}}次 / 1K 次 * {{symbol}}{{price}} * {{ratioType}} {{ratio}}',
-              {
-                count: fileSearchCallCount,
-                symbol,
-                usdAmount: fileSearchPrice,
-                rate,
-                ratio: groupRatio,
-                ratioType: ratioLabel,
-              },
+        ? buildBillingPriceText(
+            ' + 文件搜索 {{count}}次 / 1K 次 * {{symbol}}{{price}} * {{ratioType}} {{ratio}}',
+            {
+              count: fileSearchCallCount,
+              symbol,
+              usdAmount: fileSearchPrice,
+              rate,
+              ratio: groupRatio,
+              ratioType: ratioLabel,
+            },
           )
-          : '',
+        : '',
       imageGenerationCall && imageGenerationCallPrice > 0
-          ? buildBillingPriceText(
-              ' + 图片生成调用 {{symbol}}{{price}} / 1次 * {{ratioType}} {{ratio}}',
-              {
-                symbol,
-                usdAmount: imageGenerationCallPrice,
-                rate,
-                ratio: groupRatio,
-                ratioType: ratioLabel,
-              },
+        ? buildBillingPriceText(
+            ' + 图片生成调用 {{symbol}}{{price}} / 1次 * {{ratioType}} {{ratio}}',
+            {
+              symbol,
+              usdAmount: imageGenerationCallPrice,
+              rate,
+              ratio: groupRatio,
+              ratioType: ratioLabel,
+            },
           )
-          : '',
+        : '',
     ].join('');
 
     const billingLines = [
       buildBillingPriceText(
-          '输入价格：{{symbol}}{{price}} / 1M tokens{{audioPrice}}',
-          {
-            symbol,
-            usdAmount: inputRatioPrice,
-            rate,
-            audioPrice: audioInputSeperatePrice
-                ? `，${i18next.t('音频输入价格')} ${symbol}${formatBillingDisplayPrice(audioInputPrice, rate)} / 1M tokens`
-                : '',
-          },
+        '输入价格：{{symbol}}{{price}} / 1M tokens{{audioPrice}}',
+        {
+          symbol,
+          usdAmount: inputRatioPrice,
+          rate,
+          audioPrice: audioInputSeperatePrice
+            ? `，${i18next.t('音频输入价格')} ${symbol}${formatBillingDisplayPrice(audioInputPrice, rate)} / 1M tokens`
+            : '',
+        },
       ),
       buildBillingPriceText('输出价格：{{symbol}}{{total}} / 1M tokens', {
         symbol,
@@ -1835,57 +2083,57 @@ export function renderModelPrice(opts) {
         amountKey: 'total',
       }),
       cacheTokens > 0
-          ? buildBillingPriceText(
-              '缓存读取价格：{{symbol}}{{total}} / 1M tokens',
-              {
-                symbol,
-                usdAmount: inputRatioPrice * cacheRatio,
-                rate,
-                amountKey: 'total',
-              },
+        ? buildBillingPriceText(
+            '缓存读取价格：{{symbol}}{{total}} / 1M tokens',
+            {
+              symbol,
+              usdAmount: inputRatioPrice * cacheRatio,
+              rate,
+              amountKey: 'total',
+            },
           )
-          : null,
+        : null,
       image && imageOutputTokens > 0
-          ? buildBillingPriceText(
-              '图片输入价格：{{symbol}}{{total}} / 1M tokens',
-              {
-                symbol,
-                usdAmount: imageRatioPrice,
-                rate,
-                amountKey: 'total',
-              },
+        ? buildBillingPriceText(
+            '图片输入价格：{{symbol}}{{total}} / 1M tokens',
+            {
+              symbol,
+              usdAmount: imageRatioPrice,
+              rate,
+              amountKey: 'total',
+            },
           )
-          : null,
+        : null,
       webSearch && webSearchCallCount > 0
-          ? buildBillingPriceText('Web搜索价格：{{symbol}}{{price}} / 1K 次', {
+        ? buildBillingPriceText('Web搜索价格：{{symbol}}{{price}} / 1K 次', {
             symbol,
             usdAmount: webSearchPrice,
             rate,
           })
-          : null,
+        : null,
       fileSearch && fileSearchCallCount > 0
-          ? buildBillingPriceText('文件搜索价格：{{symbol}}{{price}} / 1K 次', {
+        ? buildBillingPriceText('文件搜索价格：{{symbol}}{{price}} / 1K 次', {
             symbol,
             usdAmount: fileSearchPrice,
             rate,
           })
-          : null,
+        : null,
       imageGenerationCall && imageGenerationCallPrice > 0
-          ? buildBillingPriceText('图片生成调用：{{symbol}}{{price}} / 1次', {
+        ? buildBillingPriceText('图片生成调用：{{symbol}}{{price}} / 1次', {
             symbol,
             usdAmount: imageGenerationCallPrice,
             rate,
           })
-          : null,
+        : null,
       buildBillingText(
-          '{{inputDesc}} + {{outputDesc}}{{extraServices}} = {{symbol}}{{total}}',
-          {
-            inputDesc,
-            outputDesc,
-            extraServices,
-            symbol,
-            total: formatBillingDisplayPrice(price, rate),
-          },
+        '{{inputDesc}} + {{outputDesc}}{{extraServices}} = {{symbol}}{{total}}',
+        {
+          inputDesc,
+          outputDesc,
+          extraServices,
+          symbol,
+          total: formatBillingDisplayPrice(price, rate),
+        },
       ),
     ];
 
@@ -1894,16 +2142,16 @@ export function renderModelPrice(opts) {
 
   if (modelPrice !== -1) {
     const displayPrice = (modelPrice * rate).toFixed(6);
-    const displayTotal = (modelPrice * groupRatio * rate).toFixed(6);
+    const displayTotal = (modelPrice * Number(groupRatio) * rate).toFixed(6);
     return i18next.t(
-        '按次：{{symbol}}{{price}} * {{ratioType}}：{{ratio}} = {{symbol}}{{total}}',
-        {
-          symbol: symbol,
-          price: displayPrice,
-          ratio: groupRatio,
-          total: displayTotal,
-          ratioType: ratioLabel,
-        },
+      '按次：{{symbol}}{{price}} * {{ratioType}}：{{ratio}} = {{symbol}}{{total}}',
+      {
+        symbol: symbol,
+        price: displayPrice,
+        ratio: groupRatio,
+        total: displayTotal,
+        ratioType: ratioLabel,
+      },
     );
   }
 
@@ -1911,52 +2159,52 @@ export function renderModelPrice(opts) {
   const completionRatioValue = formatRatioValue(completionRatio);
   const cacheRatioValue = formatRatioValue(cacheRatio);
   const imageRatioValue = formatRatioValue(imageRatio);
-  const inputRatioPrice = modelRatio * 2.0;
-  const completionRatioPrice = modelRatio * 2.0 * completionRatioValue;
+  const inputRatioPrice = Number(modelRatio) * 2.0;
+  const completionRatioPrice = Number(modelRatio) * 2.0 * completionRatioValue;
   const audioRatioValue =
-      audioInputSeperatePrice && audioInputPrice > 0
-          ? formatRatioValue(audioInputPrice / inputRatioPrice)
-          : null;
+    audioInputSeperatePrice && audioInputPrice > 0
+      ? formatRatioValue(audioInputPrice / inputRatioPrice)
+      : null;
 
   const textInputTokens = Math.max(
-      inputTokens - cacheTokens - audioInputTokens,
-      0,
+    inputTokens - cacheTokens - audioInputTokens,
+    0,
   );
   const imageInputTokens =
-      image && imageOutputTokens > 0 ? imageOutputTokens : 0;
+    image && imageOutputTokens > 0 ? imageOutputTokens : 0;
   const cacheInputTokens = cacheTokens;
 
   const textInputAmount =
-      (textInputTokens / 1000000) * inputRatioPrice * groupRatio;
+    (textInputTokens / 1000000) * inputRatioPrice * Number(groupRatio);
   const cacheInputAmount =
-      (cacheInputTokens / 1000000) *
-      inputRatioPrice *
-      cacheRatioValue *
-      groupRatio;
+    (cacheInputTokens / 1000000) *
+    inputRatioPrice *
+    cacheRatioValue *
+    Number(groupRatio);
   const imageInputAmount =
-      (imageInputTokens / 1000000) *
-      inputRatioPrice *
-      imageRatioValue *
-      groupRatio;
+    (imageInputTokens / 1000000) *
+    inputRatioPrice *
+    imageRatioValue *
+    Number(groupRatio);
   const audioInputAmount =
-      (audioInputTokens / 1000000) * audioInputPrice * groupRatio;
+    (audioInputTokens / 1000000) * audioInputPrice * Number(groupRatio);
   const completionAmount =
-      (completionTokens / 1000000) * completionRatioPrice * groupRatio;
+    (completionTokens / 1000000) * completionRatioPrice * Number(groupRatio);
   const webSearchAmount =
-      (webSearchCallCount / 1000) * webSearchPrice * groupRatio;
+    (webSearchCallCount / 1000) * webSearchPrice * Number(groupRatio);
   const fileSearchAmount =
-      (fileSearchCallCount / 1000) * fileSearchPrice * groupRatio;
-  const imageGenerationAmount = imageGenerationCallPrice * groupRatio;
+    (fileSearchCallCount / 1000) * fileSearchPrice * Number(groupRatio);
+  const imageGenerationAmount = imageGenerationCallPrice * Number(groupRatio);
 
   const totalAmount =
-      textInputAmount +
-      cacheInputAmount +
-      imageInputAmount +
-      audioInputAmount +
-      completionAmount +
-      webSearchAmount +
-      fileSearchAmount +
-      imageGenerationAmount;
+    textInputAmount +
+    cacheInputAmount +
+    imageInputAmount +
+    audioInputAmount +
+    completionAmount +
+    webSearchAmount +
+    fileSearchAmount +
+    imageGenerationAmount;
 
   return renderBillingArticle([
     [
@@ -1967,131 +2215,131 @@ export function renderModelPrice(opts) {
         completionRatio: completionRatioValue,
       }),
       cacheInputTokens > 0
-          ? buildBillingText('缓存倍率 {{cacheRatio}}', {
+        ? buildBillingText('缓存倍率 {{cacheRatio}}', {
             cacheRatio: cacheRatioValue,
           })
-          : null,
+        : null,
       imageInputTokens > 0
-          ? buildBillingText('图片倍率 {{imageRatio}}', {
+        ? buildBillingText('图片倍率 {{imageRatio}}', {
             imageRatio: imageRatioValue,
           })
-          : null,
+        : null,
       audioRatioValue !== null
-          ? buildBillingText('音频倍率 {{audioRatio}}', {
+        ? buildBillingText('音频倍率 {{audioRatio}}', {
             audioRatio: audioRatioValue,
           })
-          : null,
+        : null,
       buildBillingText('{{ratioType}} {{ratio}}', {
         ratioType: ratioLabel,
         ratio: groupRatio,
       }),
     ]
-        .filter(Boolean)
-        .join('，'),
+      .filter(Boolean)
+      .join('，'),
     textInputTokens > 0
-        ? buildBillingText(
-            '普通输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: textInputTokens,
-              modelRatio: modelRatioValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(textInputAmount),
-            },
+      ? buildBillingText(
+          '普通输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: textInputTokens,
+            modelRatio: modelRatioValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(textInputAmount),
+          },
         )
-        : null,
+      : null,
     cacheInputTokens > 0
-        ? buildBillingText(
-            '缓存输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 缓存倍率 {{cacheRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: cacheInputTokens,
-              modelRatio: modelRatioValue,
-              cacheRatio: cacheRatioValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(cacheInputAmount),
-            },
+      ? buildBillingText(
+          '缓存输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 缓存倍率 {{cacheRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: cacheInputTokens,
+            modelRatio: modelRatioValue,
+            cacheRatio: cacheRatioValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(cacheInputAmount),
+          },
         )
-        : null,
+      : null,
     imageInputTokens > 0
-        ? buildBillingText(
-            '图片输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 图片倍率 {{imageRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: imageInputTokens,
-              modelRatio: modelRatioValue,
-              imageRatio: imageRatioValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(imageInputAmount),
-            },
+      ? buildBillingText(
+          '图片输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 图片倍率 {{imageRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: imageInputTokens,
+            modelRatio: modelRatioValue,
+            imageRatio: imageRatioValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(imageInputAmount),
+          },
         )
-        : null,
+      : null,
     audioInputTokens > 0 && audioRatioValue !== null
-        ? buildBillingText(
-            '音频输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 音频倍率 {{audioRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: audioInputTokens,
-              modelRatio: modelRatioValue,
-              audioRatio: audioRatioValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(audioInputAmount),
-            },
+      ? buildBillingText(
+          '音频输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 音频倍率 {{audioRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: audioInputTokens,
+            modelRatio: modelRatioValue,
+            audioRatio: audioRatioValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(audioInputAmount),
+          },
         )
-        : null,
+      : null,
     buildBillingText(
-        '输出：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 补全倍率 {{completionRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-        {
-          tokens: completionTokens,
-          modelRatio: modelRatioValue,
-          completionRatio: completionRatioValue,
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-          amount: renderDisplayAmountFromUsd(completionAmount),
-        },
+      '输出：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 补全倍率 {{completionRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+      {
+        tokens: completionTokens,
+        modelRatio: modelRatioValue,
+        completionRatio: completionRatioValue,
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+        amount: renderDisplayAmountFromUsd(completionAmount),
+      },
     ),
     webSearch && webSearchCallCount > 0
-        ? buildBillingText(
-            'Web 搜索：{{count}} / 1K * 单价 {{price}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              count: webSearchCallCount,
-              price: renderDisplayAmountFromUsd(webSearchPrice),
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(webSearchAmount),
-            },
+      ? buildBillingText(
+          'Web 搜索：{{count}} / 1K * 单价 {{price}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            count: webSearchCallCount,
+            price: renderDisplayAmountFromUsd(webSearchPrice),
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(webSearchAmount),
+          },
         )
-        : null,
+      : null,
     fileSearch && fileSearchCallCount > 0
-        ? buildBillingText(
-            '文件搜索：{{count}} / 1K * 单价 {{price}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              count: fileSearchCallCount,
-              price: renderDisplayAmountFromUsd(fileSearchPrice),
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(fileSearchAmount),
-            },
+      ? buildBillingText(
+          '文件搜索：{{count}} / 1K * 单价 {{price}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            count: fileSearchCallCount,
+            price: renderDisplayAmountFromUsd(fileSearchPrice),
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(fileSearchAmount),
+          },
         )
-        : null,
+      : null,
     imageGenerationCall && imageGenerationCallPrice > 0
-        ? buildBillingText(
-            '图片生成：1 次 * 单价 {{price}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              price: renderDisplayAmountFromUsd(imageGenerationCallPrice),
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(imageGenerationAmount),
-            },
+      ? buildBillingText(
+          '图片生成：1 次 * 单价 {{price}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            price: renderDisplayAmountFromUsd(imageGenerationCallPrice),
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(imageGenerationAmount),
+          },
         )
-        : null,
+      : null,
     buildBillingText('合计：{{total}}', {
       total: renderDisplayAmountFromUsd(totalAmount),
     }),
   ]);
 }
 
-export function renderLogContent(opts) {
+export function renderLogContent(opts: ModelPriceOptions): string {
   const {
     model_ratio: modelRatio,
     completion_ratio: completionRatio,
@@ -2110,7 +2358,7 @@ export function renderLogContent(opts) {
   const {
     ratio,
     label: ratioLabel,
-    useUserGroupRatio: useUserGroupRatio,
+    useUserGroupRatio: _useUserGroupRatio,
   } = getEffectiveRatio(groupRatio, user_group_ratio);
 
   // 获取货币配置
@@ -2130,46 +2378,51 @@ export function renderLogContent(opts) {
     const parts = [
       i18next.t('输入价格 {{symbol}}{{price}} / 1M tokens', {
         symbol,
-        price: (modelRatio * 2.0 * rate).toFixed(6),
+        price: (Number(modelRatio) * 2.0 * rate).toFixed(6),
       }),
       i18next.t('输出价格 {{symbol}}{{price}} / 1M tokens', {
         symbol,
-        price: (modelRatio * 2.0 * completionRatio * rate).toFixed(6),
+        price: (
+          Number(modelRatio) *
+          2.0 *
+          Number(completionRatio) *
+          rate
+        ).toFixed(6),
       }),
     ];
     appendPricePart(
-        parts,
-        cacheRatio !== 1.0,
-        '缓存读取价格 {{symbol}}{{price}} / 1M tokens',
-        {
-          symbol,
-          price: (modelRatio * 2.0 * cacheRatio * rate).toFixed(6),
-        },
+      parts,
+      cacheRatio !== 1.0,
+      '缓存读取价格 {{symbol}}{{price}} / 1M tokens',
+      {
+        symbol,
+        price: (Number(modelRatio) * 2.0 * cacheRatio * rate).toFixed(6),
+      },
     );
     appendPricePart(
-        parts,
-        image,
-        '图片输入价格 {{symbol}}{{price}} / 1M tokens',
-        {
-          symbol,
-          price: (modelRatio * 2.0 * imageRatio * rate).toFixed(6),
-        },
+      parts,
+      image,
+      '图片输入价格 {{symbol}}{{price}} / 1M tokens',
+      {
+        symbol,
+        price: (Number(modelRatio) * 2.0 * imageRatio * rate).toFixed(6),
+      },
     );
     appendPricePart(
-        parts,
-        webSearch,
-        'Web 搜索调用 {{webSearchCallCount}} 次',
-        {
-          webSearchCallCount,
-        },
+      parts,
+      webSearch,
+      'Web 搜索调用 {{webSearchCallCount}} 次',
+      {
+        webSearchCallCount,
+      },
     );
     appendPricePart(
-        parts,
-        fileSearch,
-        '文件搜索调用 {{fileSearchCallCount}} 次',
-        {
-          fileSearchCallCount,
-        },
+      parts,
+      fileSearch,
+      '文件搜索调用 {{fileSearchCallCount}} 次',
+      {
+        fileSearchCallCount,
+      },
     );
     parts.push(getGroupRatioText(groupRatio, user_group_ratio));
     return joinBillingSummary(parts);
@@ -2185,84 +2438,109 @@ export function renderLogContent(opts) {
   } else {
     if (image) {
       return i18next.t(
-          '模型倍率 {{modelRatio}}，缓存倍率 {{cacheRatio}}，输出倍率 {{completionRatio}}，图片输入倍率 {{imageRatio}}，{{ratioType}} {{ratio}}',
-          {
-            modelRatio: modelRatio,
-            cacheRatio: cacheRatio,
-            completionRatio: completionRatio,
-            imageRatio: imageRatio,
-            ratioType: ratioLabel,
-            ratio,
-          },
+        '模型倍率 {{modelRatio}}，缓存倍率 {{cacheRatio}}，输出倍率 {{completionRatio}}，图片输入倍率 {{imageRatio}}，{{ratioType}} {{ratio}}',
+        {
+          modelRatio: modelRatio,
+          cacheRatio: cacheRatio,
+          completionRatio: completionRatio,
+          imageRatio: imageRatio,
+          ratioType: ratioLabel,
+          ratio,
+        },
       );
     } else if (webSearch) {
       return i18next.t(
-          '模型倍率 {{modelRatio}}，缓存倍率 {{cacheRatio}}，输出倍率 {{completionRatio}}，{{ratioType}} {{ratio}}，Web 搜索调用 {{webSearchCallCount}} 次',
-          {
-            modelRatio: modelRatio,
-            cacheRatio: cacheRatio,
-            completionRatio: completionRatio,
-            ratioType: ratioLabel,
-            ratio,
-            webSearchCallCount,
-          },
+        '模型倍率 {{modelRatio}}，缓存倍率 {{cacheRatio}}，输出倍率 {{completionRatio}}，{{ratioType}} {{ratio}}，Web 搜索调用 {{webSearchCallCount}} 次',
+        {
+          modelRatio: modelRatio,
+          cacheRatio: cacheRatio,
+          completionRatio: completionRatio,
+          ratioType: ratioLabel,
+          ratio,
+          webSearchCallCount,
+        },
       );
     } else {
       return i18next.t(
-          '模型倍率 {{modelRatio}}，缓存倍率 {{cacheRatio}}，输出倍率 {{completionRatio}}，{{ratioType}} {{ratio}}',
-          {
-            modelRatio: modelRatio,
-            cacheRatio: cacheRatio,
-            completionRatio: completionRatio,
-            ratioType: ratioLabel,
-            ratio,
-          },
+        '模型倍率 {{modelRatio}}，缓存倍率 {{cacheRatio}}，输出倍率 {{completionRatio}}，{{ratioType}} {{ratio}}',
+        {
+          modelRatio: modelRatio,
+          cacheRatio: cacheRatio,
+          completionRatio: completionRatio,
+          ratioType: ratioLabel,
+          ratio,
+        },
       );
     }
   }
 }
 
-export function stripExprVersion(exprStr) {
+export function stripExprVersion(exprStr: string | null | undefined): {
+  version: number;
+  body: string;
+} {
   if (!exprStr) return { version: 1, body: '' };
   const m = exprStr.match(/^v(\d+):([\s\S]*)$/);
   if (m) return { version: Number(m[1]), body: m[2] };
   return { version: 1, body: exprStr };
 }
 
-function parseTierBody(bodyStr) {
-  const coeffs = {};
+function parseTierBody(bodyStr: string): BillingTierPrices {
+  const coeffs: Record<string, number> = {};
   const re = new RegExp(BILLING_VAR_REGEX.source, 'g');
   let m;
   while ((m = re.exec(bodyStr)) !== null) {
     if (!(m[1] in coeffs)) coeffs[m[1]] = Number(m[2]);
   }
-  const tier = {};
+  const tier: BillingTierPrices = {
+    inputPrice: 0,
+    outputPrice: 0,
+    cacheReadPrice: 0,
+    cacheCreatePrice: 0,
+    cacheCreate1hPrice: 0,
+    imagePrice: 0,
+    imageOutputPrice: 0,
+    audioInputPrice: 0,
+    audioOutputPrice: 0,
+  };
   for (const [varName, field] of Object.entries(BILLING_VAR_KEY_TO_FIELD)) {
     tier[field] = coeffs[varName] || 0;
   }
   return tier;
 }
 
-export function parseTiersFromExpr(exprStr) {
+export function parseTiersFromExpr(
+  exprStr: string | null | undefined,
+): BillingTier[] {
   if (!exprStr) return [];
   try {
     const { body } = stripExprVersion(exprStr);
     const condGroup = `((?:(?:p|c|len)\\s*(?:<|<=|>|>=)\\s*[\\d.eE+]+)(?:\\s*&&\\s*(?:p|c|len)\\s*(?:<|<=|>|>=)\\s*[\\d.eE+]+)*)`;
-    const tierRe = new RegExp(`(?:${condGroup}\\s*\\?\\s*)?tier\\("([^"]*)",\\s*([^)]+)\\)`, 'g');
-    const tiers = [];
+    const tierRe = new RegExp(
+      `(?:${condGroup}\\s*\\?\\s*)?tier\\("([^"]*)",\\s*([^)]+)\\)`,
+      'g',
+    );
+    const tiers: BillingTier[] = [];
     let m;
     while ((m = tierRe.exec(body)) !== null) {
       const condStr = m[1] || '';
-      const conditions = [];
+      const conditions: BillingTierCondition[] = [];
       if (condStr) {
         for (const cp of condStr.split(/\s*&&\s*/)) {
           const cm = cp.trim().match(/^(p|c|len)\s*(<|<=|>|>=)\s*([\d.eE+]+)$/);
-          if (cm) conditions.push({ var: cm[1], op: cm[2], value: Number(cm[3]) });
+          if (cm)
+            conditions.push({
+              var: cm[1] as BillingConditionVariable,
+              op: cm[2] as BillingConditionOperator,
+              value: Number(cm[3]),
+            });
         }
       }
-      const tier = parseTierBody(m[3]);
-      tier.label = m[2];
-      tier.conditions = conditions;
+      const tier: BillingTier = {
+        ...parseTierBody(m[3]),
+        label: m[2],
+        conditions,
+      };
       tiers.push(tier);
     }
     return tiers;
@@ -2271,11 +2549,13 @@ export function parseTiersFromExpr(exprStr) {
   }
 }
 
-export const decodeFromBase64 = (base64) => {
+export const decodeFromBase64 = (base64: string | null | undefined): string => {
   if (!base64) return '';
 
   const binaryString =
-      typeof window !== 'undefined' ? window.atob(base64) : Buffer.from(base64, 'base64').toString('binary');
+    typeof window !== 'undefined'
+      ? window.atob(base64)
+      : Buffer.from(base64, 'base64').toString('binary');
   const bytes = new Uint8Array(binaryString.length);
 
   for (let i = 0; i < binaryString.length; i++) {
@@ -2287,25 +2567,27 @@ export const decodeFromBase64 = (base64) => {
   }
 
   return decodeURIComponent(
-      Array.prototype.map
-          .call(bytes, (byte) => '%' + byte.toString(16).padStart(2, '0'))
-          .join(''),
+    Array.from(bytes, (byte) => '%' + byte.toString(16).padStart(2, '0')).join(
+      '',
+    ),
   );
 };
 
-export const normalizeLabel = (label) => {
+export const normalizeLabel = (label: string | null | undefined): string => {
   if (!label) return '';
   return label
-      .replace(/<[=＝]?|≤|＜[=＝]?/g, '<')
-      .replace(/>[=＝]?|≥|＞[=＝]?/g, '>')
-      .replace(/\s+/g, '')
-      .toLowerCase();
+    .replace(/<[=＝]?|≤|＜[=＝]?/g, '<')
+    .replace(/>[=＝]?|≥|＞[=＝]?/g, '>')
+    .replace(/\s+/g, '')
+    .toLowerCase();
 };
 
-export function renderTieredModelPrice(opts) {
+export function renderTieredModelPrice(
+  opts: TieredModelPriceOptions,
+): string | ReactElement {
   const {
-    prompt_tokens: inputTokens = 0,
-    completion_tokens: completionTokens = 0,
+    prompt_tokens: _inputTokens = 0,
+    completion_tokens: _completionTokens = 0,
     expr_b64: exprB64,
     matched_tier: matchedTier,
     group_ratio: groupRatio,
@@ -2315,45 +2597,57 @@ export function renderTieredModelPrice(opts) {
     cache_creation_tokens_1h: cacheCreationTokens1h = 0,
   } = opts;
   let exprStr = '';
-  try { exprStr = decodeFromBase64(exprB64); } catch { /* ignore */ }
+  try {
+    exprStr = decodeFromBase64(exprB64);
+  } catch {
+    /* ignore */
+  }
   const tiers = parseTiersFromExpr(exprStr);
   if (tiers.length === 0) {
     return i18next.t('阶梯计费（表达式解析失败）');
   }
 
-  const tier =
-      tiers.find((t) => {
-        const l1 = normalizeLabel(t.label);
-        const l2 = normalizeLabel(matchedTier);
-        return l1 === l2 && l1 !== '';
-      });
+  const tier = tiers.find((t) => {
+    const l1 = normalizeLabel(t.label);
+    const l2 = normalizeLabel(matchedTier);
+    return l1 === l2 && l1 !== '';
+  });
 
   if (!tier) {
     return i18next.t('阶梯计费（未匹配到对应阶梯）');
   }
   const { symbol, rate } = getCurrencyConfig();
-  const gr = groupRatio || 1;
+  const _gr = groupRatio || 1;
 
-  const hasAnyCacheTokens = cacheTokens > 0 || cacheCreationTokens > 0
-      || cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
+  const hasAnyCacheTokens =
+    cacheTokens > 0 ||
+    cacheCreationTokens > 0 ||
+    cacheCreationTokens5m > 0 ||
+    cacheCreationTokens1h > 0;
 
-  const priceLines = BILLING_PRICING_VARS
-      .filter((v) => v.group !== 'cache' || hasAnyCacheTokens)
-      .map((v) => [v.field, v.label]);
+  const priceLines = BILLING_PRICING_VARS.filter(
+    (v) => v.group !== 'cache' || hasAnyCacheTokens,
+  ).map((v): [BillingPricingField, string] => [v.field, v.label]);
 
   const lines = [
     buildBillingText('命中档位：{{tier}}', { tier: matchedTier || tier.label }),
     ...priceLines
-        .filter(([field]) => tier[field] > 0)
-        .map(([field, label]) =>
-            buildBillingPriceText(`${label}：{{symbol}}{{price}} / 1M tokens`, { symbol, usdAmount: tier[field], rate }),
-        ),
+      .filter(([field]) => tier[field] > 0)
+      .map(([field, label]) =>
+        buildBillingPriceText(`${label}：{{symbol}}{{price}} / 1M tokens`, {
+          symbol,
+          usdAmount: tier[field],
+          rate,
+        }),
+      ),
   ];
 
   return renderBillingArticle(lines);
 }
 
-export function renderTieredModelPriceSimple(opts) {
+export function renderTieredModelPriceSimple(
+  opts: TieredModelPriceOptions,
+): BillingSummarySegment[] {
   const {
     expr_b64: exprB64,
     matched_tier: matchedTier,
@@ -2367,17 +2661,20 @@ export function renderTieredModelPriceSimple(opts) {
     outputMode = 'segments',
   } = opts;
   let exprStr = '';
-  try { exprStr = decodeFromBase64(exprB64); } catch { /* ignore */ }
+  try {
+    exprStr = decodeFromBase64(exprB64);
+  } catch {
+    /* ignore */
+  }
   const tiers = parseTiersFromExpr(exprStr);
-  const tier =
-      tiers.find((t) => {
-        const l1 = normalizeLabel(t.label);
-        const l2 = normalizeLabel(matchedTier);
-        return l1 === l2 && l1 !== '';
-      });
+  const tier = tiers.find((t) => {
+    const l1 = normalizeLabel(t.label);
+    const l2 = normalizeLabel(matchedTier);
+    return l1 === l2 && l1 !== '';
+  });
 
   if (outputMode === 'segments') {
-    const segments = [
+    const segments: BillingSummarySegment[] = [
       {
         tone: 'primary',
         text: getGroupRatioText(groupRatio, user_group_ratio),
@@ -2387,16 +2684,20 @@ export function renderTieredModelPriceSimple(opts) {
     if (!tier) {
       segments.push({
         tone: 'secondary',
-        text: tiers.length === 0
+        text:
+          tiers.length === 0
             ? i18next.t('阶梯计费（表达式解析失败）')
             : i18next.t('阶梯计费（未匹配到对应阶梯）'),
       });
     } else if (isPriceDisplayMode(displayMode)) {
-      const hasAnyCacheTokens = cacheTokens > 0 || cacheCreationTokens > 0
-          || cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
-      const priceSegments = BILLING_PRICING_VARS
-          .filter((v) => v.group !== 'cache' || hasAnyCacheTokens)
-          .map((v) => [v.field, v.shortLabel]);
+      const hasAnyCacheTokens =
+        cacheTokens > 0 ||
+        cacheCreationTokens > 0 ||
+        cacheCreationTokens5m > 0 ||
+        cacheCreationTokens1h > 0;
+      const priceSegments = BILLING_PRICING_VARS.filter(
+        (v) => v.group !== 'cache' || hasAnyCacheTokens,
+      ).map((v): [BillingPricingField, string] => [v.field, v.shortLabel]);
       for (const [field, label] of priceSegments) {
         if (tier[field] > 0) {
           segments.push({
@@ -2416,7 +2717,18 @@ export function renderTieredModelPriceSimple(opts) {
   return [];
 }
 
-export function renderModelPriceSimple(opts) {
+export function renderModelPriceSimple(
+  opts: ModelPriceOptions & { outputMode: 'segments' },
+): BillingSummarySegment[];
+export function renderModelPriceSimple(
+  opts: ModelPriceOptions & { outputMode?: 'text' },
+): string;
+export function renderModelPriceSimple(
+  opts: ModelPriceOptions,
+): string | BillingSummarySegment[];
+export function renderModelPriceSimple(
+  opts: ModelPriceOptions,
+): string | BillingSummarySegment[] {
   const {
     model_ratio: modelRatio,
     model_price: modelPrice = -1,
@@ -2433,7 +2745,7 @@ export function renderModelPriceSimple(opts) {
     image = false,
     image_ratio: imageRatio = 1.0,
     is_system_prompt_overwritten: isSystemPromptOverride = false,
-    provider = 'openai',
+    provider: _provider = 'openai',
     displayMode = 'price',
     outputMode = 'text',
   } = opts;
@@ -2458,7 +2770,9 @@ export function renderModelPriceSimple(opts) {
   });
 }
 
-export function renderAudioModelPrice(opts) {
+export function renderAudioModelPrice(
+  opts: ModelPriceOptions,
+): string | ReactElement {
   const {
     prompt_tokens: inputTokens = 0,
     completion_tokens: completionTokens = 0,
@@ -2473,15 +2787,15 @@ export function renderAudioModelPrice(opts) {
     user_group_ratio,
     cache_tokens: cacheTokens = 0,
     cache_ratio: cacheRatio = 1.0,
-    displayMode = 'price',
+    displayMode: _displayMode = 'price',
   } = opts;
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
-      _groupRatio,
-      user_group_ratio,
+    _groupRatio,
+    user_group_ratio,
   );
-  let groupRatio = effectiveGroupRatio;
+  const groupRatio = effectiveGroupRatio;
   const completionRatio = _completionRatio ?? 0;
-  const audioRatio = parseFloat(_audioRatio ?? 0).toFixed(6);
+  const audioRatio = Number(parseFloat(String(_audioRatio ?? 0)).toFixed(6));
   const audioCompletionRatio = _audioCompletionRatio ?? 0;
 
   // 获取货币配置
@@ -2496,33 +2810,40 @@ export function renderAudioModelPrice(opts) {
           rate,
         }),
         buildBillingPriceText(
-            '模型价格 {{symbol}}{{price}} / 次 * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
-            {
-              symbol,
-              usdAmount: modelPrice,
+          '模型价格 {{symbol}}{{price}} / 次 * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
+          {
+            symbol,
+            usdAmount: modelPrice,
+            rate,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            total: formatBillingDisplayPrice(
+              modelPrice * Number(groupRatio),
               rate,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              total: formatBillingDisplayPrice(modelPrice * groupRatio, rate),
-            },
+            ),
+          },
         ),
       ]);
     }
 
-    const inputRatioPrice = modelRatio * 2.0;
-    const completionRatioPrice = modelRatio * 2.0 * completionRatio;
+    const inputRatioPrice = Number(modelRatio) * 2.0;
+    const completionRatioPrice =
+      Number(modelRatio) * 2.0 * Number(completionRatio);
     const textPrice =
-        ((inputTokens - cacheTokens + cacheTokens * cacheRatio) / 1000000) *
+      ((inputTokens - cacheTokens + cacheTokens * cacheRatio) / 1000000) *
         inputRatioPrice *
-        groupRatio +
-        (completionTokens / 1000000) * completionRatioPrice * groupRatio;
+        Number(groupRatio) +
+      (completionTokens / 1000000) * completionRatioPrice * Number(groupRatio);
     const audioPrice =
-        (audioInputTokens / 1000000) * inputRatioPrice * audioRatio * groupRatio +
-        (audioCompletionTokens / 1000000) *
+      (audioInputTokens / 1000000) *
+        inputRatioPrice *
+        audioRatio *
+        Number(groupRatio) +
+      (audioCompletionTokens / 1000000) *
         inputRatioPrice *
         audioRatio *
         audioCompletionRatio *
-        groupRatio;
+        Number(groupRatio);
     const totalPrice = textPrice + audioPrice;
 
     return renderBillingArticle([
@@ -2537,15 +2858,15 @@ export function renderAudioModelPrice(opts) {
         rate,
       }),
       cacheTokens > 0
-          ? buildBillingPriceText(
-              '缓存读取价格：{{symbol}}{{price}} / 1M tokens',
-              {
-                symbol,
-                usdAmount: inputRatioPrice * cacheRatio,
-                rate,
-              },
+        ? buildBillingPriceText(
+            '缓存读取价格：{{symbol}}{{price}} / 1M tokens',
+            {
+              symbol,
+              usdAmount: inputRatioPrice * cacheRatio,
+              rate,
+            },
           )
-          : null,
+        : null,
       buildBillingPriceText('音频输入价格：{{symbol}}{{price}} / 1M tokens', {
         symbol,
         usdAmount: inputRatioPrice * audioRatio,
@@ -2557,27 +2878,27 @@ export function renderAudioModelPrice(opts) {
         rate,
       }),
       buildBillingText(
-          '文字提示 {{input}} tokens / 1M tokens * {{symbol}}{{textInputPrice}} + 文字补全 {{completion}} tokens / 1M tokens * {{symbol}}{{textCompPrice}} + 音频提示 {{audioInput}} tokens / 1M tokens * {{symbol}}{{audioInputPrice}} + 音频补全 {{audioCompletion}} tokens / 1M tokens * {{symbol}}{{audioCompPrice}} * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
-          {
-            input: inputTokens,
-            completion: completionTokens,
-            audioInput: audioInputTokens,
-            audioCompletion: audioCompletionTokens,
-            textInputPrice: formatBillingDisplayPrice(inputRatioPrice, rate),
-            textCompPrice: formatBillingDisplayPrice(completionRatioPrice, rate),
-            audioInputPrice: formatBillingDisplayPrice(
-                audioRatio * inputRatioPrice,
-                rate,
-            ),
-            audioCompPrice: formatBillingDisplayPrice(
-                audioRatio * audioCompletionRatio * inputRatioPrice,
-                rate,
-            ),
-            ratioType: ratioLabel,
-            ratio: groupRatio,
-            symbol,
-            total: formatBillingDisplayPrice(totalPrice, rate),
-          },
+        '文字提示 {{input}} tokens / 1M tokens * {{symbol}}{{textInputPrice}} + 文字补全 {{completion}} tokens / 1M tokens * {{symbol}}{{textCompPrice}} + 音频提示 {{audioInput}} tokens / 1M tokens * {{symbol}}{{audioInputPrice}} + 音频补全 {{audioCompletion}} tokens / 1M tokens * {{symbol}}{{audioCompPrice}} * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
+        {
+          input: inputTokens,
+          completion: completionTokens,
+          audioInput: audioInputTokens,
+          audioCompletion: audioCompletionTokens,
+          textInputPrice: formatBillingDisplayPrice(inputRatioPrice, rate),
+          textCompPrice: formatBillingDisplayPrice(completionRatioPrice, rate),
+          audioInputPrice: formatBillingDisplayPrice(
+            audioRatio * inputRatioPrice,
+            rate,
+          ),
+          audioCompPrice: formatBillingDisplayPrice(
+            audioRatio * audioCompletionRatio * inputRatioPrice,
+            rate,
+          ),
+          ratioType: ratioLabel,
+          ratio: groupRatio,
+          symbol,
+          total: formatBillingDisplayPrice(totalPrice, rate),
+        },
       ),
     ]);
   }
@@ -2585,14 +2906,14 @@ export function renderAudioModelPrice(opts) {
   // 1 ratio = $0.002 / 1K tokens
   if (modelPrice !== -1) {
     return i18next.t(
-        '模型价格：{{symbol}}{{price}} * {{ratioType}}：{{ratio}} = {{symbol}}{{total}}',
-        {
-          symbol: symbol,
-          price: (modelPrice * rate).toFixed(6),
-          ratio: groupRatio,
-          total: (modelPrice * groupRatio * rate).toFixed(6),
-          ratioType: ratioLabel,
-        },
+      '模型价格：{{symbol}}{{price}} * {{ratioType}}：{{ratio}} = {{symbol}}{{total}}',
+      {
+        symbol: symbol,
+        price: (modelPrice * rate).toFixed(6),
+        ratio: groupRatio,
+        total: (modelPrice * Number(groupRatio) * rate).toFixed(6),
+        ratioType: ratioLabel,
+      },
     );
   }
 
@@ -2602,137 +2923,137 @@ export function renderAudioModelPrice(opts) {
   const audioRatioValue = formatRatioValue(audioRatio);
   const audioCompletionRatioValue = formatRatioValue(audioCompletionRatio);
 
-  const inputRatioPrice = modelRatio * 2.0;
-  const completionRatioPrice = modelRatio * 2.0 * completionRatioValue;
+  const inputRatioPrice = Number(modelRatio) * 2.0;
+  const completionRatioPrice = Number(modelRatio) * 2.0 * completionRatioValue;
 
   const effectiveInputTokens =
-      inputTokens - cacheTokens + cacheTokens * cacheRatioValue;
+    inputTokens - cacheTokens + cacheTokens * cacheRatioValue;
 
   const textPrice =
-      (effectiveInputTokens / 1000000) * inputRatioPrice * groupRatio +
-      (completionTokens / 1000000) * completionRatioPrice * groupRatio;
+    (effectiveInputTokens / 1000000) * inputRatioPrice * Number(groupRatio) +
+    (completionTokens / 1000000) * completionRatioPrice * Number(groupRatio);
   const audioPrice =
-      (audioInputTokens / 1000000) *
+    (audioInputTokens / 1000000) *
       inputRatioPrice *
       audioRatioValue *
-      groupRatio +
-      (audioCompletionTokens / 1000000) *
+      Number(groupRatio) +
+    (audioCompletionTokens / 1000000) *
       inputRatioPrice *
       audioRatioValue *
       audioCompletionRatioValue *
-      groupRatio;
+      Number(groupRatio);
   const totalPrice = textPrice + audioPrice;
 
   return renderBillingArticle([
     buildBillingText(
-        '模型倍率 {{modelRatio}}，补全倍率 {{completionRatio}}，音频倍率 {{audioRatio}}，音频补全倍率 {{audioCompletionRatio}}，{{cachePart}}{{ratioType}} {{ratio}}',
-        {
-          modelRatio: modelRatioValue,
-          completionRatio: completionRatioValue,
-          audioRatio: audioRatioValue,
-          audioCompletionRatio: audioCompletionRatioValue,
-          cachePart:
-              cacheTokens > 0
-                  ? `${i18next.t('缓存倍率')} ${cacheRatioValue}，`
-                  : '',
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-        },
+      '模型倍率 {{modelRatio}}，补全倍率 {{completionRatio}}，音频倍率 {{audioRatio}}，音频补全倍率 {{audioCompletionRatio}}，{{cachePart}}{{ratioType}} {{ratio}}',
+      {
+        modelRatio: modelRatioValue,
+        completionRatio: completionRatioValue,
+        audioRatio: audioRatioValue,
+        audioCompletionRatio: audioCompletionRatioValue,
+        cachePart:
+          cacheTokens > 0
+            ? `${i18next.t('缓存倍率')} ${cacheRatioValue}，`
+            : '',
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+      },
     ),
     buildBillingText(
-        '普通输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-        {
-          tokens: Math.max(inputTokens - cacheTokens, 0),
-          modelRatio: modelRatioValue,
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-          amount: renderDisplayAmountFromUsd(
-              (Math.max(inputTokens - cacheTokens, 0) / 1000000) *
-              inputRatioPrice *
-              groupRatio,
-          ),
-        },
+      '普通输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+      {
+        tokens: Math.max(inputTokens - cacheTokens, 0),
+        modelRatio: modelRatioValue,
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+        amount: renderDisplayAmountFromUsd(
+          (Math.max(inputTokens - cacheTokens, 0) / 1000000) *
+            inputRatioPrice *
+            Number(groupRatio),
+        ),
+      },
     ),
     cacheTokens > 0
-        ? buildBillingText(
-            '缓存输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 缓存倍率 {{cacheRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: cacheTokens,
-              modelRatio: modelRatioValue,
-              cacheRatio: cacheRatioValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(
-                  (cacheTokens / 1000000) *
-                  inputRatioPrice *
-                  cacheRatioValue *
-                  groupRatio,
-              ),
-            },
+      ? buildBillingText(
+          '缓存输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 缓存倍率 {{cacheRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: cacheTokens,
+            modelRatio: modelRatioValue,
+            cacheRatio: cacheRatioValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(
+              (cacheTokens / 1000000) *
+                inputRatioPrice *
+                cacheRatioValue *
+                Number(groupRatio),
+            ),
+          },
         )
-        : null,
+      : null,
     buildBillingText(
-        '文字输出：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 补全倍率 {{completionRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-        {
-          tokens: completionTokens,
-          modelRatio: modelRatioValue,
-          completionRatio: completionRatioValue,
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-          amount: renderDisplayAmountFromUsd(
-              (completionTokens / 1000000) *
-              inputRatioPrice *
-              completionRatioValue *
-              groupRatio,
-          ),
-        },
+      '文字输出：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 补全倍率 {{completionRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+      {
+        tokens: completionTokens,
+        modelRatio: modelRatioValue,
+        completionRatio: completionRatioValue,
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+        amount: renderDisplayAmountFromUsd(
+          (completionTokens / 1000000) *
+            inputRatioPrice *
+            completionRatioValue *
+            Number(groupRatio),
+        ),
+      },
     ),
     buildBillingText(
-        '音频输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 音频倍率 {{audioRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-        {
-          tokens: audioInputTokens,
-          modelRatio: modelRatioValue,
-          audioRatio: audioRatioValue,
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-          amount: renderDisplayAmountFromUsd(
-              (audioInputTokens / 1000000) *
-              inputRatioPrice *
-              audioRatioValue *
-              groupRatio,
-          ),
-        },
+      '音频输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 音频倍率 {{audioRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+      {
+        tokens: audioInputTokens,
+        modelRatio: modelRatioValue,
+        audioRatio: audioRatioValue,
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+        amount: renderDisplayAmountFromUsd(
+          (audioInputTokens / 1000000) *
+            inputRatioPrice *
+            audioRatioValue *
+            Number(groupRatio),
+        ),
+      },
     ),
     buildBillingText(
-        '音频输出：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 音频倍率 {{audioRatio}} * 音频补全倍率 {{audioCompletionRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-        {
-          tokens: audioCompletionTokens,
-          modelRatio: modelRatioValue,
-          audioRatio: audioRatioValue,
-          audioCompletionRatio: audioCompletionRatioValue,
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-          amount: renderDisplayAmountFromUsd(
-              (audioCompletionTokens / 1000000) *
-              inputRatioPrice *
-              audioRatioValue *
-              audioCompletionRatioValue *
-              groupRatio,
-          ),
-        },
+      '音频输出：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 音频倍率 {{audioRatio}} * 音频补全倍率 {{audioCompletionRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+      {
+        tokens: audioCompletionTokens,
+        modelRatio: modelRatioValue,
+        audioRatio: audioRatioValue,
+        audioCompletionRatio: audioCompletionRatioValue,
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+        amount: renderDisplayAmountFromUsd(
+          (audioCompletionTokens / 1000000) *
+            inputRatioPrice *
+            audioRatioValue *
+            audioCompletionRatioValue *
+            Number(groupRatio),
+        ),
+      },
     ),
     buildBillingText(
-        '合计：文字部分 {{textTotal}} + 音频部分 {{audioTotal}} = {{total}}',
-        {
-          textTotal: renderDisplayAmountFromUsd(textPrice),
-          audioTotal: renderDisplayAmountFromUsd(audioPrice),
-          total: renderDisplayAmountFromUsd(totalPrice),
-        },
+      '合计：文字部分 {{textTotal}} + 音频部分 {{audioTotal}} = {{total}}',
+      {
+        textTotal: renderDisplayAmountFromUsd(textPrice),
+        audioTotal: renderDisplayAmountFromUsd(audioPrice),
+        total: renderDisplayAmountFromUsd(totalPrice),
+      },
     ),
   ]);
 }
 
-export function renderQuotaWithPrompt(quota, digits) {
+export function renderQuotaWithPrompt(quota: number, digits?: number): string {
   const quotaDisplayType = localStorage.getItem('quota_display_type') || 'USD';
   if (quotaDisplayType !== 'TOKENS') {
     return i18next.t('等价金额：') + renderQuota(quota, digits);
@@ -2740,7 +3061,9 @@ export function renderQuotaWithPrompt(quota, digits) {
   return '';
 }
 
-export function renderClaudeModelPrice(opts) {
+export function renderClaudeModelPrice(
+  opts: ModelPriceOptions,
+): string | ReactElement {
   const {
     prompt_tokens: inputTokens = 0,
     completion_tokens: completionTokens = 0,
@@ -2757,13 +3080,13 @@ export function renderClaudeModelPrice(opts) {
     cache_creation_ratio_5m: cacheCreationRatio5m = 1.0,
     cache_creation_tokens_1h: cacheCreationTokens1h = 0,
     cache_creation_ratio_1h: cacheCreationRatio1h = 1.0,
-    displayMode = 'price',
+    displayMode: _displayMode = 'price',
   } = opts;
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
-      _groupRatio,
-      user_group_ratio,
+    _groupRatio,
+    user_group_ratio,
   );
-  let groupRatio = effectiveGroupRatio;
+  const groupRatio = effectiveGroupRatio;
   const completionRatio = _completionRatio ?? 0;
 
   // 获取货币配置
@@ -2778,54 +3101,61 @@ export function renderClaudeModelPrice(opts) {
           rate,
         }),
         buildBillingPriceText(
-            '模型价格 {{symbol}}{{price}} / 次 * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
-            {
-              symbol,
-              usdAmount: modelPrice,
+          '模型价格 {{symbol}}{{price}} / 次 * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
+          {
+            symbol,
+            usdAmount: modelPrice,
+            rate,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            total: formatBillingDisplayPrice(
+              modelPrice * Number(groupRatio),
               rate,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              total: formatBillingDisplayPrice(modelPrice * groupRatio, rate),
-            },
+            ),
+          },
         ),
       ]);
     }
 
-    const inputRatioPrice = modelRatio * 2.0;
-    const completionRatioPrice = modelRatio * 2.0 * completionRatio;
-    const cacheRatioPrice = modelRatio * 2.0 * cacheRatio;
-    const cacheCreationRatioPrice = modelRatio * 2.0 * cacheCreationRatio;
-    const cacheCreationRatioPrice5m = modelRatio * 2.0 * cacheCreationRatio5m;
-    const cacheCreationRatioPrice1h = modelRatio * 2.0 * cacheCreationRatio1h;
+    const inputRatioPrice = Number(modelRatio) * 2.0;
+    const completionRatioPrice =
+      Number(modelRatio) * 2.0 * Number(completionRatio);
+    const cacheRatioPrice = Number(modelRatio) * 2.0 * cacheRatio;
+    const cacheCreationRatioPrice =
+      Number(modelRatio) * 2.0 * cacheCreationRatio;
+    const cacheCreationRatioPrice5m =
+      Number(modelRatio) * 2.0 * cacheCreationRatio5m;
+    const cacheCreationRatioPrice1h =
+      Number(modelRatio) * 2.0 * cacheCreationRatio1h;
     const hasSplitCacheCreation =
-        cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
+      cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
     const legacyCacheCreationTokens = hasSplitCacheCreation
-        ? 0
-        : cacheCreationTokens;
+      ? 0
+      : cacheCreationTokens;
     const effectiveInputTokens =
-        inputTokens +
-        cacheTokens * cacheRatio +
-        legacyCacheCreationTokens * cacheCreationRatio +
-        cacheCreationTokens5m * cacheCreationRatio5m +
-        cacheCreationTokens1h * cacheCreationRatio1h;
+      inputTokens +
+      cacheTokens * cacheRatio +
+      legacyCacheCreationTokens * cacheCreationRatio +
+      cacheCreationTokens5m * cacheCreationRatio5m +
+      cacheCreationTokens1h * cacheCreationRatio1h;
     const price =
-        (effectiveInputTokens / 1000000) * inputRatioPrice * groupRatio +
-        (completionTokens / 1000000) * completionRatioPrice * groupRatio;
+      (effectiveInputTokens / 1000000) * inputRatioPrice * Number(groupRatio) +
+      (completionTokens / 1000000) * completionRatioPrice * Number(groupRatio);
     const inputUnitPrice = inputRatioPrice * rate;
     const completionUnitPrice = completionRatioPrice * rate;
     const cacheUnitPrice = cacheRatioPrice * rate;
     const cacheCreationUnitPrice = cacheCreationRatioPrice * rate;
     const cacheCreationUnitPrice5m = cacheCreationRatioPrice5m * rate;
     const cacheCreationUnitPrice1h = cacheCreationRatioPrice1h * rate;
-    const cacheCreationUnitPriceTotal =
-        cacheCreationUnitPrice5m + cacheCreationUnitPrice1h;
+    const _cacheCreationUnitPriceTotal =
+      cacheCreationUnitPrice5m + cacheCreationUnitPrice1h;
     const shouldShowCache = cacheTokens > 0;
     const shouldShowLegacyCacheCreation =
-        !hasSplitCacheCreation && cacheCreationTokens > 0;
+      !hasSplitCacheCreation && cacheCreationTokens > 0;
     const shouldShowCacheCreation5m =
-        hasSplitCacheCreation && cacheCreationTokens5m > 0;
+      hasSplitCacheCreation && cacheCreationTokens5m > 0;
     const shouldShowCacheCreation1h =
-        hasSplitCacheCreation && cacheCreationTokens1h > 0;
+      hasSplitCacheCreation && cacheCreationTokens1h > 0;
 
     const breakdownSegments = [
       i18next.t('提示 {{input}} tokens / 1M tokens * {{symbol}}{{price}}', {
@@ -2837,62 +3167,62 @@ export function renderClaudeModelPrice(opts) {
 
     if (shouldShowCache) {
       breakdownSegments.push(
-          i18next.t('缓存 {{tokens}} tokens / 1M tokens * {{symbol}}{{price}}', {
-            tokens: cacheTokens,
-            symbol,
-            price: cacheUnitPrice.toFixed(6),
-          }),
+        i18next.t('缓存 {{tokens}} tokens / 1M tokens * {{symbol}}{{price}}', {
+          tokens: cacheTokens,
+          symbol,
+          price: cacheUnitPrice.toFixed(6),
+        }),
       );
     }
 
     if (shouldShowLegacyCacheCreation) {
       breakdownSegments.push(
-          i18next.t(
-              '缓存创建 {{tokens}} tokens / 1M tokens * {{symbol}}{{price}}',
-              {
-                tokens: cacheCreationTokens,
-                symbol,
-                price: cacheCreationUnitPrice.toFixed(6),
-              },
-          ),
+        i18next.t(
+          '缓存创建 {{tokens}} tokens / 1M tokens * {{symbol}}{{price}}',
+          {
+            tokens: cacheCreationTokens,
+            symbol,
+            price: cacheCreationUnitPrice.toFixed(6),
+          },
+        ),
       );
     }
 
     if (shouldShowCacheCreation5m) {
       breakdownSegments.push(
-          i18next.t(
-              '5m缓存创建 {{tokens}} tokens / 1M tokens * {{symbol}}{{price}}',
-              {
-                tokens: cacheCreationTokens5m,
-                symbol,
-                price: cacheCreationUnitPrice5m.toFixed(6),
-              },
-          ),
+        i18next.t(
+          '5m缓存创建 {{tokens}} tokens / 1M tokens * {{symbol}}{{price}}',
+          {
+            tokens: cacheCreationTokens5m,
+            symbol,
+            price: cacheCreationUnitPrice5m.toFixed(6),
+          },
+        ),
       );
     }
 
     if (shouldShowCacheCreation1h) {
       breakdownSegments.push(
-          i18next.t(
-              '1h缓存创建 {{tokens}} tokens / 1M tokens * {{symbol}}{{price}}',
-              {
-                tokens: cacheCreationTokens1h,
-                symbol,
-                price: cacheCreationUnitPrice1h.toFixed(6),
-              },
-          ),
+        i18next.t(
+          '1h缓存创建 {{tokens}} tokens / 1M tokens * {{symbol}}{{price}}',
+          {
+            tokens: cacheCreationTokens1h,
+            symbol,
+            price: cacheCreationUnitPrice1h.toFixed(6),
+          },
+        ),
       );
     }
 
     breakdownSegments.push(
-        i18next.t(
-            '补全 {{completion}} tokens / 1M tokens * {{symbol}}{{price}}',
-            {
-              completion: completionTokens,
-              symbol,
-              price: completionUnitPrice.toFixed(6),
-            },
-        ),
+      i18next.t(
+        '补全 {{completion}} tokens / 1M tokens * {{symbol}}{{price}}',
+        {
+          completion: completionTokens,
+          symbol,
+          price: completionUnitPrice.toFixed(6),
+        },
+      ),
     );
 
     const breakdownText = breakdownSegments.join(' + ');
@@ -2909,68 +3239,68 @@ export function renderClaudeModelPrice(opts) {
         rate,
       }),
       cacheTokens > 0
-          ? buildBillingPriceText(
-              '缓存读取价格：{{symbol}}{{price}} / 1M tokens',
-              {
-                symbol,
-                usdAmount: cacheRatioPrice,
-                rate,
-              },
+        ? buildBillingPriceText(
+            '缓存读取价格：{{symbol}}{{price}} / 1M tokens',
+            {
+              symbol,
+              usdAmount: cacheRatioPrice,
+              rate,
+            },
           )
-          : null,
+        : null,
       !hasSplitCacheCreation && cacheCreationTokens > 0
-          ? buildBillingPriceText(
-              '缓存创建价格：{{symbol}}{{price}} / 1M tokens',
-              {
-                symbol,
-                usdAmount: cacheCreationRatioPrice,
-                rate,
-              },
+        ? buildBillingPriceText(
+            '缓存创建价格：{{symbol}}{{price}} / 1M tokens',
+            {
+              symbol,
+              usdAmount: cacheCreationRatioPrice,
+              rate,
+            },
           )
-          : null,
+        : null,
       hasSplitCacheCreation && cacheCreationTokens5m > 0
-          ? buildBillingPriceText(
-              '5m缓存创建价格：{{symbol}}{{price}} / 1M tokens',
-              {
-                symbol,
-                usdAmount: cacheCreationRatioPrice5m,
-                rate,
-              },
+        ? buildBillingPriceText(
+            '5m缓存创建价格：{{symbol}}{{price}} / 1M tokens',
+            {
+              symbol,
+              usdAmount: cacheCreationRatioPrice5m,
+              rate,
+            },
           )
-          : null,
+        : null,
       hasSplitCacheCreation && cacheCreationTokens1h > 0
-          ? buildBillingPriceText(
-              '1h缓存创建价格：{{symbol}}{{price}} / 1M tokens',
-              {
-                symbol,
-                usdAmount: cacheCreationRatioPrice1h,
-                rate,
-              },
+        ? buildBillingPriceText(
+            '1h缓存创建价格：{{symbol}}{{price}} / 1M tokens',
+            {
+              symbol,
+              usdAmount: cacheCreationRatioPrice1h,
+              rate,
+            },
           )
-          : null,
+        : null,
       buildBillingText(
-          '{{breakdown}} * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
-          {
-            breakdown: breakdownText,
-            ratioType: ratioLabel,
-            ratio: groupRatio,
-            symbol,
-            total: formatBillingDisplayPrice(price, rate),
-          },
+        '{{breakdown}} * {{ratioType}} {{ratio}} = {{symbol}}{{total}}',
+        {
+          breakdown: breakdownText,
+          ratioType: ratioLabel,
+          ratio: groupRatio,
+          symbol,
+          total: formatBillingDisplayPrice(price, rate),
+        },
       ),
     ]);
   }
 
   if (modelPrice !== -1) {
     return i18next.t(
-        '模型价格：{{symbol}}{{price}} * {{ratioType}}：{{ratio}} = {{symbol}}{{total}}',
-        {
-          symbol: symbol,
-          price: (modelPrice * rate).toFixed(6),
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-          total: (modelPrice * groupRatio * rate).toFixed(6),
-        },
+      '模型价格：{{symbol}}{{price}} * {{ratioType}}：{{ratio}} = {{symbol}}{{total}}',
+      {
+        symbol: symbol,
+        price: (modelPrice * rate).toFixed(6),
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+        total: (modelPrice * Number(groupRatio) * rate).toFixed(6),
+      },
     );
   }
 
@@ -2981,161 +3311,161 @@ export function renderClaudeModelPrice(opts) {
   const cacheCreationRatio5mValue = formatRatioValue(cacheCreationRatio5m);
   const cacheCreationRatio1hValue = formatRatioValue(cacheCreationRatio1h);
 
-  const inputRatioPrice = modelRatio * 2.0;
-  const completionRatioPrice = modelRatio * 2.0 * completionRatioValue;
+  const inputRatioPrice = Number(modelRatio) * 2.0;
+  const completionRatioPrice = Number(modelRatio) * 2.0 * completionRatioValue;
 
   const hasSplitCacheCreation =
-      cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
+    cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
   const shouldShowCache = cacheTokens > 0;
   const shouldShowLegacyCacheCreation =
-      !hasSplitCacheCreation && cacheCreationTokens > 0;
+    !hasSplitCacheCreation && cacheCreationTokens > 0;
   const shouldShowCacheCreation5m =
-      hasSplitCacheCreation && cacheCreationTokens5m > 0;
+    hasSplitCacheCreation && cacheCreationTokens5m > 0;
   const shouldShowCacheCreation1h =
-      hasSplitCacheCreation && cacheCreationTokens1h > 0;
+    hasSplitCacheCreation && cacheCreationTokens1h > 0;
 
   const legacyCacheCreationTokens = hasSplitCacheCreation
-      ? 0
-      : cacheCreationTokens;
+    ? 0
+    : cacheCreationTokens;
   const effectiveInputTokens =
-      inputTokens +
-      cacheTokens * cacheRatioValue +
-      legacyCacheCreationTokens * cacheCreationRatioValue +
-      cacheCreationTokens5m * cacheCreationRatio5mValue +
-      cacheCreationTokens1h * cacheCreationRatio1hValue;
+    inputTokens +
+    cacheTokens * cacheRatioValue +
+    legacyCacheCreationTokens * cacheCreationRatioValue +
+    cacheCreationTokens5m * cacheCreationRatio5mValue +
+    cacheCreationTokens1h * cacheCreationRatio1hValue;
 
   const totalAmount =
-      (effectiveInputTokens / 1000000) * inputRatioPrice * groupRatio +
-      (completionTokens / 1000000) * completionRatioPrice * groupRatio;
+    (effectiveInputTokens / 1000000) * inputRatioPrice * Number(groupRatio) +
+    (completionTokens / 1000000) * completionRatioPrice * Number(groupRatio);
 
   return renderBillingArticle([
     buildBillingText(
-        '模型倍率 {{modelRatio}}，输出倍率 {{completionRatio}}，缓存倍率 {{cacheRatio}}，{{ratioType}} {{ratio}}',
-        {
-          modelRatio: modelRatioValue,
-          completionRatio: completionRatioValue,
-          cacheRatio: cacheRatioValue,
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-        },
+      '模型倍率 {{modelRatio}}，输出倍率 {{completionRatio}}，缓存倍率 {{cacheRatio}}，{{ratioType}} {{ratio}}',
+      {
+        modelRatio: modelRatioValue,
+        completionRatio: completionRatioValue,
+        cacheRatio: cacheRatioValue,
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+      },
     ),
     hasSplitCacheCreation
-        ? buildBillingText(
-            '缓存创建倍率 5m {{cacheCreationRatio5m}} / 1h {{cacheCreationRatio1h}}',
-            {
-              cacheCreationRatio5m: cacheCreationRatio5mValue,
-              cacheCreationRatio1h: cacheCreationRatio1hValue,
-            },
+      ? buildBillingText(
+          '缓存创建倍率 5m {{cacheCreationRatio5m}} / 1h {{cacheCreationRatio1h}}',
+          {
+            cacheCreationRatio5m: cacheCreationRatio5mValue,
+            cacheCreationRatio1h: cacheCreationRatio1hValue,
+          },
         )
-        : buildBillingText('缓存创建倍率 {{cacheCreationRatio}}', {
+      : buildBillingText('缓存创建倍率 {{cacheCreationRatio}}', {
           cacheCreationRatio: cacheCreationRatioValue,
         }),
     buildBillingText(
-        '普通输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-        {
-          tokens: inputTokens,
-          modelRatio: modelRatioValue,
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-          amount: renderDisplayAmountFromUsd(
-              (inputTokens / 1000000) * inputRatioPrice * groupRatio,
-          ),
-        },
+      '普通输入：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+      {
+        tokens: inputTokens,
+        modelRatio: modelRatioValue,
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+        amount: renderDisplayAmountFromUsd(
+          (inputTokens / 1000000) * inputRatioPrice * Number(groupRatio),
+        ),
+      },
     ),
     shouldShowCache
-        ? buildBillingText(
-            '缓存读取：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 缓存倍率 {{cacheRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: cacheTokens,
-              modelRatio: modelRatioValue,
-              cacheRatio: cacheRatioValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(
-                  (cacheTokens / 1000000) *
-                  inputRatioPrice *
-                  cacheRatioValue *
-                  groupRatio,
-              ),
-            },
+      ? buildBillingText(
+          '缓存读取：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 缓存倍率 {{cacheRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: cacheTokens,
+            modelRatio: modelRatioValue,
+            cacheRatio: cacheRatioValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(
+              (cacheTokens / 1000000) *
+                inputRatioPrice *
+                cacheRatioValue *
+                Number(groupRatio),
+            ),
+          },
         )
-        : null,
+      : null,
     shouldShowLegacyCacheCreation
-        ? buildBillingText(
-            '缓存创建：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 缓存创建倍率 {{cacheCreationRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: cacheCreationTokens,
-              modelRatio: modelRatioValue,
-              cacheCreationRatio: cacheCreationRatioValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(
-                  (cacheCreationTokens / 1000000) *
-                  inputRatioPrice *
-                  cacheCreationRatioValue *
-                  groupRatio,
-              ),
-            },
+      ? buildBillingText(
+          '缓存创建：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 缓存创建倍率 {{cacheCreationRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: cacheCreationTokens,
+            modelRatio: modelRatioValue,
+            cacheCreationRatio: cacheCreationRatioValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(
+              (cacheCreationTokens / 1000000) *
+                inputRatioPrice *
+                cacheCreationRatioValue *
+                Number(groupRatio),
+            ),
+          },
         )
-        : null,
+      : null,
     shouldShowCacheCreation5m
-        ? buildBillingText(
-            '5m缓存创建：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 5m缓存创建倍率 {{cacheCreationRatio5m}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: cacheCreationTokens5m,
-              modelRatio: modelRatioValue,
-              cacheCreationRatio5m: cacheCreationRatio5mValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(
-                  (cacheCreationTokens5m / 1000000) *
-                  inputRatioPrice *
-                  cacheCreationRatio5mValue *
-                  groupRatio,
-              ),
-            },
+      ? buildBillingText(
+          '5m缓存创建：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 5m缓存创建倍率 {{cacheCreationRatio5m}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: cacheCreationTokens5m,
+            modelRatio: modelRatioValue,
+            cacheCreationRatio5m: cacheCreationRatio5mValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(
+              (cacheCreationTokens5m / 1000000) *
+                inputRatioPrice *
+                cacheCreationRatio5mValue *
+                Number(groupRatio),
+            ),
+          },
         )
-        : null,
+      : null,
     shouldShowCacheCreation1h
-        ? buildBillingText(
-            '1h缓存创建：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 1h缓存创建倍率 {{cacheCreationRatio1h}} * {{ratioType}} {{ratio}} = {{amount}}',
-            {
-              tokens: cacheCreationTokens1h,
-              modelRatio: modelRatioValue,
-              cacheCreationRatio1h: cacheCreationRatio1hValue,
-              ratioType: ratioLabel,
-              ratio: groupRatio,
-              amount: renderDisplayAmountFromUsd(
-                  (cacheCreationTokens1h / 1000000) *
-                  inputRatioPrice *
-                  cacheCreationRatio1hValue *
-                  groupRatio,
-              ),
-            },
+      ? buildBillingText(
+          '1h缓存创建：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 1h缓存创建倍率 {{cacheCreationRatio1h}} * {{ratioType}} {{ratio}} = {{amount}}',
+          {
+            tokens: cacheCreationTokens1h,
+            modelRatio: modelRatioValue,
+            cacheCreationRatio1h: cacheCreationRatio1hValue,
+            ratioType: ratioLabel,
+            ratio: groupRatio,
+            amount: renderDisplayAmountFromUsd(
+              (cacheCreationTokens1h / 1000000) *
+                inputRatioPrice *
+                cacheCreationRatio1hValue *
+                Number(groupRatio),
+            ),
+          },
         )
-        : null,
+      : null,
     buildBillingText(
-        '补全 {{completion}} tokens * 输出倍率 {{completionRatio}}',
-        {
-          completion: completionTokens,
-          completionRatio: completionRatioValue,
-        },
+      '补全 {{completion}} tokens * 输出倍率 {{completionRatio}}',
+      {
+        completion: completionTokens,
+        completionRatio: completionRatioValue,
+      },
     ),
     buildBillingText(
-        '输出：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 输出倍率 {{completionRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
-        {
-          tokens: completionTokens,
-          modelRatio: modelRatioValue,
-          completionRatio: completionRatioValue,
-          ratioType: ratioLabel,
-          ratio: groupRatio,
-          amount: renderDisplayAmountFromUsd(
-              (completionTokens / 1000000) *
-              inputRatioPrice *
-              completionRatioValue *
-              groupRatio,
-          ),
-        },
+      '输出：{{tokens}} / 1M * 模型倍率 {{modelRatio}} * 输出倍率 {{completionRatio}} * {{ratioType}} {{ratio}} = {{amount}}',
+      {
+        tokens: completionTokens,
+        modelRatio: modelRatioValue,
+        completionRatio: completionRatioValue,
+        ratioType: ratioLabel,
+        ratio: groupRatio,
+        amount: renderDisplayAmountFromUsd(
+          (completionTokens / 1000000) *
+            inputRatioPrice *
+            completionRatioValue *
+            Number(groupRatio),
+        ),
+      },
     ),
     buildBillingText('合计：{{total}}', {
       total: renderDisplayAmountFromUsd(totalAmount),
@@ -3143,7 +3473,7 @@ export function renderClaudeModelPrice(opts) {
   ]);
 }
 
-export function renderClaudeLogContent(opts) {
+export function renderClaudeLogContent(opts: ModelPriceOptions): string {
   const {
     model_ratio: modelRatio,
     completion_ratio: completionRatio,
@@ -3159,10 +3489,10 @@ export function renderClaudeLogContent(opts) {
     displayMode = 'price',
   } = opts;
   const { ratio: effectiveGroupRatio, label: ratioLabel } = getEffectiveRatio(
-      _groupRatio,
-      user_group_ratio,
+    _groupRatio,
+    user_group_ratio,
   );
-  let groupRatio = effectiveGroupRatio;
+  const groupRatio = effectiveGroupRatio;
 
   // 获取货币配置
   const { symbol, rate } = getCurrencyConfig();
@@ -3181,45 +3511,56 @@ export function renderClaudeLogContent(opts) {
     const parts = [
       i18next.t('输入价格 {{symbol}}{{price}} / 1M tokens', {
         symbol,
-        price: (modelRatio * 2.0 * rate).toFixed(6),
+        price: (Number(modelRatio) * 2.0 * rate).toFixed(6),
       }),
       i18next.t('输出价格 {{symbol}}{{price}} / 1M tokens', {
         symbol,
-        price: (modelRatio * 2.0 * completionRatio * rate).toFixed(6),
+        price: (
+          Number(modelRatio) *
+          2.0 *
+          Number(completionRatio) *
+          rate
+        ).toFixed(6),
       }),
       i18next.t('缓存读取价格 {{symbol}}{{price}} / 1M tokens', {
         symbol,
-        price: (modelRatio * 2.0 * cacheRatio * rate).toFixed(6),
+        price: (Number(modelRatio) * 2.0 * cacheRatio * rate).toFixed(6),
       }),
     ];
     const hasSplitCacheCreation =
-        cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
+      cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
     appendPricePart(
-        parts,
-        hasSplitCacheCreation && cacheCreationTokens5m > 0,
-        '5m缓存创建价格 {{symbol}}{{price}} / 1M tokens',
-        {
-          symbol,
-          price: (modelRatio * 2.0 * cacheCreationRatio5m * rate).toFixed(6),
-        },
+      parts,
+      hasSplitCacheCreation && cacheCreationTokens5m > 0,
+      '5m缓存创建价格 {{symbol}}{{price}} / 1M tokens',
+      {
+        symbol,
+        price: (Number(modelRatio) * 2.0 * cacheCreationRatio5m * rate).toFixed(
+          6,
+        ),
+      },
     );
     appendPricePart(
-        parts,
-        hasSplitCacheCreation && cacheCreationTokens1h > 0,
-        '1h缓存创建价格 {{symbol}}{{price}} / 1M tokens',
-        {
-          symbol,
-          price: (modelRatio * 2.0 * cacheCreationRatio1h * rate).toFixed(6),
-        },
+      parts,
+      hasSplitCacheCreation && cacheCreationTokens1h > 0,
+      '1h缓存创建价格 {{symbol}}{{price}} / 1M tokens',
+      {
+        symbol,
+        price: (Number(modelRatio) * 2.0 * cacheCreationRatio1h * rate).toFixed(
+          6,
+        ),
+      },
     );
     appendPricePart(
-        parts,
-        !hasSplitCacheCreation,
-        '缓存创建价格 {{symbol}}{{price}} / 1M tokens',
-        {
-          symbol,
-          price: (modelRatio * 2.0 * cacheCreationRatio * rate).toFixed(6),
-        },
+      parts,
+      !hasSplitCacheCreation,
+      '缓存创建价格 {{symbol}}{{price}} / 1M tokens',
+      {
+        symbol,
+        price: (Number(modelRatio) * 2.0 * cacheCreationRatio * rate).toFixed(
+          6,
+        ),
+      },
     );
     parts.push(getGroupRatioText(groupRatio, user_group_ratio));
     return joinBillingSummary(parts);
@@ -3234,35 +3575,35 @@ export function renderClaudeLogContent(opts) {
     });
   } else {
     const hasSplitCacheCreation =
-        cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
+      cacheCreationTokens5m > 0 || cacheCreationTokens1h > 0;
     const shouldShowCacheCreation5m =
-        hasSplitCacheCreation && cacheCreationTokens5m > 0;
+      hasSplitCacheCreation && cacheCreationTokens5m > 0;
     const shouldShowCacheCreation1h =
-        hasSplitCacheCreation && cacheCreationTokens1h > 0;
+      hasSplitCacheCreation && cacheCreationTokens1h > 0;
 
     let cacheCreationPart = null;
     if (hasSplitCacheCreation) {
       if (shouldShowCacheCreation5m && shouldShowCacheCreation1h) {
         cacheCreationPart = i18next.t(
-            '缓存创建倍率 5m {{cacheCreationRatio5m}} / 1h {{cacheCreationRatio1h}}',
-            {
-              cacheCreationRatio5m,
-              cacheCreationRatio1h,
-            },
+          '缓存创建倍率 5m {{cacheCreationRatio5m}} / 1h {{cacheCreationRatio1h}}',
+          {
+            cacheCreationRatio5m,
+            cacheCreationRatio1h,
+          },
         );
       } else if (shouldShowCacheCreation5m) {
         cacheCreationPart = i18next.t(
-            '缓存创建倍率 5m {{cacheCreationRatio5m}}',
-            {
-              cacheCreationRatio5m,
-            },
+          '缓存创建倍率 5m {{cacheCreationRatio5m}}',
+          {
+            cacheCreationRatio5m,
+          },
         );
       } else if (shouldShowCacheCreation1h) {
         cacheCreationPart = i18next.t(
-            '缓存创建倍率 1h {{cacheCreationRatio1h}}',
-            {
-              cacheCreationRatio1h,
-            },
+          '缓存创建倍率 1h {{cacheCreationRatio1h}}',
+          {
+            cacheCreationRatio1h,
+          },
         );
       }
     }
@@ -3294,20 +3635,22 @@ export function renderClaudeLogContent(opts) {
  * rehype 插件：将段落等文本节点拆分为逐词 <span>，并添加淡入动画 class。
  * 仅在流式渲染阶段使用，避免已渲染文字重复动画。
  */
-export function rehypeSplitWordsIntoSpans(options = {}) {
+export function rehypeSplitWordsIntoSpans(
+  options: { previousContentLength?: number } = {},
+): (tree: Root) => void {
   const { previousContentLength = 0 } = options;
 
-  return (tree) => {
+  return (tree: Root): void => {
     let currentCharCount = 0; // 当前已处理的字符数
 
     visit(tree, 'element', (node) => {
       if (
-          ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'strong'].includes(
-              node.tagName,
-          ) &&
-          node.children
+        ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'strong'].includes(
+          node.tagName,
+        ) &&
+        node.children
       ) {
-        const newChildren = [];
+        const newChildren: ElementContent[] = [];
         node.children.forEach((child) => {
           if (child.type === 'text') {
             try {
@@ -3318,26 +3661,26 @@ export function rehypeSplitWordsIntoSpans(options = {}) {
               const segments = segmenter.segment(child.value);
 
               Array.from(segments)
-                  .map((seg) => seg.segment)
-                  .filter(Boolean)
-                  .forEach((word) => {
-                    const wordStartPos = currentCharCount;
-                    const wordEndPos = currentCharCount + word.length;
+                .map((seg) => seg.segment)
+                .filter(Boolean)
+                .forEach((word) => {
+                  const wordStartPos = currentCharCount;
+                  const wordEndPos = currentCharCount + word.length;
 
-                    // 判断这个词是否是新增的（在 previousContentLength 之后）
-                    const isNewContent = wordStartPos >= previousContentLength;
+                  // 判断这个词是否是新增的（在 previousContentLength 之后）
+                  const isNewContent = wordStartPos >= previousContentLength;
 
-                    newChildren.push({
-                      type: 'element',
-                      tagName: 'span',
-                      properties: {
-                        className: isNewContent ? ['animate-fade-in'] : [],
-                      },
-                      children: [{ type: 'text', value: word }],
-                    });
-
-                    currentCharCount = wordEndPos;
+                  newChildren.push({
+                    type: 'element',
+                    tagName: 'span',
+                    properties: {
+                      className: isNewContent ? ['animate-fade-in'] : [],
+                    },
+                    children: [{ type: 'text', value: word }],
                   });
+
+                  currentCharCount = wordEndPos;
+                });
             } catch (_) {
               // Fallback：如果浏览器不支持 Segmenter
               const textStartPos = currentCharCount;

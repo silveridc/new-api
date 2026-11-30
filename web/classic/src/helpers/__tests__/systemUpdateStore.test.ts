@@ -60,12 +60,12 @@ describe('normalizeSnapshot', () => {
       }),
       now(),
     );
-    expect(result.error).toBeNull();
-    expect(result.release.tag_name).toBe('v1.2.3');
+    expect(result?.error).toBeNull();
+    expect(result?.release?.tag_name).toBe('v1.2.3');
   });
 
   it('error 键必须存在（写入方永远给 null 或错误码）', () => {
-    const input = { ...snapshotOf() };
+    const input: { error?: unknown } = { ...snapshotOf() };
     delete input.error;
     expect(normalizeSnapshot(input, now())).toBeNull();
   });
@@ -105,16 +105,16 @@ describe('normalizeSnapshot', () => {
 
   it('release 为 null 是合法状态（没有发行版，但确实检查过）', () => {
     const result = normalizeSnapshot(snapshotOf({ release: null }), now());
-    expect(result.release).toBeNull();
+    expect(result?.release).toBeNull();
   });
 });
 
 describe('snapshot 读写', () => {
   it('写入即落 localStorage，非法写入会清掉旧值', () => {
     expect(setSnapshot(snapshotOf())).not.toBeNull();
-    expect(
-      JSON.parse(localStorage.getItem(SNAPSHOT_STORAGE_KEY)).release.tag_name,
-    ).toBe('v1.2.3');
+    expect(localStorage.getItem(SNAPSHOT_STORAGE_KEY)).toBe(
+      JSON.stringify(snapshotOf()),
+    );
     expect(setSnapshot({ garbage: true })).toBeNull();
     expect(getSnapshot()).toBeNull();
     expect(localStorage.getItem(SNAPSHOT_STORAGE_KEY)).toBeNull();
@@ -156,7 +156,20 @@ describe('按用户忽略版本', () => {
     setVersionIgnored(3, 'v1.2.3', false);
     expect(getIgnoredVersions(3)).toEqual([]);
     expect(getIgnoredVersions(4)).toEqual(['v1.2.3']);
-    const stored = JSON.parse(localStorage.getItem(PREFERENCES_STORAGE_KEY));
+    const stored: unknown = JSON.parse(
+      localStorage.getItem(PREFERENCES_STORAGE_KEY) || 'null',
+    );
+    expect(stored).toMatchObject({
+      ignoredVersionsByUserId: { 4: ['v1.2.3'] },
+    });
+    if (
+      !stored ||
+      typeof stored !== 'object' ||
+      !('ignoredVersionsByUserId' in stored) ||
+      !stored.ignoredVersionsByUserId ||
+      typeof stored.ignoredVersionsByUserId !== 'object'
+    )
+      throw new Error('Expected saved preferences');
     expect('3' in stored.ignoredVersionsByUserId).toBe(false);
   });
 
@@ -226,7 +239,7 @@ describe('订阅与跨标签页同步', () => {
       }),
     );
 
-    expect(getSnapshot().release.tag_name).toBe('v2.0.0');
+    expect(getSnapshot()?.release?.tag_name).toBe('v2.0.0');
     expect(getIgnoredVersions(7)).toEqual(['v2.0.0']);
     expect(onSnapshot).toHaveBeenCalled();
     expect(onPreferences).toHaveBeenCalled();

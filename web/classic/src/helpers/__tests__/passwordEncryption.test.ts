@@ -43,25 +43,59 @@ function mockKeyResponse(kid = 'key-1') {
   });
 }
 
-function installWebCrypto(overrides = {}) {
-  const imported = [];
-  const encrypted = [];
+type EncryptionAlgorithm = AlgorithmIdentifier | RsaOaepParams | AesGcmParams;
+interface RecordedEncryption {
+  algorithm: EncryptionAlgorithm;
+  key: CryptoKey;
+  length: number;
+}
+function installWebCrypto(
+  overrides: {
+    encrypt?: (
+      algorithm: EncryptionAlgorithm,
+      key: CryptoKey,
+      data: BufferSource,
+    ) => Promise<ArrayBuffer>;
+  } = {},
+) {
+  const imported: { format: string; byteLength: number }[] = [];
+  const encrypted: RecordedEncryption[] = [];
   const subtle = {
-    importKey: vi.fn(async (format, bytes, algorithm) => {
-      imported.push({ format, byteLength: bytes?.byteLength });
-      return {
-        algorithm: { name: 'RSA-OAEP', modulusLength: 2048, ...algorithm },
-      };
-    }),
-    encrypt: vi.fn(async (algorithm, key, data) => {
-      encrypted.push({ algorithm, key, length: data.byteLength });
-      return new Uint8Array([1, 2, 3, 4]).buffer;
-    }),
+    importKey: vi.fn(
+      (
+        format: string,
+        bytes: BufferSource,
+        algorithm: AlgorithmIdentifier | RsaHashedImportParams,
+      ) => {
+        imported.push({ format, byteLength: bytes.byteLength });
+        const rsaAlgorithm: RsaKeyAlgorithm = {
+          name: 'RSA-OAEP',
+          modulusLength: 2048,
+          publicExponent: new Uint8Array([1, 0, 1]),
+        };
+        const key: CryptoKey = {
+          type: 'public',
+          extractable: false,
+          usages: ['encrypt'],
+          algorithm: {
+            ...rsaAlgorithm,
+            ...(typeof algorithm === 'object' ? algorithm : {}),
+          },
+        };
+        return Promise.resolve(key);
+      },
+    ),
+    encrypt: vi.fn(
+      (algorithm: EncryptionAlgorithm, key: CryptoKey, data: BufferSource) => {
+        encrypted.push({ algorithm, key, length: data.byteLength });
+        return Promise.resolve(new Uint8Array([1, 2, 3, 4]).buffer);
+      },
+    ),
     ...overrides,
   };
   const crypto = {
     subtle,
-    getRandomValues: (array) => {
+    getRandomValues: (array: Uint8Array) => {
       array.fill(7);
       return array;
     },
@@ -120,9 +154,22 @@ describe('encryptPassword', () => {
       // getRandomValues 桩固定为 0x07。
       ['v2', 'AQIDBA==', 'BwcHBwcHBwcHBwcH', 'AQIDBA=='].join('.'),
     );
-    const labels = encrypted.map((item) => item.algorithm.label);
-    expect(labels.some((label) => label && label.length > 0)).toBe(true);
-    const gcm = encrypted.find((item) => item.algorithm.name === 'AES-GCM');
+    const labels = encrypted.map((item) =>
+      typeof item.algorithm === 'object' && 'label' in item.algorithm
+        ? item.algorithm.label
+        : undefined,
+    );
+    expect(labels.some((label) => label && label.byteLength > 0)).toBe(true);
+    const gcm = encrypted.find(
+      (item) =>
+        typeof item.algorithm === 'object' && item.algorithm.name === 'AES-GCM',
+    );
+    if (
+      !gcm ||
+      typeof gcm.algorithm !== 'object' ||
+      !('additionalData' in gcm.algorithm)
+    )
+      throw new Error('Expected AES-GCM encryption');
     expect(new TextDecoder().decode(gcm.algorithm.additionalData)).toBe(
       'password-v2:kid-a',
     );
@@ -131,9 +178,7 @@ describe('encryptPassword', () => {
   it('drops the cached key and reports a browser error when encryption fails', async () => {
     mockKeyResponse('kid-a');
     installWebCrypto({
-      encrypt: vi.fn(async () => {
-        throw new Error('OAEP label unsupported');
-      }),
+      encrypt: vi.fn(() => Promise.reject(new Error('OAEP label unsupported'))),
     });
 
     const expected = '当前浏览器或站点环境不支持密码加密，请改用其他验证方式';

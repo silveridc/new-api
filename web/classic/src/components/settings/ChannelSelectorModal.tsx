@@ -34,6 +34,31 @@ import {
   Tag,
 } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
+import type { Dispatch, SetStateAction } from 'react';
+import type { TFunction } from 'i18next';
+import type {
+  ColumnProps,
+  RowSelectionProps,
+  TablePaginationProps,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { SelectProps } from '@douyinfe/semi-ui/lib/es/select';
+import type { RatioSyncChannelOption } from '../../types/settings-pricing';
+
+export interface ChannelSelectorModalRef {
+  resetPagination(): void;
+}
+
+export interface ChannelSelectorModalProps {
+  visible: boolean;
+  onCancel: () => void;
+  onOk: () => void | Promise<void>;
+  allChannels: RatioSyncChannelOption[];
+  selectedChannelIds: number[];
+  setSelectedChannelIds: Dispatch<SetStateAction<number[]>>;
+  channelEndpoints: Record<number, string>;
+  updateChannelEndpoint: (channelId: number, endpoint: string) => void;
+  t: TFunction;
+}
 
 const OFFICIAL_RATIO_PRESET_ID = -100;
 const MODELS_DEV_PRESET_ID = -101;
@@ -42,7 +67,10 @@ const MODELS_DEV_PRESET_NAME = 'models.dev 价格预设';
 const OFFICIAL_RATIO_PRESET_BASE_URL = 'https://basellm.github.io';
 const MODELS_DEV_PRESET_BASE_URL = 'https://models.dev';
 
-const ChannelSelectorModal = forwardRef(
+const ChannelSelectorModal = forwardRef<
+  ChannelSelectorModalRef,
+  ChannelSelectorModalProps
+>(
   (
     {
       visible,
@@ -62,7 +90,9 @@ const ChannelSelectorModal = forwardRef(
     const [pageSize, setPageSize] = useState(10);
     const isMobile = useIsMobile();
 
-    const [filteredData, setFilteredData] = useState([]);
+    const [filteredData, setFilteredData] = useState<RatioSyncChannelOption[]>(
+      [],
+    );
 
     useImperativeHandle(ref, () => ({
       resetPagination: () => {
@@ -72,7 +102,7 @@ const ChannelSelectorModal = forwardRef(
     }));
 
     // 官方渠道识别
-    const isOfficialChannel = (record) => {
+    const isOfficialChannel = (record: RatioSyncChannelOption) => {
       const id = record?.key ?? record?.value ?? record?._originalData?.id;
       const base = record?._originalData?.base_url || '';
       const name = record?.label || '';
@@ -114,17 +144,20 @@ const ChannelSelectorModal = forwardRef(
       currentPage * pageSize,
     );
 
-    const updateEndpoint = (channelId, endpoint) => {
+    const updateEndpoint = (channelId: number, endpoint: string) => {
       if (typeof updateChannelEndpoint === 'function') {
         updateChannelEndpoint(channelId, endpoint);
       }
     };
 
-    const renderEndpointCell = (text, record) => {
+    const renderEndpointCell = (
+      _text: unknown,
+      record: RatioSyncChannelOption,
+    ) => {
       const channelId = record.key || record.value;
       const currentEndpoint = channelEndpoints[channelId] || '';
 
-      const getEndpointType = (ep) => {
+      const getEndpointType = (ep: string) => {
         if (ep === '/api/ratio_config') return 'ratio_config';
         if (ep === '/api/pricing') return 'pricing';
         if (ep === 'openrouter') return 'openrouter';
@@ -133,7 +166,7 @@ const ChannelSelectorModal = forwardRef(
 
       const currentType = getEndpointType(currentEndpoint);
 
-      const handleTypeChange = (val) => {
+      const handleTypeChange: NonNullable<SelectProps['onChange']> = (val) => {
         if (val === 'ratio_config') {
           updateEndpoint(channelId, '/api/ratio_config');
         } else if (val === 'pricing') {
@@ -174,7 +207,7 @@ const ChannelSelectorModal = forwardRef(
       );
     };
 
-    const renderStatusCell = (record) => {
+    const renderStatusCell = (record: RatioSyncChannelOption) => {
       const status = record?._originalData?.status || 0;
       const official = isOfficialChannel(record);
       let statusTag = null;
@@ -219,19 +252,19 @@ const ChannelSelectorModal = forwardRef(
       );
     };
 
-    const renderNameCell = (text) => (
+    const renderNameCell = (text: string) => (
       <Highlight sourceString={text} searchWords={[searchText]} />
     );
 
-    const renderBaseUrlCell = (text) => (
+    const renderBaseUrlCell = (text: string) => (
       <Highlight sourceString={text} searchWords={[searchText]} />
     );
 
-    const columns = [
+    const columns: ColumnProps<RatioSyncChannelOption>[] = [
       {
         title: t('名称'),
         dataIndex: 'label',
-        render: renderNameCell,
+        render: (_text: unknown, record) => renderNameCell(record.label),
       },
       {
         title: t('源地址'),
@@ -252,9 +285,33 @@ const ChannelSelectorModal = forwardRef(
       },
     ];
 
-    const rowSelection = {
+    const rowSelection: RowSelectionProps<RatioSyncChannelOption> = {
       selectedRowKeys: selectedChannelIds,
-      onChange: (keys) => setSelectedChannelIds(keys),
+      onChange: (keys) =>
+        setSelectedChannelIds(
+          (keys ?? []).filter((key): key is number => typeof key === 'number'),
+        ),
+    };
+
+    // Keep the existing pagination options, including legacy Semi callback names.
+    const pagination: TablePaginationProps & {
+      pageSizeOptions: string[];
+      onShowSizeChange: (current: number, size: number) => void;
+    } = {
+      currentPage,
+      pageSize,
+      total,
+      showSizeChanger: true,
+      showQuickJumper: true,
+      pageSizeOptions: ['10', '20', '50', '100'],
+      onChange: (page, size) => {
+        setCurrentPage(page);
+        setPageSize(size);
+      },
+      onShowSizeChange: (_current, size) => {
+        setCurrentPage(1);
+        setPageSize(size);
+      },
     };
 
     return (
@@ -271,7 +328,7 @@ const ChannelSelectorModal = forwardRef(
       >
         <Space vertical style={{ width: '100%' }}>
           <Input
-            prefix={<IconSearch size={14} />}
+            prefix={<IconSearch style={{ fontSize: 14 }} />}
             placeholder={t('搜索渠道名称或地址')}
             value={searchText}
             onChange={setSearchText}
@@ -283,22 +340,7 @@ const ChannelSelectorModal = forwardRef(
             dataSource={paginatedData}
             rowKey='key'
             rowSelection={rowSelection}
-            pagination={{
-              currentPage: currentPage,
-              pageSize: pageSize,
-              total: total,
-              showSizeChanger: true,
-              showQuickJumper: true,
-              pageSizeOptions: ['10', '20', '50', '100'],
-              onChange: (page, size) => {
-                setCurrentPage(page);
-                setPageSize(size);
-              },
-              onShowSizeChange: (curr, size) => {
-                setCurrentPage(1);
-                setPageSize(size);
-              },
-            }}
+            pagination={pagination}
             size='small'
           />
         </Space>

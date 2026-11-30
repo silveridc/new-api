@@ -17,7 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import type { ReactElement } from 'react';
+import type { ILineChartSpec } from '@visactor/vchart';
+import type { LatencyPoint } from '../../../../../services/performance';
 import { Typography } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
 import { VChart } from '@visactor/react-vchart';
@@ -35,7 +38,13 @@ const CHART_HEIGHT = 220;
  * 图形对齐新版 web/src/features/pricing/components/model-details-charts.tsx
  * 的 LatencyTrendChart（类目轴 + HH:mm 刻度）。
  */
-export default function LatencyTrendChart({ points, title }) {
+export default function LatencyTrendChart({
+  points,
+  title,
+}: {
+  points: LatencyPoint[];
+  title: string;
+}): ReactElement | null {
   const { t } = useTranslation();
 
   // 与 RankingTrendCharts 一致：图表所在页面不一定经过 dashboard 的初始化路径。
@@ -43,15 +52,20 @@ export default function LatencyTrendChart({ points, title }) {
     initVChartSemiTheme({ isWatchingThemeSwitch: true });
   }, []);
 
-  const spec = useMemo(() => {
+  const spec = useMemo<ILineChartSpec | null>(() => {
     if (!Array.isArray(points) || points.length === 0) return null;
     const latencyKey = t('平均首 Token 延迟');
     const tooltip = {
-      title: { value: (datum) => String(datum?.label ?? '') },
+      title: {
+        value: (
+          datum: { label?: string | number | boolean } | null | undefined,
+        ) => String(datum?.label ?? ''),
+      },
       content: [
         {
           key: latencyKey,
-          value: (datum) => formatLatency(Number(datum?.ttft)),
+          value: (datum: { ttft?: unknown } | null | undefined) =>
+            formatLatency(Number(datum?.ttft)),
         },
       ],
     };
@@ -76,7 +90,7 @@ export default function LatencyTrendChart({ points, title }) {
           orient: 'left',
           type: 'linear',
           label: {
-            formatMethod: (value) => `${Math.round(Number(value))} ms`,
+            formatMethod: (value: unknown) => `${Math.round(Number(value))} ms`,
           },
           grid: { visible: true, style: { lineDash: [3, 3] } },
         },

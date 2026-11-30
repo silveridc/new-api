@@ -19,11 +19,14 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { Suspense, lazy } from 'react';
 import { Spin } from '@douyinfe/semi-ui';
+import type { MarkdownRendererProps } from './MarkdownRenderer';
 
 // Keep the markdown engine outside the synchronous page imports.
 const MarkdownRenderer = lazy(() => import('./MarkdownRenderer'));
 
-const LazyMarkdownRenderer = (props) => (
+const LazyMarkdownRenderer = (
+  props: MarkdownRendererProps,
+): React.ReactElement => (
   <Suspense
     fallback={
       <div className='flex justify-center py-6'>

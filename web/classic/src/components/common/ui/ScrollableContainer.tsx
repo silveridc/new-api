@@ -34,7 +34,37 @@ import React, {
  * 当内容超出容器高度且未滚动到底部时，会显示底部渐变指示器
  *
  */
-const ScrollableContainer = forwardRef(
+export interface ScrollInfo {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  isScrollable: boolean;
+  isAtBottom: boolean;
+}
+
+export interface ScrollableContainerHandle {
+  checkScrollable: () => void;
+  scrollToTop: () => void;
+  scrollToBottom: () => void;
+  getScrollInfo: () => ScrollInfo | null;
+}
+
+export interface ScrollableContainerProps extends React.HTMLAttributes<HTMLDivElement> {
+  maxHeight?: React.CSSProperties['maxHeight'];
+  contentClassName?: string;
+  fadeIndicatorClassName?: string;
+  checkInterval?: number;
+  scrollThreshold?: number;
+  debounceDelay?: number;
+  onScrollStateChange?: (
+    info: ScrollInfo & { showScrollHint: boolean },
+  ) => void;
+}
+
+const ScrollableContainer = forwardRef<
+  ScrollableContainerHandle,
+  ScrollableContainerProps
+>(
   (
     {
       children,
@@ -51,10 +81,10 @@ const ScrollableContainer = forwardRef(
     },
     ref,
   ) => {
-    const scrollRef = useRef(null);
-    const containerRef = useRef(null);
-    const debounceTimerRef = useRef(null);
-    const resizeObserverRef = useRef(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const resizeObserverRef = useRef<ResizeObserver | null>(null);
     const onScrollStateChangeRef = useRef(onScrollStateChange);
     const onScrollRef = useRef(onScroll);
 
@@ -68,12 +98,12 @@ const ScrollableContainer = forwardRef(
       onScrollRef.current = onScroll;
     }, [onScroll]);
 
-    const debounce = useCallback((func, delay) => {
-      return (...args) => {
+    const debounce = useCallback((func: () => void, delay: number) => {
+      return () => {
         if (debounceTimerRef.current) {
           clearTimeout(debounceTimerRef.current);
         }
-        debounceTimerRef.current = setTimeout(() => func(...args), delay);
+        debounceTimerRef.current = setTimeout(func, delay);
       };
     }, []);
 
@@ -107,7 +137,7 @@ const ScrollableContainer = forwardRef(
     );
 
     const handleScroll = useCallback(
-      (e) => {
+      (e: React.UIEvent<HTMLDivElement>) => {
         debouncedCheckScrollable();
         if (onScrollRef.current) {
           onScrollRef.current(e);
@@ -178,7 +208,7 @@ const ScrollableContainer = forwardRef(
       }
 
       resizeObserverRef.current = new ResizeObserver((entries) => {
-        for (const entry of entries) {
+        for (const _entry of entries) {
           debouncedCheckScrollable();
         }
       });

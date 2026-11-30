@@ -23,20 +23,31 @@ import {
   isVerificationRequiredError,
 } from '../secureApiCall';
 
+import type { RequestVerificationHandler } from '../secureApiCall';
+
+const handlers: RequestVerificationHandler[] = [];
 afterEach(() => {
-  unregisterRequestVerificationHandler();
+  for (const handler of handlers) unregisterRequestVerificationHandler(handler);
+  handlers.length = 0;
 });
 
 describe('requestVerification', () => {
   it('resolves null when no handler is registered', async () => {
-    await expect(requestVerification({ scope: 'admin.user.delete' })).resolves.toBeNull();
+    await expect(
+      requestVerification({ scope: 'admin.user.delete' }),
+    ).resolves.toBeNull();
   });
 
   it('forwards options to the registered handler and returns its proof', async () => {
-    const handler = vi.fn(async (options) => ({
-      proof_token: 'p1',
-      scope: options.scope,
-    }));
+    const handler = vi.fn<RequestVerificationHandler>((options) =>
+      Promise.resolve({
+        proof_token: 'p1',
+        scope: options.scope || '',
+        method: '2fa',
+        expires_at: 2000000000,
+      }),
+    );
+    handlers.push(handler);
     registerRequestVerificationHandler(handler);
 
     const proof = await requestVerification({
@@ -49,24 +60,44 @@ describe('requestVerification', () => {
       scope: 'admin.user.manage',
       context: { user_id: 7 },
     });
-    expect(proof).toEqual({ proof_token: 'p1', scope: 'admin.user.manage' });
+    expect(proof).toEqual({
+      proof_token: 'p1',
+      scope: 'admin.user.manage',
+      method: '2fa',
+      expires_at: 2000000000,
+    });
   });
 
   it('unregistering falls back to null resolution', async () => {
-    const handler = vi.fn(async () => ({ proof_token: 'p2' }));
+    const handler = vi.fn<RequestVerificationHandler>(() =>
+      Promise.resolve({
+        proof_token: 'p2',
+        scope: 'admin.user.update',
+        method: '2fa',
+        expires_at: 2000000000,
+      }),
+    );
     registerRequestVerificationHandler(handler);
     unregisterRequestVerificationHandler(handler);
 
-    await expect(requestVerification({ scope: 'admin.user.update' })).resolves.toBeNull();
+    await expect(
+      requestVerification({ scope: 'admin.user.update' }),
+    ).resolves.toBeNull();
   });
 
   it('isVerificationRequiredError only matches 403 verification codes', () => {
-    const error = (status, code) => ({
+    const error = (status: number, code: string) => ({
       response: { status, data: { code } },
     });
-    expect(isVerificationRequiredError(error(403, 'VERIFICATION_REQUIRED'))).toBe(true);
-    expect(isVerificationRequiredError(error(403, 'SECURITY_PROOF_REQUIRED'))).toBe(false);
-    expect(isVerificationRequiredError(error(401, 'VERIFICATION_REQUIRED'))).toBe(false);
+    expect(
+      isVerificationRequiredError(error(403, 'VERIFICATION_REQUIRED')),
+    ).toBe(true);
+    expect(
+      isVerificationRequiredError(error(403, 'SECURITY_PROOF_REQUIRED')),
+    ).toBe(false);
+    expect(
+      isVerificationRequiredError(error(401, 'VERIFICATION_REQUIRED')),
+    ).toBe(false);
     expect(isVerificationRequiredError({})).toBe(false);
   });
 });

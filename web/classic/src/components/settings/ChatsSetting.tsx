@@ -20,21 +20,23 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useEffect, useState } from 'react';
 import { Card, Spin } from '@douyinfe/semi-ui';
 import SettingsChats from '../../pages/Setting/Chat/SettingsChats';
-import { API, showError, toBoolean } from '../../helpers';
+import { showError, toBoolean } from '../../helpers';
+
+import { getSettingsOptions } from './settingsData';
+import type { SettingsOptionMap } from '../../types/settings-pages';
 
 const ChatsSetting = () => {
-  let [inputs, setInputs] = useState({
+  const [inputs, setInputs] = useState<SettingsOptionMap>({
     /* 聊天设置 */
     Chats: '[]',
   });
 
-  let [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const getOptions = async () => {
-    const res = await API.get('/api/option/');
-    const { success, message, data } = res.data;
+    const { success, message, data } = await getSettingsOptions();
     if (success) {
-      let newInputs = {};
+      const newInputs: SettingsOptionMap = {};
       data.forEach((item) => {
         if (
           item.key.endsWith('Enabled') ||
@@ -56,7 +58,7 @@ const ChatsSetting = () => {
     try {
       setLoading(true);
       await getOptions();
-    } catch (error) {
+    } catch {
       showError('刷新失败');
     } finally {
       setLoading(false);
@@ -64,7 +66,7 @@ const ChatsSetting = () => {
   }
 
   useEffect(() => {
-    onRefresh();
+    void onRefresh();
   }, []);
 
   return (

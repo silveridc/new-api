@@ -17,18 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
-import { API, showError } from '../../../helpers';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { API, showError } from '../../../helpers';
+import type { SettingsPageProps } from '../../../types/settings-pages';
 import ModelPricingEditor from './components/ModelPricingEditor';
 
-export default function ModelRatioNotSetEditor(props) {
+export default function ModelRatioNotSetEditor(props: SettingsPageProps) {
   const { t } = useTranslation();
-  const [enabledModels, setEnabledModels] = useState([]);
+  const [enabledModels, setEnabledModels] = useState<string[]>([]);
 
   const getAllEnabledModels = async () => {
     try {
-      const res = await API.get('/api/channel/models_enabled');
+      const res = await API.get<{
+        success: boolean;
+        message?: string;
+        data: string[];
+      }>('/api/channel/models_enabled');
       const { success, message, data } = res.data;
       if (success) {
         setEnabledModels(data);
@@ -43,7 +48,7 @@ export default function ModelRatioNotSetEditor(props) {
 
   useEffect(() => {
     // 获取所有启用的模型
-    getAllEnabledModels();
+    void getAllEnabledModels();
   }, []);
   return (
     <ModelPricingEditor

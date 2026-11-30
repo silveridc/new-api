@@ -18,6 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useMemo } from 'react';
+import type {
+  PricingFilterCountsOptions,
+  PricingFilterCounts,
+  PricingModelRow,
+} from '../../types/model-pricing';
 
 // 工具函数：将 tags 字符串转为小写去重数组
 const normalizeTags = (tags = '') =>
@@ -38,7 +43,7 @@ export const usePricingFilterCounts = ({
   filterVendor = 'all',
   filterTag = 'all',
   searchValue = '',
-}) => {
+}: PricingFilterCountsOptions): PricingFilterCounts => {
   // 均使用同一份模型列表，避免创建新引用
   const allModels = models;
 
@@ -48,7 +53,12 @@ export const usePricingFilterCounts = ({
    * @param {Array<string>} ignore 需要忽略的过滤条件 key
    * @returns {boolean}
    */
-  const matchesFilters = (model, ignore = []) => {
+  const matchesFilters = (
+    model: PricingModelRow,
+    ignore: (
+      'group' | 'quota' | 'endpoint' | 'vendor' | 'tag' | 'search'
+    )[] = [],
+  ): boolean => {
     // 分组
     if (!ignore.includes('group') && filterGroup !== 'all') {
       if (!model.enable_groups || !model.enable_groups.includes(filterGroup))
@@ -88,15 +98,12 @@ export const usePricingFilterCounts = ({
     if (!ignore.includes('search') && searchValue) {
       const term = searchValue.toLowerCase();
       const tags = model.tags ? model.tags.toLowerCase() : '';
-      if (
-        !(
-          model.model_name.toLowerCase().includes(term) ||
-          (model.description &&
-            model.description.toLowerCase().includes(term)) ||
-          tags.includes(term) ||
-          (model.vendor_name && model.vendor_name.toLowerCase().includes(term))
-        )
-      )
+      if (!(
+        model.model_name.toLowerCase().includes(term) ||
+        (model.description && model.description.toLowerCase().includes(term)) ||
+        tags.includes(term) ||
+        (model.vendor_name && model.vendor_name.toLowerCase().includes(term))
+      ))
         return false;
     }
 

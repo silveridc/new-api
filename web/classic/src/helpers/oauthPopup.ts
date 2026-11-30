@@ -35,7 +35,61 @@ const CLOSE_WATCH_INTERVAL_MS = 500;
 const CALLBACK_DEADLINE_MS = 10 * 60 * 1000;
 const RESULT_DEADLINE_MS = 30 * 1000;
 
-export function getOAuthSessionStorage(owner) {
+export type OAuthIntent = 'login' | 'bind' | 'verify';
+export type OAuthPopupStorage = Pick<Storage, 'getItem' | 'setItem'>;
+export interface OAuthCallback {
+  provider: string;
+  state: string;
+  code?: string | null;
+  error?: string | null;
+  errorDescription?: string | null;
+}
+export interface OAuthPopupResult {
+  success: boolean;
+  message?: string;
+}
+export interface OAuthPopupExchange {
+  callback: OAuthCallback;
+  finish: (result: OAuthPopupResult) => void;
+}
+export interface OAuthPopupPreparation {
+  state: string;
+  url: string;
+}
+export interface OpenOAuthPopupOptions {
+  provider: string;
+  intent: OAuthIntent;
+  prepare: (
+    provider: string,
+    intent: OAuthIntent,
+  ) => Promise<OAuthPopupPreparation>;
+}
+interface OAuthOpener {
+  closed: boolean;
+  postMessage(message: unknown, targetOrigin: string): void;
+}
+function isOAuthOpener(value: unknown): value is OAuthOpener {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'closed' in value &&
+    typeof value.closed === 'boolean' &&
+    'postMessage' in value &&
+    typeof value.postMessage === 'function'
+  );
+}
+
+export interface HandOAuthCallbackOptions extends OAuthCallback {
+  intent: OAuthIntent;
+  onSuccess?: () => void;
+  onFailure?: (message?: string) => void;
+  onTimeout?: () => void;
+}
+
+export function getOAuthSessionStorage(
+  owner:
+    { readonly sessionStorage?: OAuthPopupStorage | null } | null | undefined,
+): OAuthPopupStorage | null {
   try {
     return owner?.sessionStorage ?? null;
   } catch {
@@ -43,7 +97,12 @@ export function getOAuthSessionStorage(owner) {
   }
 }
 
-export function markOAuthPopup(storage, provider, state, intent) {
+export function markOAuthPopup(
+  storage: OAuthPopupStorage | null,
+  provider: string,
+  state: string,
+  intent: OAuthIntent,
+): boolean {
   if (!storage || !provider || !state) return false;
   try {
     const key = `${POPUP_FLOW_KEY_PREFIX}${provider}`;
@@ -55,13 +114,25 @@ export function markOAuthPopup(storage, provider, state, intent) {
   }
 }
 
-export function resolveOAuthCallbackMode(provider, state, opener, storage) {
+export function resolveOAuthCallbackMode(
+  provider: string,
+  state: string | null | undefined,
+  opener: { closed: boolean } | null,
+  storage: OAuthPopupStorage | null,
+): OAuthIntent {
   if (!opener || opener.closed || !storage || !state) return 'login';
   try {
     const value = storage.getItem(`${POPUP_FLOW_KEY_PREFIX}${provider}`);
     if (!value) return 'login';
-    const marker = JSON.parse(value);
-    if (!marker || marker.state !== state) return 'login';
+    const marker: unknown = JSON.parse(value);
+    if (
+      !marker ||
+      typeof marker !== 'object' ||
+      !('state' in marker) ||
+      marker.state !== state ||
+      !('intent' in marker)
+    )
+      return 'login';
     if (marker.intent === 'bind' || marker.intent === 'verify') {
       return marker.intent;
     }
@@ -72,10 +143,10 @@ export function resolveOAuthCallbackMode(provider, state, opener, storage) {
 }
 
 export function watchOAuthPopupClosed(
-  popup,
-  onClosed,
+  popup: { closed: boolean },
+  onClosed: () => void,
   interval = CLOSE_WATCH_INTERVAL_MS,
-) {
+): () => void {
   let active = true;
   const handle = setInterval(() => {
     if (!active) return;
@@ -90,7 +161,7 @@ export function watchOAuthPopupClosed(
   };
 }
 
-function startDeadline(onTimeout, delay) {
+function startDeadline(onTimeout: () => void, delay: number): () => void {
   let active = true;
   const handle = setTimeout(() => {
     if (!active) return;
@@ -118,21 +189,27 @@ export function handOAuthCallbackToOpener({
   onSuccess,
   onFailure,
   onTimeout,
-}) {
-  const opener = window.opener;
-  if (!opener || opener.closed) {
+}: HandOAuthCallbackOptions): () => void {
+  const openerValue: unknown = window.opener;
+  if (!isOAuthOpener(openerValue) || openerValue.closed) {
     onFailure?.('OAuth 授权窗口已关闭，请重新发起验证。');
     return () => undefined;
   }
-  let removeListener = () => undefined;
-  let cancelResult = () => undefined;
-  const handleResult = (event) => {
+  const opener = openerValue;
+  let removeListener: () => void = () => undefined;
+  let cancelResult: () => void = () => undefined;
+  const handleResult = (event: MessageEvent<unknown>): void => {
     if (event.origin !== window.location.origin || event.source !== opener) {
       return;
     }
     const result = event.data;
     if (
       !result ||
+      typeof result !== 'object' ||
+      !('type' in result) ||
+      !('intent' in result) ||
+      !('provider' in result) ||
+      !('state' in result) ||
       result.type !== OAUTH_POPUP_RESULT_MESSAGE ||
       result.intent !== intent ||
       result.provider !== provider ||
@@ -142,11 +219,15 @@ export function handOAuthCallbackToOpener({
     }
     cancelResult();
     removeListener();
-    if (result.success) {
+    if ('success' in result && result.success) {
       onSuccess?.();
       return;
     }
-    onFailure?.(result.message);
+    onFailure?.(
+      'message' in result && typeof result.message === 'string'
+        ? result.message
+        : undefined,
+    );
   };
   window.addEventListener('message', handleResult);
   removeListener = () => window.removeEventListener('message', handleResult);
@@ -176,25 +257,29 @@ export function handOAuthCallbackToOpener({
  * 打开 OAuth 授权弹窗并在拿到回调后兑现。prepare 负责申请 state 与授权 URL，
  * 因为弹窗必须在同一轮里立刻被标记，否则回调页无法识别自己是弹窗流程。
  */
-export function openOAuthPopup({ provider, intent, prepare }) {
+export function openOAuthPopup({
+  provider,
+  intent,
+  prepare,
+}: OpenOAuthPopupOptions): Promise<OAuthPopupExchange> {
   const popup = window.open('', '_blank');
   if (!popup) {
     return Promise.reject(new Error('授权弹窗被浏览器拦截，请允许弹窗后重试'));
   }
 
-  return new Promise((resolve, reject) => {
+  return new Promise<OAuthPopupExchange>((resolve, reject) => {
     let settled = false;
     let state = '';
-    let stopCloseWatch = () => undefined;
-    let cancelDeadline = () => undefined;
-    let removeListener = () => undefined;
+    let stopCloseWatch: () => void = () => undefined;
+    let cancelDeadline: () => void = () => undefined;
+    let removeListener: () => void = () => undefined;
 
     const stopWaiting = () => {
       removeListener();
       stopCloseWatch();
       cancelDeadline();
     };
-    const fail = (error) => {
+    const fail = (error: unknown): void => {
       if (settled) return;
       settled = true;
       stopWaiting();
@@ -230,7 +315,7 @@ export function openOAuthPopup({ provider, intent, prepare }) {
           fail(new Error('无法记录授权窗口状态，请检查浏览器隐私设置后重试。'));
           return;
         }
-        const onMessage = (event) => {
+        const onMessage = (event: MessageEvent<unknown>): void => {
           if (
             event.origin !== window.location.origin ||
             event.source !== popup
@@ -240,6 +325,11 @@ export function openOAuthPopup({ provider, intent, prepare }) {
           const message = event.data;
           if (
             !message ||
+            typeof message !== 'object' ||
+            !('type' in message) ||
+            !('intent' in message) ||
+            !('provider' in message) ||
+            !('state' in message) ||
             message.type !== OAUTH_POPUP_CALLBACK_MESSAGE ||
             message.intent !== intent ||
             message.provider !== provider ||
@@ -247,10 +337,23 @@ export function openOAuthPopup({ provider, intent, prepare }) {
           ) {
             return;
           }
-          if (
-            typeof message.code !== 'string' &&
-            typeof message.error !== 'string'
-          ) {
+          const code =
+            'code' in message &&
+            (typeof message.code === 'string' || message.code === null)
+              ? message.code
+              : undefined;
+          const error =
+            'error' in message &&
+            (typeof message.error === 'string' || message.error === null)
+              ? message.error
+              : undefined;
+          const errorDescription =
+            'errorDescription' in message &&
+            (typeof message.errorDescription === 'string' ||
+              message.errorDescription === null)
+              ? message.errorDescription
+              : undefined;
+          if (typeof code !== 'string' && typeof error !== 'string') {
             return;
           }
           if (settled) return;
@@ -261,9 +364,9 @@ export function openOAuthPopup({ provider, intent, prepare }) {
             callback: {
               provider,
               state,
-              code: message.code,
-              error: message.error,
-              errorDescription: message.errorDescription,
+              code,
+              error,
+              errorDescription,
             },
             finish: (result) => {
               if (popup.closed) return;

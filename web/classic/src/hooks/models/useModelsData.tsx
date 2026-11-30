@@ -22,105 +22,100 @@ import { useTranslation } from 'react-i18next';
 import { API, showError, showSuccess } from '../../helpers';
 import { ITEMS_PER_PAGE } from '../../constants';
 import { useTableCompactMode } from '../common/useTableCompactMode';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  RowSelectionProps,
+  OnRow,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { Vendor } from '../../services/vendors';
+import type {
+  BatchDeleteModelsOptions,
+  EditingModel,
+  ModelMetadataDTO,
+  ModelMetadataRow,
+  ModelsFilterValues,
+  ModelAction,
+  UpstreamOverwrite,
+  UpstreamOverwriteOptions,
+  UpstreamSyncOptions,
+} from '../../types/models-tokens';
+import {
+  readDomainResponse,
+  readModelMetadataPage,
+  isDomainRecord,
+  isVendorDTO,
+  readUpstreamPreview,
+  readUpstreamSyncResult,
+  domainErrorMessage,
+} from '../../types/models-tokens';
+import { readDomainList } from '../../types/users-payments';
 
 export const useModelsData = () => {
   const { t } = useTranslation();
   const [compactMode, setCompactMode] = useTableCompactMode('models');
-
-  // State management
-  const [models, setModels] = useState([]);
+  const [models, setModels] = useState<ModelMetadataRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [activePage, setActivePage] = useState(1);
   const [pageSize, setPageSize] = useState(ITEMS_PER_PAGE);
   const [searching, setSearching] = useState(false);
   const [modelCount, setModelCount] = useState(0);
-
-  // Modal states
   const [showEdit, setShowEdit] = useState(false);
-  const [editingModel, setEditingModel] = useState({
+  const [editingModel, setEditingModel] = useState<EditingModel>({
     id: undefined,
   });
-
-  // Row selection
-  const [selectedKeys, setSelectedKeys] = useState([]);
-  const rowSelection = {
-    getCheckboxProps: (record) => ({
-      name: record.model_name,
-    }),
+  const [selectedKeys, setSelectedKeys] = useState<ModelMetadataRow[]>([]);
+  const rowSelection: RowSelectionProps<ModelMetadataRow> = {
+    getCheckboxProps: (record) => ({ 'aria-label': record.model_name }),
     selectedRowKeys: selectedKeys.map((model) => model.id),
-    onChange: (selectedRowKeys, selectedRows) => {
-      setSelectedKeys(selectedRows);
-    },
+    onChange: (_selectedRowKeys, selectedRows) =>
+      setSelectedKeys(selectedRows ?? []),
   };
-
-  // Form initial values
-  const formInitValues = {
+  const formInitValues: ModelsFilterValues = {
     searchKeyword: '',
     searchVendor: '',
   };
-
-  // ---------- helpers ----------
-  // Safely extract array items from API payload
-  const extractItems = (payload) => {
-    const items = payload?.items || payload || [];
-    return Array.isArray(items) ? items : [];
-  };
-
-  // Form API reference
-  const [formApi, setFormApi] = useState(null);
-
-  // Get form values helper function
+  const [formApi, setFormApi] = useState<FormApi<ModelsFilterValues> | null>(
+    null,
+  );
   const getFormValues = () => formApi?.getValues() || formInitValues;
-
-  // Close edit modal
   const closeEdit = () => {
     setShowEdit(false);
-    setTimeout(() => {
-      setEditingModel({ id: undefined });
-    }, 500);
+    setTimeout(() => setEditingModel({ id: undefined }), 500);
   };
-
-  // Set model format with key field
-  const setModelFormat = (models) => {
-    for (let i = 0; i < models.length; i++) {
-      models[i].key = models[i].id;
-    }
-    setModels(models);
-  };
-
-  // Vendor list
-  const [vendors, setVendors] = useState([]);
-  const [vendorCounts, setVendorCounts] = useState({});
+  const setModelFormat = (items: ModelMetadataDTO[]) =>
+    setModels(items.map((model) => ({ ...model, key: model.id })));
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [vendorCounts, setVendorCounts] = useState<Record<string, number>>({});
   const [activeVendorKey, setActiveVendorKey] = useState('all');
   const [showAddVendor, setShowAddVendor] = useState(false);
   const [showEditVendor, setShowEditVendor] = useState(false);
   const [showVendorManagement, setShowVendorManagement] = useState(false);
-  const [editingVendor, setEditingVendor] = useState({ id: undefined });
+  const [editingVendor, setEditingVendor] = useState<Partial<Vendor>>({
+    id: undefined,
+  });
   const [syncing, setSyncing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-
   const vendorMap = useMemo(() => {
-    const map = {};
-    vendors.forEach((v) => {
-      map[v.id] = v;
+    const map: Record<number, Vendor> = {};
+    vendors.forEach((vendor) => {
+      map[vendor.id] = vendor;
     });
     return map;
   }, [vendors]);
-
-  // Load vendor list
   const loadVendors = async () => {
     try {
       const res = await API.get('/api/vendors/?page_size=1000');
-      if (res.data.success) {
-        const items = res.data.data.items || res.data.data || [];
-        setVendors(Array.isArray(items) ? items : []);
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const data = body.data;
+        setVendors(
+          readDomainList(isDomainRecord(data) ? data.items : data, isVendorDTO),
+        );
       }
-    } catch (_) {
-      // ignore
+    } catch {
+      /* Keep the current list when a background vendor refresh fails. */
     }
   };
-
-  // Load models data
   const loadModels = async (
     page = 1,
     size = pageSize,
@@ -129,170 +124,152 @@ export const useModelsData = () => {
     setLoading(true);
     try {
       let url = `/api/models/?p=${page}&page_size=${size}`;
-      if (vendorKey && vendorKey !== 'all') {
-        // Filter by vendor ID
+      if (vendorKey && vendorKey !== 'all')
         url = `/api/models/search?vendor=${vendorKey}&p=${page}&page_size=${size}`;
-      }
-
       const res = await API.get(url);
-      const { success, message, data } = res.data;
-      if (success) {
-        const newPageData = extractItems(data);
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const data = readModelMetadataPage(body.data);
         setActivePage(data.page || page);
-        setModelCount(data.total || newPageData.length);
-        setModelFormat(newPageData);
-
-        if (data.vendor_counts) {
-          const sumAll = Object.values(data.vendor_counts).reduce(
-            (acc, v) => acc + v,
-            0,
-          );
-          setVendorCounts({ ...data.vendor_counts, all: sumAll });
-        }
+        setModelCount(data.total || data.items.length);
+        setModelFormat(data.items);
+        if (data.vendor_counts)
+          setVendorCounts({
+            ...data.vendor_counts,
+            all: Object.values(data.vendor_counts).reduce(
+              (sum, count) => sum + count,
+              0,
+            ),
+          });
       } else {
-        showError(message);
+        showError(body.message);
         setModels([]);
       }
-    } catch (error) {
-      console.error(error);
+    } catch {
       showError(t('获取模型列表失败'));
       setModels([]);
     }
     setLoading(false);
   };
-
-  // Refresh data
   const refresh = async (page = activePage) => {
     await loadModels(page, pageSize);
   };
-
-  // Sync upstream models/vendors for missing models only
-  const syncUpstream = async (opts = {}) => {
-    const locale = opts?.locale;
+  const syncUpstream = async (opts: UpstreamSyncOptions = {}) => {
     setSyncing(true);
     try {
-      const body = {};
-      if (locale) body.locale = locale;
-      const res = await API.post('/api/models/sync_upstream', body);
-      const { success, message, data } = res.data || {};
-      if (success) {
-        const createdModels = data?.created_models || 0;
-        const createdVendors = data?.created_vendors || 0;
-        const skipped = (data?.skipped_models || []).length || 0;
+      const res = await API.post(
+        '/api/models/sync_upstream',
+        opts.locale ? { locale: opts.locale } : {},
+      );
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const data = readUpstreamSyncResult(body.data);
         showSuccess(
           t(
-            `已同步：新增 ${createdModels} 模型，新增 ${createdVendors} 供应商，跳过 ${skipped} 项`,
+            `已同步：新增 ${data.created_models} 模型，新增 ${data.created_vendors} 供应商，跳过 ${data.skipped_models.length} 项`,
           ),
         );
         await loadVendors();
         await refresh();
-      } else {
-        showError(message || t('同步失败'));
-      }
-    } catch (e) {
+      } else showError(body.message || t('同步失败'));
+    } catch {
       showError(t('同步失败'));
     }
     setSyncing(false);
   };
-
-  // Preview upstream differences
-  const previewUpstreamDiff = async (opts = {}) => {
-    const locale = opts?.locale;
+  const previewUpstreamDiff = async (opts: UpstreamSyncOptions = {}) => {
     setPreviewing(true);
     try {
-      const url = `/api/models/sync_upstream/preview${locale ? `?locale=${locale}` : ''}`;
-      const res = await API.get(url);
-      const { success, message, data } = res.data || {};
-      if (success) {
-        return data || { missing: [], conflicts: [] };
-      }
-      showError(message || t('预览失败'));
+      const res = await API.get(
+        `/api/models/sync_upstream/preview${opts.locale ? `?locale=${opts.locale}` : ''}`,
+      );
+      const body = readDomainResponse(res.data);
+      if (body.success) return readUpstreamPreview(body.data);
+      showError(body.message || t('预览失败'));
       return { missing: [], conflicts: [] };
-    } catch (e) {
+    } catch {
       showError(t('预览失败'));
       return { missing: [], conflicts: [] };
     } finally {
       setPreviewing(false);
     }
   };
-
-  // Apply selected overwrite
-  const applyUpstreamOverwrite = async (payloadOrArray = []) => {
-    const isArray = Array.isArray(payloadOrArray);
-    const overwrite = isArray ? payloadOrArray : payloadOrArray.overwrite || [];
-    const locale = isArray ? undefined : payloadOrArray.locale;
+  const applyUpstreamOverwrite = async (
+    payloadOrArray: UpstreamOverwrite[] | UpstreamOverwriteOptions = [],
+  ) => {
+    const overwrite = Array.isArray(payloadOrArray)
+      ? payloadOrArray
+      : payloadOrArray.overwrite || [];
+    const locale = Array.isArray(payloadOrArray)
+      ? undefined
+      : payloadOrArray.locale;
     setSyncing(true);
     try {
-      const body = { overwrite };
-      if (locale) body.locale = locale;
-      const res = await API.post('/api/models/sync_upstream', body);
-      const { success, message, data } = res.data || {};
-      if (success) {
-        const createdModels = data?.created_models || 0;
-        const updatedModels = data?.updated_models || 0;
-        const createdVendors = data?.created_vendors || 0;
-        const skipped = (data?.skipped_models || []).length || 0;
+      const res = await API.post('/api/models/sync_upstream', {
+        overwrite,
+        ...(locale ? { locale } : {}),
+      });
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const data = readUpstreamSyncResult(body.data);
         showSuccess(
           t(
-            `完成：新增 ${createdModels} 模型，更新 ${updatedModels} 模型，新增 ${createdVendors} 供应商，跳过 ${skipped} 项`,
+            `完成：新增 ${data.created_models} 模型，更新 ${data.updated_models} 模型，新增 ${data.created_vendors} 供应商，跳过 ${data.skipped_models.length} 项`,
           ),
         );
         await loadVendors();
         await refresh();
         return true;
       }
-      showError(message || t('同步失败'));
+      showError(body.message || t('同步失败'));
       return false;
-    } catch (e) {
+    } catch {
       showError(t('同步失败'));
       return false;
     } finally {
       setSyncing(false);
     }
   };
-
-  // Search models with keyword and vendor
   const searchModels = async () => {
     const { searchKeyword = '', searchVendor = '' } = getFormValues();
-
     if (searchKeyword === '' && searchVendor === '') {
-      // If keyword is blank, load models instead
       await loadModels(1, pageSize);
       return;
     }
-
     setSearching(true);
     try {
       const res = await API.get(
         `/api/models/search?keyword=${searchKeyword}&vendor=${searchVendor}&p=1&page_size=${pageSize}`,
       );
-      const { success, message, data } = res.data;
-      if (success) {
-        const newPageData = extractItems(data);
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const data = readModelMetadataPage(body.data);
         setActivePage(data.page || 1);
-        setModelCount(data.total || newPageData.length);
-        setModelFormat(newPageData);
-        if (data.vendor_counts) {
-          const sumAll = Object.values(data.vendor_counts).reduce(
-            (acc, v) => acc + v,
-            0,
-          );
-          setVendorCounts({ ...data.vendor_counts, all: sumAll });
-        }
+        setModelCount(data.total || data.items.length);
+        setModelFormat(data.items);
+        if (data.vendor_counts)
+          setVendorCounts({
+            ...data.vendor_counts,
+            all: Object.values(data.vendor_counts).reduce(
+              (sum, count) => sum + count,
+              0,
+            ),
+          });
       } else {
-        showError(message);
+        showError(body.message);
         setModels([]);
       }
-    } catch (error) {
-      console.error(error);
+    } catch {
       showError(t('搜索模型失败'));
       setModels([]);
     }
     setSearching(false);
   };
-
-  // Manage model (enable/disable/delete)
-  const manageModel = async (id, action, record) => {
+  const manageModel = async (
+    id: number,
+    action: ModelAction,
+    _record?: ModelMetadataRow,
+  ) => {
     let res;
     switch (action) {
       case 'delete':
@@ -304,175 +281,127 @@ export const useModelsData = () => {
       case 'disable':
         res = await API.put('/api/models/?status_only=true', { id, status: 0 });
         break;
-      default:
-        return;
     }
-
-    const { success, message } = res.data;
-    if (success) {
+    const body = readDomainResponse(res.data);
+    if (body.success) {
       showSuccess(t('操作成功完成！'));
-      if (action === 'delete') {
-        await refresh();
-      } else {
-        // Update local state for enable/disable
-        setModels((prevModels) =>
-          prevModels.map((model) =>
+      if (action === 'delete') await refresh();
+      else
+        setModels((prev) =>
+          prev.map((model) =>
             model.id === id
               ? { ...model, status: action === 'enable' ? 1 : 0 }
               : model,
           ),
         );
-      }
-    } else {
-      showError(message);
-    }
+    } else showError(body.message);
   };
-
-  // Handle page change
-  const handlePageChange = (page) => {
+  const handlePageChange = (page: number) => {
     setActivePage(page);
-    loadModels(page, pageSize, activeVendorKey);
+    void loadModels(page, pageSize, activeVendorKey);
   };
-
-  // Reload models when activeVendorKey changes
   useEffect(() => {
-    loadModels(1, pageSize, activeVendorKey);
+    void loadModels(1, pageSize, activeVendorKey);
   }, [activeVendorKey]);
-
-  // Handle page size change
-  const handlePageSizeChange = async (size) => {
+  const handlePageSizeChange = async (size: number) => {
     setPageSize(size);
     setActivePage(1);
     await loadModels(1, size, activeVendorKey);
   };
-
-  // Handle row click and styling
-  const handleRow = (record, index) => {
-    const rowStyle =
-      record.status !== 1
-        ? {
-            style: {
-              background: 'var(--semi-color-disabled-border)',
-            },
-          }
-        : {};
-
+  const handleRow: OnRow<ModelMetadataRow> = (record) => {
+    if (!record) return {};
     return {
-      ...rowStyle,
+      ...(record.status !== 1
+        ? { style: { background: 'var(--semi-color-disabled-border)' } }
+        : {}),
       onClick: (event) => {
-        // Don't trigger row selection when clicking on buttons
-        if (event.target.closest('button, .semi-button')) {
-          return;
-        }
-        const newSelectedKeys = selectedKeys.some(
-          (item) => item.id === record.id,
+        if (
+          event.target instanceof Element &&
+          event.target.closest('button, .semi-button')
         )
-          ? selectedKeys.filter((item) => item.id !== record.id)
-          : [...selectedKeys, record];
-        setSelectedKeys(newSelectedKeys);
+          return;
+        setSelectedKeys(
+          selectedKeys.some((item) => item.id === record.id)
+            ? selectedKeys.filter((item) => item.id !== record.id)
+            : [...selectedKeys, record],
+        );
       },
     };
   };
-
-  // Batch delete models
-  // 契约来源：POST /api/models/delete（controller/model_meta.go BatchDeleteModelMeta），
-  // 单事务删除 1..1000 个模型，可选同步清理渠道绑定与定价；remove_pricing 仅 Root 可用。
-  const batchDeleteModels = async (options = {}) => {
+  // POST /api/models/delete: server owns transaction, authorization, and pricing cleanup.
+  const batchDeleteModels = async (options: BatchDeleteModelsOptions = {}) => {
     if (selectedKeys.length === 0) {
       showError(t('请至少选择一个模型'));
       return false;
     }
-
     try {
       const res = await API.post('/api/models/delete', {
         model_ids: selectedKeys.map((model) => model.id),
         remove_from_channels: Boolean(options.removeFromChannels),
         remove_pricing: Boolean(options.removePricing),
       });
-
-      const { success, message, data } = res.data;
-      if (!success) {
-        showError(message);
+      const body = readDomainResponse(res.data);
+      if (!body.success) {
+        showError(body.message);
         return false;
       }
-
+      const data = body.data;
       showSuccess(
         t('成功删除 {{count}} 个模型', {
-          count: data?.deleted_count ?? selectedKeys.length,
+          count:
+            isDomainRecord(data) && typeof data.deleted_count === 'number'
+              ? data.deleted_count
+              : selectedKeys.length,
         }),
       );
       setSelectedKeys([]);
       await refresh();
       return true;
     } catch (error) {
-      showError(error?.response?.data?.message || error);
+      showError(domainErrorMessage(error) || error);
       return false;
     }
   };
-
-  // Copy text helper
-  const copyText = async (text) => {
+  const copyText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       showSuccess(t('复制成功'));
-    } catch (error) {
-      console.error('Copy failed:', error);
+    } catch {
       showError(t('复制失败'));
     }
   };
-
-  // Initial load
   useEffect(() => {
-    (async () => {
-      await loadVendors();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void loadVendors();
   }, []);
-
   return {
-    // Data state
     models,
     loading,
     searching,
     activePage,
     pageSize,
     modelCount,
-
-    // Selection state
     selectedKeys,
     rowSelection,
     handleRow,
     setSelectedKeys,
-
-    // Modal state
     showEdit,
     editingModel,
     setEditingModel,
     setShowEdit,
     closeEdit,
-
-    // Form state
     formInitValues,
     setFormApi,
-
-    // Actions
     loadModels,
     searchModels,
     refresh,
     manageModel,
     batchDeleteModels,
     copyText,
-
-    // Pagination
     setActivePage,
     handlePageChange,
     handlePageSizeChange,
-
-    // UI state
     compactMode,
     setCompactMode,
-
-    // Vendor data
     vendors,
     vendorMap,
     vendorCounts,
@@ -487,11 +416,7 @@ export const useModelsData = () => {
     editingVendor,
     setEditingVendor,
     loadVendors,
-
-    // Translation
     t,
-
-    // Upstream sync
     syncing,
     previewing,
     syncUpstream,
@@ -499,3 +424,4 @@ export const useModelsData = () => {
     applyUpstreamOverwrite,
   };
 };
+export type ModelsData = ReturnType<typeof useModelsData>;

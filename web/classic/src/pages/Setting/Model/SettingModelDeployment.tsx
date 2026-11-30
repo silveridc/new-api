@@ -17,47 +17,62 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import {
   Button,
+  Card,
   Col,
   Form,
   Row,
   Spin,
-  Card,
   Typography,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { ArrowUpRight, Cloud, Zap } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
-import { Server, Cloud, Zap, ArrowUpRight } from 'lucide-react';
+import { isObject } from '../../../services/dto';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
-export default function SettingModelDeployment(props) {
+const DEFAULT_MODELDEPLOYMENT_INPUTS = {
+  'model_deployment.ionet.api_key': '',
+  'model_deployment.ionet.enabled': false,
+};
+type ModelDeploymentFormValues = SettingsFormValues<
+  typeof DEFAULT_MODELDEPLOYMENT_INPUTS
+>;
+
+export default function SettingModelDeployment(props: SettingsPageProps) {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    'model_deployment.ionet.api_key': '',
-    'model_deployment.ionet.enabled': false,
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState({
+  const [inputs, setInputs] = useState<ModelDeploymentFormValues>(
+    DEFAULT_MODELDEPLOYMENT_INPUTS,
+  );
+  const refForm = useRef<FormApi<ModelDeploymentFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<ModelDeploymentFormValues>({
     'model_deployment.ionet.api_key': '',
     'model_deployment.ionet.enabled': false,
   });
   const [testing, setTesting] = useState(false);
 
   const testApiKey = async () => {
-    const apiKey = inputs['model_deployment.ionet.api_key'];
+    const apiKey = String(inputs['model_deployment.ionet.api_key'] || '');
 
-    const getLocalizedMessage = (message) => {
+    const getLocalizedMessage = (message: string) => {
       switch (message) {
         case 'invalid request payload':
           return t('请求参数无效');
@@ -72,7 +87,7 @@ export default function SettingModelDeployment(props) {
 
     setTesting(true);
     try {
-      const response = await API.post(
+      const response = await API.post<SettingsMutationResponse>(
         '/api/deployments/settings/test-connection',
         apiKey && apiKey.trim() !== '' ? { api_key: apiKey.trim() } : {},
         {
@@ -90,13 +105,17 @@ export default function SettingModelDeployment(props) {
         showError(localizedMessage);
       }
     } catch (error) {
-      console.error('io.net API test error:', error);
+      // Never log a transport error containing the submitted API key.
+      const failure = isObject(error) ? error : {};
+      const response = isObject(failure.response) ? failure.response : {};
+      const body = isObject(response.data) ? response.data : {};
 
-      if (error?.code === 'ERR_NETWORK') {
+      if (failure.code === 'ERR_NETWORK') {
         showError(t('网络连接失败，请检查网络设置或稍后重试'));
       } else {
         const rawMessage =
-          error?.response?.data?.message || error?.message || '';
+          (typeof body.message === 'string' ? body.message : '') ||
+          (error instanceof Error ? error.message : '');
         const localizedMessage = rawMessage
           ? getLocalizedMessage(rawMessage)
           : t('未知错误');
@@ -112,8 +131,8 @@ export default function SettingModelDeployment(props) {
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
 
     const requestQueue = updateArray.map((item) => {
-      let value = String(inputs[item.key]);
-      return API.put('/api/option/', {
+      const value = String(inputs[item.key]);
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -123,15 +142,15 @@ export default function SettingModelDeployment(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
         // 更新 inputsRow 以反映已保存的状态
         setInputsRow(structuredClone(inputs));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -148,9 +167,13 @@ export default function SettingModelDeployment(props) {
         'model_deployment.ionet.enabled': false,
       };
 
-      const currentInputs = {};
-      for (let key in defaultInputs) {
-        if (props.options.hasOwnProperty(key)) {
+      const currentInputs: ModelDeploymentFormValues = {};
+      for (const key in defaultInputs) {
+        if (!isSettingsField(defaultInputs, key)) continue;
+        if (
+          isSettingsField(defaultInputs, key) &&
+          Object.prototype.hasOwnProperty.call(props.options, key)
+        ) {
           currentInputs[key] = props.options[key];
         } else {
           currentInputs[key] = defaultInputs[key];
@@ -166,8 +189,8 @@ export default function SettingModelDeployment(props) {
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<ModelDeploymentFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -240,10 +263,12 @@ export default function SettingModelDeployment(props) {
                     />
                     <div style={{ display: 'flex', gap: '12px' }}>
                       <Button
-                        type='outline'
+                        theme='outline'
                         size='small'
                         icon={<Zap size={16} />}
-                        onClick={testApiKey}
+                        onClick={() => {
+                          void testApiKey();
+                        }}
                         loading={testing}
                         disabled={!inputs['model_deployment.ionet.enabled']}
                         style={{

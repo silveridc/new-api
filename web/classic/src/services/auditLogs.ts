@@ -17,15 +17,123 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { API } from '../helpers';
+import { API } from '../helpers/api-client';
+import {
+  isObject,
+  isString,
+  isNumber,
+  isBoolean,
+  optional,
+  isList,
+  serverMessage,
+  serviceText,
+} from './dto';
 
-/**
- * 审计日志服务。契约来源：
- * - 新版前端 web/src/features/usage-logs/audit/api.ts
- * - 后端 controller/access_token.go GetAuditLogs（router/api-router.go:320-321）
- *   GET /api/audit（AdminAuth + AuditRead 权限）、GET /api/audit/self（UserAuth）。
- * 响应 data 为 PageInfo：{ page, page_size, total, items }。
- */
+export type AuditScope = 'all' | 'self';
+export interface AuditQuery {
+  p?: number;
+  page_size?: number;
+  start_timestamp?: number;
+  end_timestamp?: number;
+  success?: string;
+  category?: string;
+  token_ref?: string;
+  exclude_token_ref?: string;
+  username?: string;
+  request_id?: string;
+}
+export interface AuditFormValues extends AuditQuery {
+  dateRange?: (Date | string | number | null)[] | null;
+}
+/** model.AuditLog. Action-specific metadata is intentionally open JSON. */
+export interface AuditLogEntry {
+  id?: number;
+  event_id?: string;
+  user_id?: number;
+  username?: string;
+  actor_role?: number;
+  created_at?: number;
+  category?: string;
+  action?: string;
+  token_ref?: string;
+  auth_method?: string;
+  ip?: string;
+  user_agent?: string;
+  method?: string;
+  route?: string;
+  status?: number;
+  success?: boolean;
+  request_id?: string;
+  content?: string;
+  other?: unknown;
+}
+export interface AuditPage {
+  items: AuditLogEntry[];
+  total: number;
+  page?: number;
+  page_size?: number;
+}
+export class AuditLogError extends Error {
+  status?: number;
+}
+export interface AuditRequestInfo {
+  method?: string;
+  route?: string;
+  path?: string;
+  status?: number;
+  success?: boolean;
+}
+export interface AuditDetails {
+  action: string;
+  summary: string;
+  actor: string;
+  targetUser: string;
+  actorRole: string;
+  authentication: string;
+  paramsFields: { label: string; value: unknown }[];
+  auditInfo: AuditRequestInfo | null;
+  extra: Record<string, unknown> & {
+    admin_info?: Record<string, unknown>;
+    root_info?: Record<string, unknown>;
+  };
+  metadataUnavailable: boolean;
+}
+function isAuditEntry(value: unknown): value is AuditLogEntry {
+  if (!isObject(value)) return false;
+  return (
+    ['id', 'user_id', 'actor_role', 'created_at', 'status'].every((key) =>
+      optional(value[key], isNumber),
+    ) &&
+    [
+      'event_id',
+      'username',
+      'category',
+      'action',
+      'token_ref',
+      'auth_method',
+      'ip',
+      'user_agent',
+      'method',
+      'route',
+      'request_id',
+      'content',
+    ].every((key) => optional(value[key], isString)) &&
+    optional(value.success, isBoolean)
+  );
+}
+function isAuditInfo(value: unknown): value is AuditRequestInfo {
+  return (
+    isObject(value) &&
+    optional(value.method, isString) &&
+    optional(value.route, isString) &&
+    optional(value.path, isString) &&
+    optional(value.status, isNumber) &&
+    optional(value.success, isBoolean)
+  );
+}
+function auditText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
 
 export const AUDIT_CATEGORIES = [
   { value: 'login', label: '登录' },
@@ -33,23 +141,18 @@ export const AUDIT_CATEGORIES = [
   { value: 'operation', label: '操作审计' },
   { value: 'access_token', label: '访问令牌' },
 ];
-
 export const DEFAULT_AUDIT_PAGE_SIZE = 100;
 
-/**
- * 把筛选状态转换为后端查询参数。空值不发送；
- * success 只接受 'true'/'false'；时间戳为秒。
- * 后端校验失败（非法 category / success / 时间范围）会直接 400。
- */
-export function buildAuditQueryParams(filters = {}) {
-  const params = {
+/** Empty filters and UI sentinels are omitted; timestamps remain seconds. */
+export function buildAuditQueryParams(filters: AuditQuery = {}): AuditQuery {
+  const params: AuditQuery = {
     p: filters.p && filters.p > 0 ? filters.p : 1,
     page_size:
       filters.page_size && filters.page_size > 0
         ? filters.page_size
         : DEFAULT_AUDIT_PAGE_SIZE,
   };
-  const optional = {
+  const fields = {
     start_timestamp: filters.start_timestamp,
     end_timestamp: filters.end_timestamp,
     success: filters.success,
@@ -59,16 +162,16 @@ export function buildAuditQueryParams(filters = {}) {
     username: filters.username,
     request_id: filters.request_id,
   };
-  for (const [key, value] of Object.entries(optional)) {
+  for (const [key, value] of Object.entries(fields)) {
     if (value === undefined || value === null || value === '') continue;
-    // 筛选栏的「全部」哨兵值不发送
     if ((key === 'success' || key === 'category') && value === 'all') continue;
-    params[key] = value;
+    Object.assign(params, { [key]: value });
   }
   return params;
 }
-
-export function auditFormValuesToQuery(values = {}) {
+export function auditFormValuesToQuery(
+  values: AuditFormValues = {},
+): AuditQuery {
   const dateRange = Array.isArray(values.dateRange) ? values.dateRange : [];
   const start = dateRange[0] ? new Date(dateRange[0]).getTime() : NaN;
   const end = dateRange[1] ? new Date(dateRange[1]).getTime() : NaN;
@@ -81,120 +184,117 @@ export function auditFormValuesToQuery(values = {}) {
   });
 }
 
-/**
- * scope: 'all' -> /api/audit（管理员），'self' -> /api/audit/self。
- * 返回 { items, total, page, page_size }；失败时抛错。
- * 非 2xx（如权限被收回的 403）会以 axios 错误抛出，调用方可读
- * error.response.status 判断是否回退到 self 视图。
- */
-export async function getAuditLogs(scope, params) {
+/** PageInfo is nested in data. Preserve the HTTP status for all -> self fallback. */
+export async function getAuditLogs(
+  scope: AuditScope,
+  params?: AuditQuery,
+): Promise<AuditPage> {
   const url = scope === 'all' ? '/api/audit' : '/api/audit/self';
   let response;
   try {
     response = await API.get(url, { params });
   } catch (requestError) {
-    const message =
-      requestError?.response?.data?.message ||
-      requestError?.message ||
-      '审计记录加载失败';
-    const wrapped = new Error(message);
-    wrapped.status = requestError?.response?.status;
+    const failure = isObject(requestError) ? requestError : {};
+    const errorResponse = isObject(failure.response) ? failure.response : {};
+    const body = isObject(errorResponse.data) ? errorResponse.data : {};
+    const wrapped = new AuditLogError(
+      serverMessage(body.message || failure.message, '审计记录加载失败'),
+    );
+    wrapped.status = isNumber(errorResponse.status)
+      ? errorResponse.status
+      : undefined;
     throw wrapped;
   }
-  const payload = response?.data;
-  if (!payload || payload.success !== true || !payload.data) {
-    throw new Error(payload?.message || '审计记录加载失败');
+  const payload = response.data;
+  if (
+    !isObject(payload) ||
+    payload.success !== true ||
+    !isObject(payload.data)
+  ) {
+    throw new Error(
+      serverMessage(
+        isObject(payload) ? payload.message : undefined,
+        '审计记录加载失败',
+      ),
+    );
   }
+  const page = payload.data;
+  if (
+    !(page.total == null || isNumber(page.total)) ||
+    !optional(page.page, isNumber) ||
+    !optional(page.page_size, isNumber)
+  )
+    throw new Error('审计记录加载失败');
+  const items: unknown = Array.isArray(page.items) ? page.items : [];
+  if (!isList(items, isAuditEntry)) throw new Error('审计记录加载失败');
   return {
-    items: Array.isArray(payload.data.items) ? payload.data.items : [],
-    total: payload.data.total ?? 0,
-    page: payload.data.page,
-    page_size: payload.data.page_size,
+    items,
+    total: page.total ?? 0,
+    page: page.page,
+    page_size: page.page_size,
   };
 }
 
-const AUDIT_ROLE_NAMES = {
+const AUDIT_ROLE_NAMES: Record<string, string> = {
   1: '普通用户',
   10: '管理员',
   100: '超级管理员',
 };
-
-export function auditRoleName(role) {
-  return AUDIT_ROLE_NAMES[role] || String(role ?? '');
+export function auditRoleName(role: unknown): string {
+  return AUDIT_ROLE_NAMES[String(role)] || serviceText(role ?? '');
 }
 
-function isDetailObject(value) {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-/**
- * 把单条审计日志的 other（AuditOther JSON）拆解为详情弹窗可渲染的字段组。
- * 对应新版 audit/lib/audit-details.ts 的简化移植：
- * - op: { action, params }
- * - admin_info: 操作者（admin_id/admin_username/admin_role/auth_method）+
- *   扩展字段（request_policy / quota_saturation / task_plugin 等，字段要全）
- * - audit_info: method/route/status/success
- * - extra: 其余全部透传展示
- */
-export function buildAuditDetails(entry = {}) {
-  const metadata = isDetailObject(entry.other) ? entry.other : {};
-  const op = isDetailObject(metadata.op) ? metadata.op : null;
-  const opParams = isDetailObject(op?.params) ? { ...op.params } : {};
-  const admin = isDetailObject(metadata.admin_info)
-    ? metadata.admin_info
-    : null;
-  const auditInfo = isDetailObject(metadata.audit_info)
+/** Keep all admin/root extension fields, including billing and plugin metadata. */
+export function buildAuditDetails(entry: AuditLogEntry = {}): AuditDetails {
+  const metadata = isObject(entry.other) ? entry.other : {};
+  const op = isObject(metadata.op) ? metadata.op : null;
+  const opParams = isObject(op?.params) ? { ...op.params } : {};
+  const admin = isObject(metadata.admin_info) ? metadata.admin_info : null;
+  const auditInfo = isAuditInfo(metadata.audit_info)
     ? metadata.audit_info
     : null;
-  const rootInfo = isDetailObject(metadata.root_info)
-    ? metadata.root_info
-    : null;
-
-  const actorName = admin?.admin_username || entry.username || '';
+  const rootInfo = isObject(metadata.root_info) ? metadata.root_info : null;
+  const actorName = auditText(admin?.admin_username) || entry.username || '';
   const actorId = admin?.admin_id ?? entry.user_id;
   let actor = actorName;
-  if (actorId !== undefined && actorId !== null && actorId !== '') {
-    actor = actorName ? `${actorName} (ID: ${actorId})` : `ID: ${actorId}`;
-  }
-
-  // admin_info 中除身份字段之外的扩展字段（request_policy、quota_saturation、
-  // task_plugin 等）全部保留展示，避免漏字段。
-  const adminExtra = {};
+  if (actorId !== undefined && actorId !== null && actorId !== '')
+    actor = actorName
+      ? `${actorName} (ID: ${serviceText(actorId)})`
+      : `ID: ${serviceText(actorId)}`;
+  const adminExtra: Record<string, unknown> = {};
   if (admin) {
     for (const [key, value] of Object.entries(admin)) {
       if (
         !['admin_id', 'admin_username', 'admin_role', 'auth_method'].includes(
           key,
         )
-      ) {
+      )
         adminExtra[key] = value;
-      }
     }
   }
-
-  // params 展开为键值字段（op 专用参数），跳过已单独展示的目标字段
   const fields = Object.entries(opParams)
     .filter(([key]) => !['id', 'name', 'username'].includes(key))
     .map(([key, value]) => ({ label: key, value }));
-
-  const extra = {};
+  const extra: AuditDetails['extra'] = {};
   for (const [key, value] of Object.entries(metadata)) {
-    if (['op', 'admin_info', 'audit_info', 'root_info'].includes(key)) continue;
-    extra[key] = value;
+    if (!['op', 'admin_info', 'audit_info', 'root_info'].includes(key))
+      extra[key] = value;
   }
-  if (rootInfo) {
-    extra.root_info = rootInfo;
-  }
-  if (Object.keys(adminExtra).length) {
-    extra.admin_info = adminExtra;
-  }
-
+  if (rootInfo) extra.root_info = rootInfo;
+  if (Object.keys(adminExtra).length) extra.admin_info = adminExtra;
+  const targetId = opParams.target_user_id;
+  let targetUser = '';
+  if (targetId !== undefined && targetId !== null && targetId !== '')
+    targetUser = opParams.username
+      ? `${serviceText(opParams.username)} (ID: ${serviceText(targetId)})`
+      : `ID: ${serviceText(targetId)}`;
   return {
-    action: op?.action || entry.action || '',
-    summary: entry.content || op?.action || entry.action || '',
+    action: auditText(op?.action) || entry.action || '',
+    summary: entry.content || auditText(op?.action) || entry.action || '',
     actor,
-    actorRole: AUDIT_ROLE_NAMES[entry.actor_role] || '',
-    authentication: admin?.auth_method || entry.auth_method || '',
+    targetUser,
+    actorRole: AUDIT_ROLE_NAMES[String(entry.actor_role)] || '',
+    authentication: auditText(admin?.auth_method) || entry.auth_method || '',
     paramsFields: fields,
     auditInfo,
     extra,
@@ -203,65 +303,72 @@ export function buildAuditDetails(entry = {}) {
   };
 }
 
-/** 插件平台名（admin_info.task_plugin 或 root_info.task_plugin 的 name/key/version） */
-export function describeAuditTaskPlugin(entry = {}) {
-  const metadata = isDetailObject(entry.other) ? entry.other : {};
-  const admin = isDetailObject(metadata.admin_info)
-    ? metadata.admin_info
-    : null;
-  const root = isDetailObject(metadata.root_info) ? metadata.root_info : null;
+export function describeAuditTaskPlugin(
+  entry: AuditLogEntry = {},
+): { key: string; name: string; version: string; platform: string } | null {
+  const metadata = isObject(entry.other) ? entry.other : {};
+  const admin = isObject(metadata.admin_info) ? metadata.admin_info : null;
+  const root = isObject(metadata.root_info) ? metadata.root_info : null;
   const plugin = admin?.task_plugin || root?.task_plugin || null;
-  if (!plugin || typeof plugin !== 'object') return null;
+  if (!isObject(plugin)) return null;
   return {
-    key: plugin.key ?? '',
-    name: plugin.name ?? plugin.key ?? '',
-    version: plugin.version ?? '',
-    platform: plugin.platform ?? plugin.name ?? plugin.key ?? '',
+    key: auditText(plugin.key),
+    name: auditText(plugin.name ?? plugin.key),
+    version: auditText(plugin.version),
+    platform: auditText(plugin.platform ?? plugin.name ?? plugin.key),
   };
 }
 
-/**
- * 列表页直接从 other 提取高频字段，避免每次点开详情才能看到操作码/验证方式等。
- * 兼容 other 为对象或 JSON 字符串两种形态。
- */
-export function getAuditListFields(entry = {}) {
-  let metadata = entry.other;
-  if (typeof metadata === 'string') {
+/** List metadata accepts both structured AuditOther and legacy JSON text. */
+export function getAuditListFields(entry: AuditLogEntry = {}) {
+  let raw: unknown = entry.other;
+  if (typeof raw === 'string') {
     try {
-      metadata = JSON.parse(metadata);
+      raw = JSON.parse(raw);
     } catch {
-      metadata = {};
+      raw = {};
     }
   }
-  if (!isDetailObject(metadata)) {
-    metadata = {};
-  }
-  const op = isDetailObject(metadata.op) ? metadata.op : {};
-  const params = isDetailObject(op.params) ? op.params : {};
-  const admin = isDetailObject(metadata.admin_info) ? metadata.admin_info : {};
-  const auditInfo = isDetailObject(metadata.audit_info)
-    ? metadata.audit_info
-    : {};
-  const pick = (...keys) => {
+  const metadata = isObject(raw) ? raw : {};
+  const op = isObject(metadata.op) ? metadata.op : {};
+  const params = isObject(op.params) ? op.params : {};
+  const admin = isObject(metadata.admin_info) ? metadata.admin_info : {};
+  const auditInfo = isObject(metadata.audit_info) ? metadata.audit_info : {};
+  const pick = (...keys: string[]): string | number => {
     for (const key of keys) {
       const value = params[key];
-      if (value !== undefined && value !== null && value !== '') {
+      if (
+        (typeof value === 'string' && value !== '') ||
+        typeof value === 'number'
+      )
         return value;
-      }
     }
     return '';
   };
   return {
-    action: op.action || entry.action || '',
+    action: auditText(op.action) || entry.action || '',
     targetUserId: pick('target_user_id', 'user_id'),
-    verificationMethod: pick('verification_method') || admin.auth_method || '',
-    loginMethod: metadata.login_method || pick('method') || '',
+    verificationMethod:
+      pick('verification_method') ||
+      auditText(admin.auth_method) ||
+      entry.auth_method ||
+      '',
+    loginMethod: auditText(metadata.login_method) || pick('method') || '',
     provider: pick('provider'),
-    userAgent: metadata.user_agent || '',
-    requestMethod: auditInfo.method || '',
-    requestRoute: auditInfo.route || auditInfo.path || '',
-    status: auditInfo.status || '',
+    providerUserId: pick('provider_user_id'),
+    providerUsername: pick('provider_username'),
+    userAgent: auditText(metadata.user_agent) || entry.user_agent || '',
+    requestMethod: auditText(auditInfo.method) || entry.method || '',
+    requestRoute:
+      auditText(auditInfo.route) ||
+      auditText(auditInfo.path) ||
+      entry.route ||
+      '',
+    status:
+      (isNumber(auditInfo.status) ? auditInfo.status : 0) || entry.status || '',
     success:
-      typeof auditInfo.success === 'boolean' ? auditInfo.success : undefined,
+      typeof auditInfo.success === 'boolean'
+        ? auditInfo.success
+        : entry.success,
   };
 }

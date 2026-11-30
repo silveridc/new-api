@@ -27,7 +27,7 @@ import {
 } from '../pluginAccessFacts';
 
 // classic 用中文原文作 key，t 直接回显就能断言文案
-const t = (key) => key;
+const t = (key: string): string => key;
 
 describe('describePluginAllowedHosts', () => {
   it('joins the declared hosts verbatim', () => {

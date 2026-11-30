@@ -20,10 +20,15 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { useTokenKeys } from '../../hooks/chat/useTokenKeys';
 
-const chat2page = () => {
-  const { keys, chatLink, serverAddress, isLoading } = useTokenKeys();
+const Chat2Page = () => {
+  const tokenState = useTokenKeys();
+  const { keys, serverAddress } = tokenState;
+  const chatLink =
+    'chatLink' in tokenState && typeof tokenState.chatLink === 'string'
+      ? tokenState.chatLink
+      : undefined;
 
-  const comLink = (key) => {
+  const comLink = (key: string) => {
     if (!chatLink || !serverAddress || !key) return '';
     return `${chatLink}/#/?settings={"key":"sk-${key}","url":"${encodeURIComponent(serverAddress)}"}`;
   };
@@ -42,4 +47,4 @@ const chat2page = () => {
   );
 };
 
-export default chat2page;
+export default Chat2Page;

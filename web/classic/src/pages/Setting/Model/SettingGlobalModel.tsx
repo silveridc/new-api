@@ -17,26 +17,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
+import { Banner, Button, Col, Form, Row, Spin, Tag } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
-  Button,
-  Col,
-  Form,
-  Row,
-  Spin,
-  Banner,
-  Tag,
-  Divider,
-} from '@douyinfe/semi-ui';
-import {
-  compareObjects,
   API,
+  compareObjects,
   showError,
   showSuccess,
   showWarning,
   verifyJSON,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const thinkingExample = JSON.stringify(
   ['moonshotai/kimi-k2-thinking', 'kimi-k2-thinking'],
@@ -74,17 +73,25 @@ const defaultGlobalSettingInputs = {
   'general_setting.ping_interval_seconds': 60,
 };
 
-export default function SettingGlobalModel(props) {
+type GlobalModelFormValues = SettingsFormValues<
+  typeof defaultGlobalSettingInputs
+>;
+
+export default function SettingGlobalModel(props: SettingsPageProps) {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState(defaultGlobalSettingInputs);
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(defaultGlobalSettingInputs);
+  const [inputs, setInputs] = useState<GlobalModelFormValues>(
+    defaultGlobalSettingInputs,
+  );
+  const refForm = useRef<FormApi<GlobalModelFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<GlobalModelFormValues>(
+    defaultGlobalSettingInputs,
+  );
   const chatCompletionsToResponsesPolicyKey =
     'global.chat_completions_to_responses_policy';
 
-  const setChatCompletionsToResponsesPolicyValue = (value) => {
+  const setChatCompletionsToResponsesPolicyValue = (value: string) => {
     setInputs((prev) => ({
       ...prev,
       [chatCompletionsToResponsesPolicyKey]: value,
@@ -94,7 +101,10 @@ export default function SettingGlobalModel(props) {
     }
   };
 
-  const normalizeValueBeforeSave = (key, value) => {
+  const normalizeValueBeforeSave = (
+    key: keyof GlobalModelFormValues,
+    value: SettingsOptionValue | undefined,
+  ) => {
     if (key === 'global.thinking_model_blacklist') {
       const text = typeof value === 'string' ? value.trim() : '';
       return text === '' ? '[]' : value;
@@ -114,9 +124,9 @@ export default function SettingGlobalModel(props) {
         item.key,
         inputs[item.key],
       );
-      let value = String(normalizedValue);
+      const value = String(normalizedValue);
 
-      return API.put('/api/option/', {
+      return API.put<SettingsMutationResponse>('/api/option/', {
         key: item.key,
         value,
       });
@@ -125,13 +135,13 @@ export default function SettingGlobalModel(props) {
     Promise.all(requestQueue)
       .then((res) => {
         if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch(() => {
         showError(t('保存失败，请重试'));
@@ -142,17 +152,21 @@ export default function SettingGlobalModel(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (const key of Object.keys(defaultGlobalSettingInputs)) {
-      if (props.options[key] !== undefined) {
+    const currentInputs: GlobalModelFormValues = {};
+    for (const key in defaultGlobalSettingInputs) {
+      if (!isSettingsField(defaultGlobalSettingInputs, key)) continue;
+      if (
+        isSettingsField(defaultGlobalSettingInputs, key) &&
+        props.options[key] !== undefined
+      ) {
         let value = props.options[key];
         if (key === 'global.thinking_model_blacklist') {
           try {
             value =
               value && String(value).trim() !== ''
-                ? JSON.stringify(JSON.parse(value), null, 2)
+                ? JSON.stringify(JSON.parse(String(value)), null, 2)
                 : defaultGlobalSettingInputs[key];
-          } catch (error) {
+          } catch (_error) {
             value = defaultGlobalSettingInputs[key];
           }
         }
@@ -160,9 +174,9 @@ export default function SettingGlobalModel(props) {
           try {
             value =
               value && String(value).trim() !== ''
-                ? JSON.stringify(JSON.parse(value), null, 2)
+                ? JSON.stringify(JSON.parse(String(value)), null, 2)
                 : defaultGlobalSettingInputs[key];
-          } catch (error) {
+          } catch (_error) {
             value = defaultGlobalSettingInputs[key];
           }
         }
@@ -175,15 +189,15 @@ export default function SettingGlobalModel(props) {
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
     if (refForm.current) {
-      refForm.current.setValues(currentInputs);
+      refForm.current?.setValues(currentInputs);
     }
   }, [props.options]);
 
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<GlobalModelFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -214,7 +228,7 @@ export default function SettingGlobalModel(props) {
                   rows={4}
                   rules={[
                     {
-                      validator: (rule, value) => {
+                      validator: (_rule, value: string) => {
                         if (!value || value.trim() === '') return true;
                         return verifyJSON(value);
                       },
@@ -281,7 +295,7 @@ export default function SettingGlobalModel(props) {
                     rows={8}
                     rules={[
                       {
-                        validator: (rule, value) => {
+                        validator: (_rule, value: string) => {
                           if (!value || value.trim() === '') return true;
                           return verifyJSON(value);
                         },
@@ -338,12 +352,12 @@ export default function SettingGlobalModel(props) {
                         if (!raw || String(raw).trim() === '') return;
                         try {
                           const formatted = JSON.stringify(
-                            JSON.parse(raw),
+                            JSON.parse(String(raw)),
                             null,
                             2,
                           );
                           setChatCompletionsToResponsesPolicyValue(formatted);
-                        } catch (error) {
+                        } catch (_error) {
                           showError(t('不是合法的 JSON 字符串'));
                         }
                       }}

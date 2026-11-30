@@ -17,54 +17,68 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import { Button, Col, Form, Row, Spin, Typography } from '@douyinfe/semi-ui';
-import {
-  compareObjects,
-  API,
-  showError,
-  showSuccess,
-  showWarning,
-  parseHttpStatusCodeRules,
-} from '../../../helpers';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import HttpStatusCodeRulesInput from '../../../components/settings/HttpStatusCodeRulesInput';
 import {
+  API,
+  compareObjects,
+  parseHttpStatusCodeRules,
+  showError,
+  showSuccess,
+  showWarning,
+} from '../../../helpers';
+import {
   CHANNEL_TEST_MODES,
-  partitionOptionChanges,
-  saveRequestPolicyOptions,
   isChannelTestMode,
   normalizeChannelTestConcurrency,
+  partitionOptionChanges,
+  saveRequestPolicyOptions,
 } from '../../../services/requestPolicy';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const KEY_TEST_MODE = 'monitor_setting.channel_test_mode';
 const KEY_TEST_CONCURRENCY = 'monitor_setting.channel_test_concurrency';
 
-export default function SettingsMonitoring(props) {
+const DEFAULT_MONITORING_INPUTS = {
+  ChannelDisableThreshold: '',
+  QuotaRemindThreshold: '',
+  AutomaticDisableChannelEnabled: false,
+  AutomaticEnableChannelEnabled: false,
+  AutomaticDisableKeywords: '',
+  AutomaticDisableStatusCodes: '401',
+  AutomaticRetryStatusCodes:
+    '100-199,300-399,401-407,409-499,500-503,505-523,525-599',
+  'monitor_setting.auto_test_channel_enabled': false,
+  'monitor_setting.auto_test_channel_minutes': 10,
+  [KEY_TEST_MODE]: 'scheduled_all',
+  [KEY_TEST_CONCURRENCY]: 1,
+};
+type MonitoringFormValues = SettingsFormValues<
+  typeof DEFAULT_MONITORING_INPUTS
+>;
+
+export default function SettingsMonitoring(props: SettingsPageProps) {
   const { t } = useTranslation();
   const { Text } = Typography;
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    ChannelDisableThreshold: '',
-    QuotaRemindThreshold: '',
-    AutomaticDisableChannelEnabled: false,
-    AutomaticEnableChannelEnabled: false,
-    AutomaticDisableKeywords: '',
-    AutomaticDisableStatusCodes: '401',
-    AutomaticRetryStatusCodes:
-      '100-199,300-399,401-407,409-499,500-503,505-523,525-599',
-    'monitor_setting.auto_test_channel_enabled': false,
-    'monitor_setting.auto_test_channel_minutes': 10,
-    [KEY_TEST_MODE]: 'scheduled_all',
-    [KEY_TEST_CONCURRENCY]: 1,
-  });
-  const refForm = useRef();
-  const [inputsRow, setInputsRow] = useState(inputs);
+  const [inputs, setInputs] = useState<MonitoringFormValues>(
+    DEFAULT_MONITORING_INPUTS,
+  );
+  const refForm = useRef<FormApi<MonitoringFormValues> | null>(null);
+  const [inputsRow, setInputsRow] = useState<MonitoringFormValues>(inputs);
   const parsedAutoDisableStatusCodes = parseHttpStatusCodeRules(
-    inputs.AutomaticDisableStatusCodes || '',
+    String(inputs.AutomaticDisableStatusCodes || ''),
   );
   const parsedAutoRetryStatusCodes = parseHttpStatusCodeRules(
-    inputs.AutomaticRetryStatusCodes || '',
+    String(inputs.AutomaticRetryStatusCodes || ''),
   );
 
   function onSubmit() {
@@ -93,7 +107,7 @@ export default function SettingsMonitoring(props) {
       return showError(t('渠道测试模式不正确'));
     }
 
-    const optionEntries = {};
+    const optionEntries: Record<string, string> = {};
     for (const item of updateArray) {
       if (item.key === KEY_TEST_CONCURRENCY) {
         optionEntries[item.key] = String(
@@ -102,11 +116,14 @@ export default function SettingsMonitoring(props) {
       } else if (typeof inputs[item.key] === 'boolean') {
         optionEntries[item.key] = String(inputs[item.key]);
       } else {
-        const normalizedMap = {
+        const normalizedMap: Partial<
+          Record<keyof MonitoringFormValues, string>
+        > = {
           AutomaticDisableStatusCodes: parsedAutoDisableStatusCodes.normalized,
           AutomaticRetryStatusCodes: parsedAutoRetryStatusCodes.normalized,
         };
-        optionEntries[item.key] = normalizedMap[item.key] ?? inputs[item.key];
+        optionEntries[item.key] =
+          normalizedMap[item.key] ?? String(inputs[item.key]);
       }
     }
 
@@ -121,23 +138,28 @@ export default function SettingsMonitoring(props) {
       tasks.push(() => saveRequestPolicyOptions(policy));
     }
     for (const [key, value] of Object.entries(legacy)) {
-      tasks.push(() => API.put('/api/option/', { key, value }));
+      tasks.push(() =>
+        API.put<SettingsMutationResponse>('/api/option/', { key, value }),
+      );
     }
 
     setLoading(true);
     Promise.all(tasks.map((task) => task()))
       .then((res) => {
         if (tasks.length === 1) {
-          if (res.includes(undefined)) return;
+          if (res.some((response) => response === undefined)) return;
         } else if (tasks.length > 1) {
-          if (res.includes(undefined))
+          if (res.some((response) => response === undefined))
             return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
-        props.refresh();
+        void props.refresh?.();
       })
       .catch((error) => {
-        showError(error?.message || t('保存失败，请重试'));
+        showError(
+          (error instanceof Error ? error.message : '') ||
+            t('保存失败，请重试'),
+        );
       })
       .finally(() => {
         setLoading(false);
@@ -145,9 +167,9 @@ export default function SettingsMonitoring(props) {
   }
 
   useEffect(() => {
-    const currentInputs = {};
-    for (let key in props.options) {
-      if (Object.keys(inputs).includes(key)) {
+    const currentInputs: MonitoringFormValues = {};
+    for (const key in props.options) {
+      if (isSettingsField(inputs, key)) {
         currentInputs[key] = props.options[key];
       }
     }
@@ -158,14 +180,14 @@ export default function SettingsMonitoring(props) {
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
-    refForm.current.setValues(currentInputs);
+    refForm.current?.setValues(currentInputs);
   }, [props.options]);
 
   return (
     <>
       <Spin spinning={loading}>
-        <Form
-          values={inputs}
+        <Form<MonitoringFormValues>
+          initValues={inputs}
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
@@ -178,7 +200,7 @@ export default function SettingsMonitoring(props) {
                   size='default'
                   checkedText='｜'
                   uncheckedText='〇'
-                  onChange={(value) =>
+                  onChange={(value: boolean) =>
                     setInputs({
                       ...inputs,
                       'monitor_setting.auto_test_channel_enabled': value,
@@ -195,11 +217,12 @@ export default function SettingsMonitoring(props) {
                   extraText={t('每隔多少分钟测试一次所有通道')}
                   placeholder={''}
                   field={'monitor_setting.auto_test_channel_minutes'}
-                  onChange={(value) =>
+                  onChange={(value: string | number) =>
                     setInputs({
                       ...inputs,
-                      'monitor_setting.auto_test_channel_minutes':
-                        parseInt(value),
+                      'monitor_setting.auto_test_channel_minutes': parseInt(
+                        String(value),
+                      ),
                     })
                   }
                 />
@@ -219,8 +242,8 @@ export default function SettingsMonitoring(props) {
                       )}
                     </Text>
                   }
-                  onChange={(value) =>
-                    setInputs({ ...inputs, [KEY_TEST_MODE]: value })
+                  onChange={(value: unknown) =>
+                    setInputs({ ...inputs, [KEY_TEST_MODE]: String(value) })
                   }
                 />
               </Col>
@@ -232,10 +255,10 @@ export default function SettingsMonitoring(props) {
                   min={1}
                   max={32}
                   extraText={t('并发测试渠道时的最大并发数（1-32）。')}
-                  onChange={(value) =>
+                  onChange={(value: string | number) =>
                     setInputs({
                       ...inputs,
-                      [KEY_TEST_CONCURRENCY]: parseInt(value) || 1,
+                      [KEY_TEST_CONCURRENCY]: parseInt(String(value)) || 1,
                     })
                   }
                 />
@@ -253,7 +276,7 @@ export default function SettingsMonitoring(props) {
                   )}
                   placeholder={''}
                   field={'ChannelDisableThreshold'}
-                  onChange={(value) =>
+                  onChange={(value: string | number) =>
                     setInputs({
                       ...inputs,
                       ChannelDisableThreshold: String(value),
@@ -270,7 +293,7 @@ export default function SettingsMonitoring(props) {
                   extraText={t('低于此额度时将发送邮件提醒用户')}
                   placeholder={''}
                   field={'QuotaRemindThreshold'}
-                  onChange={(value) =>
+                  onChange={(value: string | number) =>
                     setInputs({
                       ...inputs,
                       QuotaRemindThreshold: String(value),
@@ -287,7 +310,7 @@ export default function SettingsMonitoring(props) {
                   size='default'
                   checkedText='｜'
                   uncheckedText='〇'
-                  onChange={(value) => {
+                  onChange={(value: boolean) => {
                     setInputs({
                       ...inputs,
                       AutomaticDisableChannelEnabled: value,
@@ -302,7 +325,7 @@ export default function SettingsMonitoring(props) {
                   size='default'
                   checkedText='｜'
                   uncheckedText='〇'
-                  onChange={(value) =>
+                  onChange={(value: boolean) =>
                     setInputs({
                       ...inputs,
                       AutomaticEnableChannelEnabled: value,
@@ -320,7 +343,7 @@ export default function SettingsMonitoring(props) {
                     '支持填写单个状态码或范围（含首尾），使用逗号分隔',
                   )}
                   field={'AutomaticDisableStatusCodes'}
-                  onChange={(value) =>
+                  onChange={(value: string) =>
                     setInputs({ ...inputs, AutomaticDisableStatusCodes: value })
                   }
                   parsed={parsedAutoDisableStatusCodes}
@@ -333,7 +356,7 @@ export default function SettingsMonitoring(props) {
                     '支持填写单个状态码或范围（含首尾），使用逗号分隔；504 和 524 始终不重试，不受此处配置影响',
                   )}
                   field={'AutomaticRetryStatusCodes'}
-                  onChange={(value) =>
+                  onChange={(value: string) =>
                     setInputs({ ...inputs, AutomaticRetryStatusCodes: value })
                   }
                   parsed={parsedAutoRetryStatusCodes}
@@ -347,7 +370,7 @@ export default function SettingsMonitoring(props) {
                   )}
                   field={'AutomaticDisableKeywords'}
                   autosize={{ minRows: 6, maxRows: 12 }}
-                  onChange={(value) =>
+                  onChange={(value: string) =>
                     setInputs({ ...inputs, AutomaticDisableKeywords: value })
                   }
                 />

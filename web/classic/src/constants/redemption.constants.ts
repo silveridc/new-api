@@ -21,7 +21,7 @@ export const REDEMPTION_STATUS = {
   UNUSED: 1, // Unused
   DISABLED: 2, // Disabled
   USED: 3, // Used
-};
+} as const;
 
 // Redemption code status display mapping
 export const REDEMPTION_STATUS_MAP = {
@@ -44,4 +44,4 @@ export const REDEMPTION_ACTIONS = {
   DELETE: 'delete',
   ENABLE: 'enable',
   DISABLE: 'disable',
-};
+} as const;

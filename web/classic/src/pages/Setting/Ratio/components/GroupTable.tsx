@@ -1,31 +1,43 @@
-import React, { useState, useCallback, useMemo, useRef } from 'react';
+import { IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import {
   Button,
+  Checkbox,
   Input,
   InputNumber,
-  Checkbox,
-  Typography,
   Popconfirm,
+  Typography,
 } from '@douyinfe/semi-ui';
-import { IconPlus, IconDelete } from '@douyinfe/semi-icons';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { SetStateAction } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import CardTable from '../../../../components/common/ui/CardTable';
+import { isObject } from '../../../../services/dto';
+import type { SettingsOptionValue } from '../../../../types/settings-pages';
+import type { GroupTableRow } from '../../../../types/settings-pricing';
 
 const { Text } = Typography;
 
 let _idCounter = 0;
 const uid = () => `gr_${++_idCounter}`;
 
-function parseJSON(str, fallback) {
-  if (!str || !str.trim()) return fallback;
+function parseJSON(
+  str: SettingsOptionValue | undefined,
+  fallback: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!str || !String(str).trim()) return fallback;
   try {
-    return JSON.parse(str);
+    const value: unknown = JSON.parse(String(str));
+    return isObject(value) ? value : fallback;
   } catch {
     return fallback;
   }
 }
 
-function buildRows(groupRatioStr, userUsableGroupsStr) {
+function buildRows(
+  groupRatioStr: SettingsOptionValue | undefined,
+  userUsableGroupsStr: SettingsOptionValue | undefined,
+): GroupTableRow[] {
   const ratioMap = parseJSON(groupRatioStr, {});
   const usableMap = parseJSON(userUsableGroupsStr, {});
 
@@ -37,15 +49,18 @@ function buildRows(groupRatioStr, userUsableGroupsStr) {
   return Array.from(allNames).map((name) => ({
     _id: uid(),
     name,
-    ratio: ratioMap[name] ?? 1,
+    ratio:
+      typeof ratioMap[name] === 'string' || typeof ratioMap[name] === 'number'
+        ? ratioMap[name]
+        : 1,
     selectable: name in usableMap,
-    description: usableMap[name] ?? '',
+    description: typeof usableMap[name] === 'string' ? usableMap[name] : '',
   }));
 }
 
-export function serializeGroupTable(rows) {
-  const groupRatio = {};
-  const userUsableGroups = {};
+export function serializeGroupTable(rows: GroupTableRow[]) {
+  const groupRatio: Record<string, number | string> = {};
+  const userUsableGroups: Record<string, string> = {};
 
   rows.forEach((row) => {
     if (!row.name) return;
@@ -61,7 +76,15 @@ export function serializeGroupTable(rows) {
   };
 }
 
-export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
+export default function GroupTable({
+  groupRatio,
+  userUsableGroups,
+  onChange,
+}: {
+  groupRatio?: SettingsOptionValue;
+  userUsableGroups?: SettingsOptionValue;
+  onChange?: (value: { GroupRatio: string; UserUsableGroups: string }) => void;
+}) {
   const { t } = useTranslation();
 
   const [rows, setRows] = useState(() =>
@@ -74,7 +97,7 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const emitAndSet = useCallback((updater) => {
+  const emitAndSet = useCallback((updater: SetStateAction<GroupTableRow[]>) => {
     setRows((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
       onChangeRef.current?.(serializeGroupTable(next));
@@ -83,7 +106,11 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
   }, []);
 
   const updateRow = useCallback(
-    (id, field, value) => {
+    <Key extends keyof GroupTableRow>(
+      id: string,
+      field: Key,
+      value: GroupTableRow[Key],
+    ) => {
       emitAndSet((prev) =>
         prev.map((r) => (r._id === id ? { ...r, [field]: value } : r)),
       );
@@ -114,7 +141,7 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
   }, [emitAndSet]);
 
   const removeRow = useCallback(
-    (id) => {
+    (id: string) => {
       emitAndSet((prev) => prev.filter((r) => r._id !== id));
     },
     [emitAndSet],
@@ -123,7 +150,7 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
   const groupNames = useMemo(() => rows.map((r) => r.name), [rows]);
 
   const duplicateNames = useMemo(() => {
-    const counts = {};
+    const counts: Record<string, number> = {};
     groupNames.forEach((n) => {
       counts[n] = (counts[n] || 0) + 1;
     });
@@ -135,18 +162,18 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
   const duplicateNamesRef = useRef(duplicateNames);
   duplicateNamesRef.current = duplicateNames;
 
-  const columns = useMemo(
+  const columns = useMemo<ColumnProps<GroupTableRow>[]>(
     () => [
       {
         title: t('分组名称'),
         dataIndex: 'name',
         key: 'name',
         width: 180,
-        render: (_, record) => (
+        render: (_: unknown, record) => (
           <Input
             size='small'
             value={record.name}
-            status={
+            validateStatus={
               duplicateNamesRef.current.has(record.name) ? 'warning' : undefined
             }
             onChange={(v) => updateRow(record._id, 'name', v)}
@@ -158,7 +185,7 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
         dataIndex: 'ratio',
         key: 'ratio',
         width: 120,
-        render: (_, record) => (
+        render: (_: unknown, record) => (
           <InputNumber
             size='small'
             min={0}
@@ -175,11 +202,11 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
         key: 'selectable',
         width: 90,
         align: 'center',
-        render: (_, record) => (
+        render: (_: unknown, record) => (
           <Checkbox
             checked={record.selectable}
             onChange={(e) =>
-              updateRow(record._id, 'selectable', e.target.checked)
+              updateRow(record._id, 'selectable', Boolean(e.target.checked))
             }
           />
         ),
@@ -188,7 +215,7 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
         title: t('描述'),
         dataIndex: 'description',
         key: 'description',
-        render: (_, record) =>
+        render: (_: unknown, record) =>
           record.selectable ? (
             <Input
               size='small'
@@ -206,7 +233,7 @@ export default function GroupTable({ groupRatio, userUsableGroups, onChange }) {
         title: '',
         key: 'actions',
         width: 50,
-        render: (_, record) => (
+        render: (_: unknown, record) => (
           <Popconfirm
             title={t('确认删除该分组？')}
             onConfirm={() => removeRow(record._id)}

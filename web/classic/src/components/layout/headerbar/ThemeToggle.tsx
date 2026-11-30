@@ -22,10 +22,24 @@ import { Button, Dropdown } from '@douyinfe/semi-ui';
 import { Sun, Moon, Monitor } from 'lucide-react';
 import { useActualTheme } from '../../../context/Theme';
 
-const ThemeToggle = ({ theme, onThemeToggle, t }) => {
+import type { ThemeMode, ThemeToggleProps } from '../../../types/auth-layout';
+
+const ThemeToggle = ({
+  theme,
+  onThemeToggle,
+  t,
+}: ThemeToggleProps): React.JSX.Element => {
   const actualTheme = useActualTheme();
 
-  const themeOptions = useMemo(
+  const themeOptions = useMemo<
+    {
+      key: ThemeMode;
+      icon: React.JSX.Element;
+      buttonIcon: React.JSX.Element;
+      label: string;
+      description: string;
+    }[]
+  >(
     () => [
       {
         key: 'light',
@@ -52,7 +66,7 @@ const ThemeToggle = ({ theme, onThemeToggle, t }) => {
     [t],
   );
 
-  const getItemClassName = (isSelected) =>
+  const getItemClassName = (isSelected: boolean): string =>
     isSelected
       ? '!bg-semi-color-primary-light-default !font-semibold'
       : 'hover:!bg-semi-color-fill-1';

@@ -17,37 +17,59 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
-import {
-  Button,
-  Space,
-  Table,
-  Form,
-  Typography,
-  Empty,
-  Divider,
-  Modal,
-  Switch,
-  Tooltip,
-} from '@douyinfe/semi-ui';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import { Plus, Edit, Trash2, Save, HelpCircle } from 'lucide-react';
-import { API, showError, showSuccess } from '../../../helpers';
+import {
+  Button,
+  Divider,
+  Empty,
+  Form,
+  Modal,
+  Space,
+  Switch,
+  Table,
+  Tooltip,
+  Typography,
+} from '@douyinfe/semi-ui';
+import type {
+  ColumnProps,
+  RowSelection,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import { Edit, HelpCircle, Plus, Save, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { API, showError, showSuccess } from '../../../helpers';
+import { isObject } from '../../../services/dto';
+import type {
+  DashboardFaq,
+  SettingsMutationResponse,
+  SettingsOptionValue,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
-const SettingsFAQ = ({ options, refresh }) => {
+function isDashboardFaq(
+  value: unknown,
+): value is Omit<DashboardFaq, 'id'> & { id?: number } {
+  return (
+    isObject(value) &&
+    (value.id === undefined || typeof value.id === 'number') &&
+    typeof value.question === 'string' &&
+    typeof value.answer === 'string'
+  );
+}
+
+const SettingsFAQ = ({ options, refresh }: SettingsPageProps) => {
   const { t } = useTranslation();
 
-  const [faqList, setFaqList] = useState([]);
+  const [faqList, setFaqList] = useState<DashboardFaq[]>([]);
   const [showFaqModal, setShowFaqModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deletingFaq, setDeletingFaq] = useState(null);
-  const [editingFaq, setEditingFaq] = useState(null);
+  const [deletingFaq, setDeletingFaq] = useState<DashboardFaq | null>(null);
+  const [editingFaq, setEditingFaq] = useState<DashboardFaq | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
@@ -57,17 +79,19 @@ const SettingsFAQ = ({ options, refresh }) => {
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<(string | number)[]>(
+    [],
+  );
 
   // 面板启用状态
   const [panelEnabled, setPanelEnabled] = useState(true);
 
-  const columns = [
+  const columns: ColumnProps<DashboardFaq>[] = [
     {
       title: t('问题标题'),
       dataIndex: 'question',
       key: 'question',
-      render: (text) => (
+      render: (text: string) => (
         <Tooltip content={text} showArrow>
           <div
             style={{
@@ -87,7 +111,7 @@ const SettingsFAQ = ({ options, refresh }) => {
       title: t('回答内容'),
       dataIndex: 'answer',
       key: 'answer',
-      render: (text) => (
+      render: (text: string) => (
         <Tooltip content={text} showArrow>
           <div
             style={{
@@ -108,7 +132,7 @@ const SettingsFAQ = ({ options, refresh }) => {
       key: 'action',
       fixed: 'right',
       width: 150,
-      render: (text, record) => (
+      render: (text: string, record) => (
         <Space>
           <Button
             icon={<Edit size={14} />}
@@ -133,15 +157,15 @@ const SettingsFAQ = ({ options, refresh }) => {
     },
   ];
 
-  const updateOption = async (key, value) => {
-    const res = await API.put('/api/option/', {
+  const updateOption = async (key: string, value: string) => {
+    const res = await API.put<SettingsMutationResponse>('/api/option/', {
       key,
       value,
     });
     const { success, message } = res.data;
     if (success) {
       showSuccess('常见问答已更新');
-      if (refresh) refresh();
+      if (refresh) void refresh();
     } else {
       showError(message);
     }
@@ -170,7 +194,7 @@ const SettingsFAQ = ({ options, refresh }) => {
     setShowFaqModal(true);
   };
 
-  const handleEditFaq = (faq) => {
+  const handleEditFaq = (faq: DashboardFaq) => {
     setEditingFaq(faq);
     setFaqForm({
       question: faq.question,
@@ -179,7 +203,7 @@ const SettingsFAQ = ({ options, refresh }) => {
     setShowFaqModal(true);
   };
 
-  const handleDeleteFaq = (faq) => {
+  const handleDeleteFaq = (faq: DashboardFaq) => {
     setDeletingFaq(faq);
     setShowDeleteModal(true);
   };
@@ -195,7 +219,7 @@ const SettingsFAQ = ({ options, refresh }) => {
     setDeletingFaq(null);
   };
 
-  const handleSaveFaq = async () => {
+  const handleSaveFaq = () => {
     if (!faqForm.question || !faqForm.answer) {
       showError('请填写完整的问答信息');
       return;
@@ -227,21 +251,23 @@ const SettingsFAQ = ({ options, refresh }) => {
           : '问答已添加，请及时点击“保存设置”进行保存',
       );
     } catch (error) {
-      showError('操作失败: ' + error.message);
+      showError(
+        '操作失败: ' + (error instanceof Error ? error.message : String(error)),
+      );
     } finally {
       setModalLoading(false);
     }
   };
 
-  const parseFAQ = (faqStr) => {
+  const parseFAQ = (faqStr: SettingsOptionValue | undefined) => {
     if (!faqStr) {
       setFaqList([]);
       return;
     }
 
     try {
-      const parsed = JSON.parse(faqStr);
-      const list = Array.isArray(parsed) ? parsed : [];
+      const parsed: unknown = JSON.parse(String(faqStr));
+      const list = Array.isArray(parsed) ? parsed.filter(isDashboardFaq) : [];
       // 确保每个项目都有id
       const listWithIds = list.map((item, index) => ({
         ...item,
@@ -269,22 +295,22 @@ const SettingsFAQ = ({ options, refresh }) => {
     );
   }, [options['console_setting.faq_enabled']]);
 
-  const handleToggleEnabled = async (checked) => {
+  const handleToggleEnabled = async (checked: boolean) => {
     const newValue = checked ? 'true' : 'false';
     try {
-      const res = await API.put('/api/option/', {
+      const res = await API.put<SettingsMutationResponse>('/api/option/', {
         key: 'console_setting.faq_enabled',
         value: newValue,
       });
       if (res.data.success) {
         setPanelEnabled(checked);
         showSuccess(t('设置已保存'));
-        refresh?.();
+        void refresh?.();
       } else {
         showError(res.data.message);
       }
     } catch (err) {
-      showError(err.message);
+      showError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -344,7 +370,9 @@ const SettingsFAQ = ({ options, refresh }) => {
           </Button>
           <Button
             icon={<Save size={14} />}
-            onClick={submitFAQ}
+            onClick={() => {
+              void submitFAQ();
+            }}
             loading={loading}
             disabled={!hasChanges}
             type='secondary'
@@ -356,7 +384,12 @@ const SettingsFAQ = ({ options, refresh }) => {
 
         {/* 启用开关 */}
         <div className='order-1 md:order-2 flex items-center gap-2'>
-          <Switch checked={panelEnabled} onChange={handleToggleEnabled} />
+          <Switch
+            checked={panelEnabled}
+            onChange={(checked) => {
+              void handleToggleEnabled(checked);
+            }}
+          />
           <Text>{panelEnabled ? t('已启用') : t('已禁用')}</Text>
         </div>
       </div>
@@ -370,12 +403,12 @@ const SettingsFAQ = ({ options, refresh }) => {
     return faqList.slice(startIndex, endIndex);
   };
 
-  const rowSelection = {
+  const rowSelection: RowSelection<DashboardFaq> = {
     selectedRowKeys,
-    onChange: (selectedRowKeys, selectedRows) => {
-      setSelectedRowKeys(selectedRowKeys);
+    onChange: (selectedRowKeys, _selectedRows) => {
+      setSelectedRowKeys(selectedRowKeys ?? []);
     },
-    onSelect: (record, selected, selectedRows) => {
+    onSelect: (record, selected, _selectedRows) => {
       console.log(`选择行: ${selected}`, record);
     },
     onSelectAll: (selected, selectedRows) => {
@@ -383,7 +416,7 @@ const SettingsFAQ = ({ options, refresh }) => {
     },
     getCheckboxProps: (record) => ({
       disabled: false,
-      name: record.id,
+      name: String(record.id),
     }),
   };
 
@@ -402,12 +435,12 @@ const SettingsFAQ = ({ options, refresh }) => {
             total: faqList.length,
             showSizeChanger: true,
             showQuickJumper: true,
-            pageSizeOptions: ['5', '10', '20', '50'],
+            pageSizeOpts: [5, 10, 20, 50],
             onChange: (page, size) => {
               setCurrentPage(page);
               setPageSize(size);
             },
-            onShowSizeChange: (current, size) => {
+            onPageSizeChange: (size: number) => {
               setCurrentPage(1);
               setPageSize(size);
             },
@@ -440,7 +473,7 @@ const SettingsFAQ = ({ options, refresh }) => {
         confirmLoading={modalLoading}
         width={800}
       >
-        <Form
+        <Form<Omit<DashboardFaq, 'id'>>
           layout='vertical'
           initValues={faqForm}
           key={editingFaq ? editingFaq.id : 'new'}
@@ -475,7 +508,6 @@ const SettingsFAQ = ({ options, refresh }) => {
         }}
         okText={t('确认删除')}
         cancelText={t('取消')}
-        type='warning'
         okButtonProps={{
           type: 'danger',
           theme: 'solid',

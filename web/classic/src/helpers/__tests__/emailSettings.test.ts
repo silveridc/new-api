@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { describe, it, expect } from 'vitest';
 
 import { buildEmailOptionWrites } from '../emailSettings';
+import type { EmailOptionWrite } from '../emailSettings';
 
 const smtp = {
   EmailProvider: 'smtp',
@@ -32,7 +33,8 @@ const smtp = {
   ResendFrom: 'notify@example.com',
 };
 const resend = { ...smtp, EmailProvider: 'resend' };
-const keys = (writes) => writes.map((opt) => opt.key);
+const keys = (writes: EmailOptionWrite[]): string[] =>
+  writes.map((opt) => opt.key);
 
 describe('buildEmailOptionWrites', () => {
   it('sends only the changed SMTP fields', () => {

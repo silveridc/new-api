@@ -21,7 +21,11 @@ import { useState, useCallback } from 'react';
 
 const KEY = 'default_collapse_sidebar';
 
-export const useSidebarCollapsed = () => {
+export const useSidebarCollapsed = (): [
+  boolean,
+  () => void,
+  (value: boolean) => void,
+] => {
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem(KEY) === 'true',
   );
@@ -34,7 +38,7 @@ export const useSidebarCollapsed = () => {
     });
   }, []);
 
-  const set = useCallback((value) => {
+  const set = useCallback((value: boolean) => {
     setCollapsed(value);
     localStorage.setItem(KEY, value.toString());
   }, []);

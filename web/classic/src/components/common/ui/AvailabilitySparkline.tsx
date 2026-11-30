@@ -27,7 +27,20 @@ import {
   successRateColor,
 } from '../../../services/performance';
 
+import type { buildAvailabilityPoints } from '../../../services/performance';
+
 const { Text } = Typography;
+
+export interface AvailabilitySparklineProps {
+  points?: ReturnType<typeof buildAvailabilityPoints>;
+  size?: 'sm' | 'md';
+  overall?: number | string | null;
+  showOverall?: boolean;
+  emptyLabel?: React.ReactNode;
+  label?: string;
+  className?: string;
+  style?: React.CSSProperties;
+}
 
 /**
  * 成功率迷你柱图：一小时一根柱子，颜色按成功率分级，成功率越低柱子越矮。
@@ -48,7 +61,7 @@ const AvailabilitySparkline = ({
   label,
   className,
   style,
-}) => {
+}: AvailabilitySparklineProps): React.ReactElement => {
   const { height, barWidth, gap } = SIZES[size] || SIZES.md;
   const samples = Array.isArray(points) ? points : [];
 

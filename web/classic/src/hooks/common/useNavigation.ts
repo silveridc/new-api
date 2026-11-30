@@ -18,11 +18,20 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useMemo } from 'react';
+import type { TFunction } from 'i18next';
+import type {
+  HeaderNavModules,
+  MainNavLink,
+} from '../../types/dashboard-hooks';
 
-export const useNavigation = (t, docsLink, headerNavModules) => {
+export const useNavigation = (
+  t: TFunction,
+  docsLink: string,
+  headerNavModules: HeaderNavModules | null,
+): { mainNavLinks: MainNavLink[] } => {
   const mainNavLinks = useMemo(() => {
     // 默认配置，如果没有传入配置则显示所有模块
-    const defaultModules = {
+    const defaultModules: HeaderNavModules = {
       home: true,
       console: true,
       pricing: true,
@@ -35,7 +44,7 @@ export const useNavigation = (t, docsLink, headerNavModules) => {
     // 使用传入的配置或默认配置
     const modules = headerNavModules || defaultModules;
 
-    const allLinks = [
+    const allLinks: MainNavLink[] = [
       {
         text: t('首页'),
         itemKey: 'home',
@@ -80,15 +89,18 @@ export const useNavigation = (t, docsLink, headerNavModules) => {
       }
       if (link.itemKey === 'pricing') {
         // 支持新的pricing配置格式
-        return typeof modules.pricing === 'object'
-          ? modules.pricing.enabled
-          : modules.pricing;
+        const pricing = modules.pricing;
+        return pricing !== null && typeof pricing === 'object'
+          ? Boolean('enabled' in pricing && pricing.enabled)
+          : Boolean(pricing);
       }
       if (link.itemKey === 'rankings') {
         // 新版逻辑（web/src/hooks/use-top-nav-links.ts）：rankings 为对象格式
         // { enabled, requireAuth }，未显式关闭则展示；兼容 boolean 配置。
         const module = modules.rankings;
-        if (module && typeof module === 'object') return module.enabled !== false;
+        if (module && typeof module === 'object') {
+          return !('enabled' in module) || module.enabled !== false;
+        }
         return module !== false;
       }
       return modules[link.itemKey] === true;

@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 // Empty-state copy and illustration follow PPanel's empty component
 // (GPL-3.0-or-later), adapted here for the classic frontend.
 import React, { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 export const EMPTY_STATE_TIPS = [
@@ -35,12 +36,13 @@ export const EMPTY_STATE_TIPS = [
   'This empty space is waiting for its protagonist to take the stage!',
 ];
 
-const EmptyState = ({ description }) => {
+export interface EmptyStateProps {
+  description?: ReactNode;
+}
+
+const EmptyState = ({ description }: EmptyStateProps): React.ReactElement => {
   const { t } = useTranslation();
-  const messages = useMemo(
-    () => EMPTY_STATE_TIPS.map((tip) => t(tip)),
-    [t],
-  );
+  const messages = useMemo(() => EMPTY_STATE_TIPS.map((tip) => t(tip)), [t]);
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
@@ -60,7 +62,14 @@ const EmptyState = ({ description }) => {
         aria-hidden='true'
       >
         <g fill='none' fillRule='evenodd' transform='translate(0 1)'>
-          <ellipse cx='32' cy='33' fill='currentColor' opacity={0.35} rx='32' ry='7' />
+          <ellipse
+            cx='32'
+            cy='33'
+            fill='currentColor'
+            opacity={0.35}
+            rx='32'
+            ry='7'
+          />
           <g fillRule='nonzero' stroke='currentColor' strokeOpacity={0.45}>
             <path d='M55 12.76L44.854 1.258C44.367.474 43.656 0 42.907 0H21.093c-.749 0-1.46.474-1.947 1.257L9 12.761V22h46v-9.24z' />
             <path

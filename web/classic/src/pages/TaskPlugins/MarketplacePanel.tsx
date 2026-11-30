@@ -16,6 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 import React, { useEffect, useMemo, useState } from 'react';
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+import type { MarketplaceSource } from '../../services/taskPlugins';
+import type {
+  MarketplaceIndex,
+  PluginInstallStatus,
+} from '../../services/taskPluginsMarketplace';
+import type {
+  MarketplaceInstallTarget,
+  MarketplacePanelProps,
+  MarketplaceSourcesModalProps,
+} from '../../types/task-plugins-pages';
+import { taskPluginErrorMessage } from '../../types/task-plugins-pages';
 import { useTranslation } from 'react-i18next';
 import {
   Banner,
@@ -38,6 +50,7 @@ import {
 } from '../../services/taskPlugins';
 import {
   computeSourceSha256,
+  PluginSourceFetchError,
   deriveInstallState,
   fetchPluginSourceText,
   findMarketplaceVersion,
@@ -53,8 +66,8 @@ export const MarketplaceSourcesModal = ({
   onClose,
   onSaved,
   t,
-}) => {
-  const [sources, setSources] = useState([]);
+}: MarketplaceSourcesModalProps) => {
+  const [sources, setSources] = useState<MarketplaceSource[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -64,7 +77,7 @@ export const MarketplaceSourcesModal = ({
     setLoading(true);
     listMarketplaceSources()
       .then((list) => setSources(list.map((item) => ({ ...item }))))
-      .catch((err) => setError(err.message))
+      .catch((err) => setError(taskPluginErrorMessage(err)))
       .finally(() => setLoading(false));
   }, [visible]);
 
@@ -81,7 +94,7 @@ export const MarketplaceSourcesModal = ({
       await onSaved?.();
       onClose();
     } catch (saveError) {
-      setError(saveError.message);
+      setError(taskPluginErrorMessage(saveError));
     } finally {
       setSaving(false);
     }
@@ -102,13 +115,17 @@ export const MarketplaceSourcesModal = ({
           theme='solid'
           type='primary'
           loading={saving}
-          onClick={handleSave}
+          onClick={() => {
+            void handleSave();
+          }}
         >
           {t('保存')}
         </Button>,
       ]}
     >
-      {error ? <Banner type='danger' closeIcon={null} description={error} /> : null}
+      {error ? (
+        <Banner type='danger' closeIcon={null} description={error} />
+      ) : null}
       <Spin spinning={loading}>
         <div className='flex flex-col gap-2'>
           {sources.map((source, index) => (
@@ -160,7 +177,10 @@ export const MarketplaceSourcesModal = ({
   );
 };
 
-const INSTALL_STATE_META = {
+const INSTALL_STATE_META: Record<
+  PluginInstallStatus,
+  { color: TagProps['color']; label: string }
+> = {
   not_installed: { color: 'blue', label: '未安装' },
   up_to_date: { color: 'green', label: '已是最新' },
   upgradable: { color: 'orange', label: '可升级' },
@@ -172,20 +192,21 @@ const INSTALL_STATE_META = {
  * 安装走与手动上传相同的准入管线：POST /api/plugin/task
  * { source, sourceSha256, enabled: true, remark, icon }。
  */
-const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
+const MarketplacePanel = ({ installed, onChanged }: MarketplacePanelProps) => {
   const { t } = useTranslation();
-  const [sources, setSources] = useState([]);
+  const [sources, setSources] = useState<MarketplaceSource[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(true);
   const [selectedUrl, setSelectedUrl] = useState('');
-  const [index, setIndex] = useState(null);
+  const [index, setIndex] = useState<MarketplaceIndex | null>(null);
   const [indexLoading, setIndexLoading] = useState(false);
   const [indexError, setIndexError] = useState('');
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [installTarget, setInstallTarget] = useState(null);
+  const [installTarget, setInstallTarget] =
+    useState<MarketplaceInstallTarget | null>(null);
   const [installing, setInstalling] = useState(false);
   const [installError, setInstallError] = useState('');
   const [sourceText, setSourceText] = useState('');
-  const [digest, setDigest] = useState(null);
+  const [digest, setDigest] = useState<string | null>(null);
 
   const selectedSource =
     sources.find((item) => item.index_url === selectedUrl) ?? sources[0];
@@ -198,17 +219,17 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
       setSelectedUrl((prev) =>
         prev && list.some((item) => item.index_url === prev)
           ? prev
-          : list[0]?.index_url ?? '',
+          : (list[0]?.index_url ?? ''),
       );
     } catch (loadError) {
-      setIndexError(loadError.message);
+      setIndexError(taskPluginErrorMessage(loadError));
     } finally {
       setSourcesLoading(false);
     }
   };
 
   useEffect(() => {
-    loadSources();
+    void loadSources();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -221,14 +242,16 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
         cache: 'no-cache',
       });
       if (!response.ok) {
-        throw new Error(t('索引请求失败：HTTP {{status}}', { status: response.status }));
+        throw new Error(
+          t('索引请求失败：HTTP {{status}}', { status: response.status }),
+        );
       }
       setIndex(parseMarketplaceIndex(await response.json()));
     } catch (fetchError) {
       setIndex(null);
       setIndexError(
         t('索引抓取或解析失败：{{message}}。主机可能阻止了跨域请求。', {
-          message: fetchError.message,
+          message: taskPluginErrorMessage(fetchError),
         }),
       );
     } finally {
@@ -237,7 +260,7 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
   };
 
   useEffect(() => {
-    loadIndex();
+    void loadIndex();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSource?.index_url]);
 
@@ -249,7 +272,10 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
       installTarget.version,
     );
     if (!entry) return;
-    const url = resolvePluginSourceUrl(installTarget.source.index_url, entry.path);
+    const url = resolvePluginSourceUrl(
+      installTarget.source.index_url,
+      entry.path,
+    );
     if (!url) {
       setInstallError(t('插件路径无法解析到源仓库内'));
       setSourceText('');
@@ -265,7 +291,8 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
       })
       .catch((fetchError) => {
         setInstallError(
-          fetchError.reason === 'too_large'
+          fetchError instanceof PluginSourceFetchError &&
+            fetchError.reason === 'too_large'
             ? t('插件源码超过 8 MiB 上限')
             : t('无法抓取插件源码：主机可能限制了跨域请求或不可达'),
         );
@@ -296,12 +323,13 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
         remark: `${installTarget.source.name} v${installTarget.version}`,
       });
       if (detail?.plugin && detail.plugin.active === false) {
+        if (!detail.meta.version) throw new Error('请求失败');
         await activateTaskPlugin(detail.meta.key, detail.meta.version);
       }
       setInstallTarget(null);
       await onChanged?.();
     } catch (installFailure) {
-      setInstallError(installFailure.message);
+      setInstallError(taskPluginErrorMessage(installFailure));
     } finally {
       setInstalling(false);
     }
@@ -323,7 +351,9 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
             icon={<RefreshCw size={14} />}
             loading={indexLoading}
             disabled={!selectedSource}
-            onClick={loadIndex}
+            onClick={() => {
+              void loadIndex();
+            }}
           >
             {t('刷新')}
           </Button>
@@ -340,7 +370,9 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
         <Select
           style={{ width: 280 }}
           value={selectedSource?.index_url}
-          onChange={(value) => setSelectedUrl(value)}
+          onChange={(value) => {
+            if (typeof value === 'string') setSelectedUrl(value);
+          }}
           optionList={sources.map((source) => ({
             value: source.index_url,
             label: source.name,
@@ -350,7 +382,9 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
 
       {selectedSource ? (
         <div className='flex flex-wrap items-center gap-2'>
-          <Typography.Text strong>{index?.name || selectedSource.name}</Typography.Text>
+          <Typography.Text strong>
+            {index?.name || selectedSource.name}
+          </Typography.Text>
           {official ? (
             <Tag color='green' size='small'>
               {t('官方')}
@@ -392,10 +426,17 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
                       {t(meta.label)}
                     </Tag>
                   </div>
-                  <Typography.Text type='tertiary' size='small' ellipsis={{ showTooltip: true }} style={{ maxWidth: '100%' }}>
+                  <Typography.Text
+                    type='tertiary'
+                    size='small'
+                    ellipsis={{ showTooltip: true }}
+                    style={{ maxWidth: '100%' }}
+                  >
                     {typeof plugin.description === 'string'
                       ? plugin.description
-                      : (plugin.description?.['zh'] ?? plugin.description?.en ?? '')}
+                      : (plugin.description?.['zh'] ??
+                        plugin.description?.en ??
+                        '')}
                   </Typography.Text>
                   <div className='flex flex-wrap gap-1'>
                     <Tag size='small'>{plugin.latest}</Tag>
@@ -412,6 +453,7 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
                       type='primary'
                       disabled={state.status === 'up_to_date'}
                       onClick={() =>
+                        selectedSource &&
                         setInstallTarget({
                           source: selectedSource,
                           plugin,
@@ -449,7 +491,11 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
         }}
         width={680}
         footer={[
-          <Button key='cancel' disabled={installing} onClick={() => setInstallTarget(null)}>
+          <Button
+            key='cancel'
+            disabled={installing}
+            onClick={() => setInstallTarget(null)}
+          >
             {t('取消')}
           </Button>,
           <Button
@@ -458,7 +504,9 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
             type='primary'
             loading={installing}
             disabled={!sourceText || digestMismatch}
-            onClick={handleInstall}
+            onClick={() => {
+              void handleInstall();
+            }}
           >
             {t('安装并启用')}
           </Button>,
@@ -475,10 +523,13 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
             type='info'
             closeIcon={null}
             className='!my-2'
-            description={t('当前已安装 v{{installed}}，将升级到 v{{latest}}。', {
-              installed: installTarget.installState.installedVersion,
-              latest: installTarget.installState.latestVersion,
-            })}
+            description={t(
+              '当前已安装 v{{installed}}，将升级到 v{{latest}}。',
+              {
+                installed: installTarget.installState.installedVersion,
+                latest: installTarget.installState.latestVersion,
+              },
+            )}
           />
         ) : null}
         {installTarget?.installState?.status === 'diverged' ? (
@@ -511,7 +562,12 @@ const MarketplacePanel = ({ installed, onChanged, t: tProp }) => {
           />
         ) : null}
         {installError ? (
-          <Banner type='danger' closeIcon={null} className='!my-2' description={installError} />
+          <Banner
+            type='danger'
+            closeIcon={null}
+            className='!my-2'
+            description={installError}
+          />
         ) : null}
         <Spin spinning={!sourceText && !installError}>
           <pre className='max-h-72 overflow-auto rounded-md border border-[var(--semi-color-border)] bg-[var(--semi-color-fill-0)] p-2 font-mono text-xs'>

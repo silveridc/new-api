@@ -33,6 +33,8 @@ import { IconMail } from '@douyinfe/semi-icons';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
+import { readApiBody, readStoredAuthStatus } from '../../types/auth-layout';
+
 const { Text, Title } = Typography;
 
 const PasswordResetForm = () => {
@@ -56,22 +58,19 @@ const PasswordResetForm = () => {
   const systemName = getSystemName();
 
   useEffect(() => {
-    let status = localStorage.getItem('status');
-    if (status) {
-      status = JSON.parse(status);
-      if (status.turnstile_check) {
-        setTurnstileEnabled(true);
-        setTurnstileSiteKey(status.turnstile_site_key);
-      }
-      if (status.recaptcha_check) {
-        setRecaptchaEnabled(true);
-        setRecaptchaSiteKey(status.recaptcha_site_key);
-      }
+    const status = readStoredAuthStatus();
+    if (status.turnstile_check) {
+      setTurnstileEnabled(true);
+      setTurnstileSiteKey(status.turnstile_site_key || '');
+    }
+    if (status.recaptcha_check) {
+      setRecaptchaEnabled(true);
+      setRecaptchaSiteKey(status.recaptcha_site_key || '');
     }
   }, []);
 
   useEffect(() => {
-    let countdownInterval = null;
+    let countdownInterval: ReturnType<typeof setInterval> | undefined;
     if (disableButton && countdown > 0) {
       countdownInterval = setInterval(() => {
         setCountdown(countdown - 1);
@@ -83,11 +82,11 @@ const PasswordResetForm = () => {
     return () => clearInterval(countdownInterval);
   }, [disableButton, countdown]);
 
-  function handleChange(value) {
+  function handleChange(value: string): void {
     setInputs((inputs) => ({ ...inputs, email: value }));
   }
 
-  async function handleSubmit(e) {
+  async function handleSubmit(): Promise<void> {
     if (!email) {
       showError(t('请输入邮箱地址'));
       return;
@@ -106,14 +105,14 @@ const PasswordResetForm = () => {
       const res = await API.get(
         `/api/reset_password?email=${email}&turnstile=${turnstileToken}&recaptcha=${recaptchaToken}`,
       );
-      const { success, message } = res.data;
+      const { success, message } = readApiBody(res.data);
       if (success) {
         showSuccess(t('重置邮件发送成功，请检查邮箱！'));
         setInputs({ ...inputs, email: '' });
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch {
       // 失败提示由请求拦截器统一展示（含限流响应里的剩余等待时间）
     } finally {
       setLoading(false);
@@ -154,7 +153,6 @@ const PasswordResetForm = () => {
                     label={t('邮箱')}
                     placeholder={t('请输入您的邮箱地址')}
                     name='email'
-                    value={email}
                     onChange={handleChange}
                     prefix={<IconMail />}
                   />
@@ -165,7 +163,9 @@ const PasswordResetForm = () => {
                       className='w-full !rounded-full'
                       type='primary'
                       htmlType='submit'
-                      onClick={handleSubmit}
+                      onClick={() => {
+                        void handleSubmit();
+                      }}
                       loading={loading}
                       disabled={disableButton}
                     >

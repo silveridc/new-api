@@ -18,10 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 // ========== UI 配置常量 ==========
-export const CHART_CONFIG = { mode: 'desktop-browser' };
+export const CHART_CONFIG = { mode: 'desktop-browser' } as const;
 
 export const CARD_PROPS = {
-  shadows: '',
   bordered: true,
   headerLine: true,
 };
@@ -29,7 +28,7 @@ export const CARD_PROPS = {
 export const FORM_FIELD_PROPS = {
   className: 'w-full mb-2 !rounded-lg',
   size: 'large',
-};
+} as const;
 
 export const ICON_BUTTON_CLASS = 'text-white hover:bg-opacity-80 !rounded-full';
 export const FLEX_CENTER_GAP2 = 'flex items-center gap-2';

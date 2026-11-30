@@ -16,22 +16,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import React, { useState, useCallback, useMemo } from 'react';
+
+import type { TFunction } from 'i18next';
+import { isObject } from '../../../../services/dto';
+import type { SettingsOptionValue } from '../../../../types/settings-pages';
+import type {
+  GroupRulesProps,
+  GroupUsableRule,
+} from '../../../../types/settings-pricing';
+
+import {
+  IconChevronDown,
+  IconChevronUp,
+  IconDelete,
+  IconPlus,
+} from '@douyinfe/semi-icons';
 import {
   Button,
   Collapsible,
   Input,
+  Popconfirm,
   Select,
   Tag,
   Typography,
-  Popconfirm,
 } from '@douyinfe/semi-ui';
-import {
-  IconPlus,
-  IconDelete,
-  IconChevronDown,
-  IconChevronUp,
-} from '@douyinfe/semi-icons';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 const { Text } = Typography;
@@ -43,25 +52,34 @@ const OP_ADD = 'add';
 const OP_REMOVE = 'remove';
 const OP_APPEND = 'append';
 
-function parsePrefix(rawKey) {
-  if (rawKey.startsWith('+:')) return { op: OP_ADD, groupName: rawKey.slice(2) };
-  if (rawKey.startsWith('-:')) return { op: OP_REMOVE, groupName: rawKey.slice(2) };
+function parsePrefix(rawKey: string) {
+  if (rawKey.startsWith('+:'))
+    return { op: OP_ADD, groupName: rawKey.slice(2) };
+  if (rawKey.startsWith('-:'))
+    return { op: OP_REMOVE, groupName: rawKey.slice(2) };
   return { op: OP_APPEND, groupName: rawKey };
 }
 
-function toRawKey(op, groupName) {
+function toRawKey(op: string, groupName: string) {
   if (op === OP_ADD) return `+:${groupName}`;
   if (op === OP_REMOVE) return `-:${groupName}`;
   return groupName;
 }
 
-function parseJSON(str) {
-  if (!str || !str.trim()) return {};
-  try { return JSON.parse(str); } catch { return {}; }
+function parseJSON(
+  str: SettingsOptionValue | undefined,
+): Record<string, unknown> {
+  if (!str || !String(str).trim()) return {};
+  try {
+    const value: unknown = JSON.parse(String(str));
+    return isObject(value) ? value : {};
+  } catch {
+    return {};
+  }
 }
 
-function flattenRules(nested) {
-  const rules = [];
+function flattenRules(nested: Record<string, unknown>): GroupUsableRule[] {
+  const rules: GroupUsableRule[] = [];
   for (const [userGroup, inner] of Object.entries(nested)) {
     if (typeof inner !== 'object' || inner === null) continue;
     for (const [rawKey, desc] of Object.entries(inner)) {
@@ -71,15 +89,16 @@ function flattenRules(nested) {
         userGroup,
         op,
         targetGroup: groupName,
-        description: op === OP_REMOVE ? 'remove' : (typeof desc === 'string' ? desc : ''),
+        description:
+          op === OP_REMOVE ? 'remove' : typeof desc === 'string' ? desc : '',
       });
     }
   }
   return rules;
 }
 
-function nestRules(rules) {
-  const result = {};
+function nestRules(rules: GroupUsableRule[]) {
+  const result: Record<string, Record<string, string>> = {};
   rules.forEach(({ userGroup, op, targetGroup, description }) => {
     if (!userGroup || !targetGroup) return;
     if (!result[userGroup]) result[userGroup] = {};
@@ -88,18 +107,43 @@ function nestRules(rules) {
   return result;
 }
 
-export function serializeGroupSpecialUsable(rules) {
+export function serializeGroupSpecialUsable(rules: GroupUsableRule[]) {
   const nested = nestRules(rules);
-  return Object.keys(nested).length === 0 ? '' : JSON.stringify(nested, null, 2);
+  return Object.keys(nested).length === 0
+    ? ''
+    : JSON.stringify(nested, null, 2);
 }
 
-const OP_TAG_MAP = {
+const OP_TAG_MAP: Record<
+  string,
+  { color: 'green' | 'red' | 'blue'; label: string }
+> = {
   [OP_ADD]: { color: 'green', label: '添加 (+:)' },
   [OP_REMOVE]: { color: 'red', label: '移除 (-:)' },
   [OP_APPEND]: { color: 'blue', label: '追加' },
 };
 
-function UsableGroupSection({ groupName, items, opOptions, onUpdate, onRemove, onAdd, t }) {
+function UsableGroupSection({
+  groupName,
+  items,
+  opOptions,
+  onUpdate,
+  onRemove,
+  onAdd,
+  t,
+}: {
+  groupName: string;
+  items: GroupUsableRule[];
+  opOptions: { value: string; label: string }[];
+  onUpdate: <Key extends keyof GroupUsableRule>(
+    id: string,
+    field: Key,
+    value: GroupUsableRule[Key],
+  ) => void;
+  onRemove: (id: string) => void;
+  onAdd: (name: string) => void;
+  t: TFunction;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -119,11 +163,20 @@ function UsableGroupSection({ groupName, items, opOptions, onUpdate, onRemove, o
         onClick={() => setOpen(!open)}
       >
         <div className='flex items-center gap-2'>
-          {open ? <IconChevronUp size='small' /> : <IconChevronDown size='small' />}
+          {open ? (
+            <IconChevronUp size='small' />
+          ) : (
+            <IconChevronDown size='small' />
+          )}
           <Text strong>{groupName}</Text>
-          <Tag size='small' color='blue'>{items.length} {t('条规则')}</Tag>
+          <Tag size='small' color='blue'>
+            {items.length} {t('条规则')}
+          </Tag>
         </div>
-        <div className='flex items-center gap-1' onClick={(e) => e.stopPropagation()}>
+        <div
+          className='flex items-center gap-1'
+          onClick={(e) => e.stopPropagation()}
+        >
           <Button
             icon={<IconPlus />}
             size='small'
@@ -156,11 +209,20 @@ function UsableGroupSection({ groupName, items, opOptions, onUpdate, onRemove, o
                 size='small'
                 value={rule.op}
                 optionList={opOptions}
-                onChange={(v) => onUpdate(rule._id, 'op', v)}
+                onChange={(v) => onUpdate(rule._id, 'op', String(v))}
                 style={{ width: 120 }}
-                renderSelectedItem={(optionNode) => {
-                  const info = OP_TAG_MAP[optionNode.value] || {};
-                  return <Tag size='small' color={info.color}>{optionNode.label}</Tag>;
+                renderSelectedItem={(optionNode: {
+                  value?: string | number;
+                  label?: React.ReactNode;
+                }) => {
+                  const info = OP_TAG_MAP[String(optionNode.value)];
+                  return (
+                    <Tag size='small' color={info.color}>
+                      {typeof optionNode.label === 'string'
+                        ? optionNode.label
+                        : ''}
+                    </Tag>
+                  );
                 }}
               />
               <Input
@@ -180,7 +242,9 @@ function UsableGroupSection({ groupName, items, opOptions, onUpdate, onRemove, o
                 />
               ) : (
                 <div style={{ flex: 1 }}>
-                  <Text type='tertiary' size='small'>-</Text>
+                  <Text type='tertiary' size='small'>
+                    -
+                  </Text>
                 </div>
               )}
               <Popconfirm
@@ -207,13 +271,13 @@ export default function GroupSpecialUsableRules({
   value,
   groupNames = [],
   onChange,
-}) {
+}: GroupRulesProps) {
   const { t } = useTranslation();
   const [rules, setRules] = useState(() => flattenRules(parseJSON(value)));
   const [newGroupName, setNewGroupName] = useState('');
 
   const emitChange = useCallback(
-    (newRules) => {
+    (newRules: GroupUsableRule[]) => {
       setRules(newRules);
       onChange?.(serializeGroupSpecialUsable(newRules));
     },
@@ -221,12 +285,17 @@ export default function GroupSpecialUsableRules({
   );
 
   const updateRule = useCallback(
-    (id, field, val) => {
+    <Key extends keyof GroupUsableRule>(
+      id: string,
+      field: Key,
+      val: GroupUsableRule[Key],
+    ) => {
       emitChange(
         rules.map((r) => {
           if (r._id !== id) return r;
           const updated = { ...r, [field]: val };
-          if (field === 'op' && val === OP_REMOVE) updated.description = 'remove';
+          if (field === 'op' && val === OP_REMOVE)
+            updated.description = 'remove';
           else if (field === 'op' && r.op === OP_REMOVE && val !== OP_REMOVE) {
             if (updated.description === 'remove') updated.description = '';
           }
@@ -238,15 +307,21 @@ export default function GroupSpecialUsableRules({
   );
 
   const removeRule = useCallback(
-    (id) => emitChange(rules.filter((r) => r._id !== id)),
+    (id: string) => emitChange(rules.filter((r) => r._id !== id)),
     [rules, emitChange],
   );
 
   const addRuleToGroup = useCallback(
-    (groupName) => {
+    (groupName: string) => {
       emitChange([
         ...rules,
-        { _id: uid(), userGroup: groupName, op: OP_APPEND, targetGroup: '', description: '' },
+        {
+          _id: uid(),
+          userGroup: groupName,
+          op: OP_APPEND,
+          targetGroup: '',
+          description: '',
+        },
       ]);
     },
     [rules, emitChange],
@@ -257,7 +332,13 @@ export default function GroupSpecialUsableRules({
     if (!name) return;
     emitChange([
       ...rules,
-      { _id: uid(), userGroup: name, op: OP_APPEND, targetGroup: '', description: '' },
+      {
+        _id: uid(),
+        userGroup: name,
+        op: OP_APPEND,
+        targetGroup: '',
+        description: '',
+      },
     ]);
     setNewGroupName('');
   }, [rules, emitChange, newGroupName]);
@@ -277,8 +358,8 @@ export default function GroupSpecialUsableRules({
   );
 
   const grouped = useMemo(() => {
-    const map = {};
-    const order = [];
+    const map: Record<string, GroupUsableRule[]> = {};
+    const order: string[] = [];
     rules.forEach((r) => {
       if (!r.userGroup) return;
       if (!map[r.userGroup]) {
@@ -304,7 +385,7 @@ export default function GroupSpecialUsableRules({
             placeholder={t('选择用户分组')}
             optionList={groupOptions}
             value={newGroupName || undefined}
-            onChange={setNewGroupName}
+            onChange={(value: unknown) => setNewGroupName(String(value))}
             style={{ width: 200 }}
             position='bottomLeft'
           />
@@ -338,7 +419,7 @@ export default function GroupSpecialUsableRules({
           placeholder={t('选择用户分组')}
           optionList={groupOptions}
           value={newGroupName || undefined}
-          onChange={setNewGroupName}
+          onChange={(value: unknown) => setNewGroupName(String(value))}
           style={{ width: 200 }}
           position='bottomLeft'
         />

@@ -1,38 +1,47 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import {
+  IconChevronDown,
+  IconChevronUp,
+  IconDelete,
+  IconPlus,
+} from '@douyinfe/semi-icons';
 import {
   Button,
   Collapsible,
-  Input,
   InputNumber,
+  Popconfirm,
   Select,
   Tag,
   Typography,
-  Popconfirm,
 } from '@douyinfe/semi-ui';
-import {
-  IconPlus,
-  IconDelete,
-  IconChevronDown,
-  IconChevronUp,
-} from '@douyinfe/semi-icons';
+import type { TFunction } from 'i18next';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isObject } from '../../../../services/dto';
+import type { SettingsOptionValue } from '../../../../types/settings-pages';
+import type {
+  GroupRatioRule,
+  GroupRulesProps,
+} from '../../../../types/settings-pricing';
 
 const { Text } = Typography;
 
 let _idCounter = 0;
 const uid = () => `ggr_${++_idCounter}`;
 
-function parseJSON(str) {
-  if (!str || !str.trim()) return {};
+function parseJSON(
+  str: SettingsOptionValue | undefined,
+): Record<string, unknown> {
+  if (!str || !String(str).trim()) return {};
   try {
-    return JSON.parse(str);
+    const value: unknown = JSON.parse(String(str));
+    return isObject(value) ? value : {};
   } catch {
     return {};
   }
 }
 
-function flattenRules(nested) {
-  const rules = [];
+function flattenRules(nested: Record<string, unknown>): GroupRatioRule[] {
+  const rules: GroupRatioRule[] = [];
   for (const [userGroup, inner] of Object.entries(nested)) {
     if (typeof inner !== 'object' || inner === null) continue;
     for (const [usingGroup, ratio] of Object.entries(inner)) {
@@ -47,8 +56,8 @@ function flattenRules(nested) {
   return rules;
 }
 
-function nestRules(rules) {
-  const result = {};
+function nestRules(rules: GroupRatioRule[]) {
+  const result: Record<string, Record<string, number | string>> = {};
   rules.forEach(({ userGroup, usingGroup, ratio }) => {
     if (!userGroup || !usingGroup) return;
     if (!result[userGroup]) result[userGroup] = {};
@@ -57,14 +66,34 @@ function nestRules(rules) {
   return result;
 }
 
-export function serializeGroupGroupRatio(rules) {
+export function serializeGroupGroupRatio(rules: GroupRatioRule[]) {
   const nested = nestRules(rules);
   return Object.keys(nested).length === 0
     ? ''
     : JSON.stringify(nested, null, 2);
 }
 
-function GroupSection({ groupName, items, groupOptions, onUpdate, onRemove, onAdd, t }) {
+function GroupSection({
+  groupName,
+  items,
+  groupOptions,
+  onUpdate,
+  onRemove,
+  onAdd,
+  t,
+}: {
+  groupName: string;
+  items: GroupRatioRule[];
+  groupOptions: { value: string; label: string }[];
+  onUpdate: <Key extends keyof GroupRatioRule>(
+    id: string,
+    field: Key,
+    value: GroupRatioRule[Key],
+  ) => void;
+  onRemove: (id: string) => void;
+  onAdd: (name: string) => void;
+  t: TFunction;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -84,11 +113,20 @@ function GroupSection({ groupName, items, groupOptions, onUpdate, onRemove, onAd
         onClick={() => setOpen(!open)}
       >
         <div className='flex items-center gap-2'>
-          {open ? <IconChevronUp size='small' /> : <IconChevronDown size='small' />}
+          {open ? (
+            <IconChevronUp size='small' />
+          ) : (
+            <IconChevronDown size='small' />
+          )}
           <Text strong>{groupName}</Text>
-          <Tag size='small' color='blue'>{items.length} {t('条规则')}</Tag>
+          <Tag size='small' color='blue'>
+            {items.length} {t('条规则')}
+          </Tag>
         </div>
-        <div className='flex items-center gap-1' onClick={(e) => e.stopPropagation()}>
+        <div
+          className='flex items-center gap-1'
+          onClick={(e) => e.stopPropagation()}
+        >
           <Button
             icon={<IconPlus />}
             size='small'
@@ -123,7 +161,7 @@ function GroupSection({ groupName, items, groupOptions, onUpdate, onRemove, onAd
                 value={rule.usingGroup || undefined}
                 placeholder={t('选择使用分组')}
                 optionList={groupOptions}
-                onChange={(v) => onUpdate(rule._id, 'usingGroup', v)}
+                onChange={(v) => onUpdate(rule._id, 'usingGroup', String(v))}
                 style={{ flex: 1 }}
                 allowCreate
                 position='bottomLeft'
@@ -160,13 +198,13 @@ export default function GroupGroupRatioRules({
   value,
   groupNames = [],
   onChange,
-}) {
+}: GroupRulesProps) {
   const { t } = useTranslation();
   const [rules, setRules] = useState(() => flattenRules(parseJSON(value)));
   const [newGroupName, setNewGroupName] = useState('');
 
   const emitChange = useCallback(
-    (newRules) => {
+    (newRules: GroupRatioRule[]) => {
       setRules(newRules);
       onChange?.(serializeGroupGroupRatio(newRules));
     },
@@ -174,21 +212,25 @@ export default function GroupGroupRatioRules({
   );
 
   const updateRule = useCallback(
-    (id, field, val) => {
+    <Key extends keyof GroupRatioRule>(
+      id: string,
+      field: Key,
+      val: GroupRatioRule[Key],
+    ) => {
       emitChange(rules.map((r) => (r._id === id ? { ...r, [field]: val } : r)));
     },
     [rules, emitChange],
   );
 
   const removeRule = useCallback(
-    (id) => {
+    (id: string) => {
       emitChange(rules.filter((r) => r._id !== id));
     },
     [rules, emitChange],
   );
 
   const addRuleToGroup = useCallback(
-    (groupName) => {
+    (groupName: string) => {
       emitChange([
         ...rules,
         { _id: uid(), userGroup: groupName, usingGroup: '', ratio: 1 },
@@ -213,8 +255,8 @@ export default function GroupGroupRatioRules({
   );
 
   const grouped = useMemo(() => {
-    const map = {};
-    const order = [];
+    const map: Record<string, GroupRatioRule[]> = {};
+    const order: string[] = [];
     rules.forEach((r) => {
       if (!r.userGroup) return;
       if (!map[r.userGroup]) {
@@ -240,7 +282,7 @@ export default function GroupGroupRatioRules({
             placeholder={t('选择用户分组')}
             optionList={groupOptions}
             value={newGroupName || undefined}
-            onChange={setNewGroupName}
+            onChange={(value: unknown) => setNewGroupName(String(value))}
             style={{ width: 200 }}
             position='bottomLeft'
           />
@@ -274,7 +316,7 @@ export default function GroupGroupRatioRules({
           placeholder={t('选择用户分组')}
           optionList={groupOptions}
           value={newGroupName || undefined}
-          onChange={setNewGroupName}
+          onChange={(value: unknown) => setNewGroupName(String(value))}
           style={{ width: 200 }}
           position='bottomLeft'
         />

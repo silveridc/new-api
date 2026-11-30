@@ -35,20 +35,45 @@ For commercial licensing, please contact support@quantumnous.com
 // 所以这里把 undefined 归一成 ''：等价于「这一项当前是空的」，既不会写出 undefined，
 // 也保留了用户主动清空某个字段的能力。
 
-function normalizeProvider(value) {
+export type EmailOptionKey =
+  | 'EmailProvider'
+  | 'SMTPServer'
+  | 'SMTPPort'
+  | 'SMTPAccount'
+  | 'SMTPFrom'
+  | 'SMTPToken'
+  | 'ResendApiKey'
+  | 'ResendFrom';
+export interface EmailSettingsInputs extends Partial<
+  Record<EmailOptionKey, string | undefined>
+> {
+  ResendKeyConfigured?: string;
+}
+export interface EmailOptionWrite {
+  key: EmailOptionKey;
+  value: string;
+}
+
+function normalizeProvider(value: string | undefined): 'smtp' | 'resend' {
   return value === 'resend' ? 'resend' : 'smtp';
 }
 
-export function buildEmailOptionWrites(originInputs, inputs) {
+export function buildEmailOptionWrites(
+  originInputs: EmailSettingsInputs,
+  inputs: EmailSettingsInputs,
+): EmailOptionWrite[] {
   const originProvider = normalizeProvider(originInputs.EmailProvider);
   // 表单里读不到发信方式时沿用服务端的选择，不能因为项缺失就把发信方式切走。
   const provider =
     typeof inputs.EmailProvider === 'string'
       ? normalizeProvider(inputs.EmailProvider)
       : originProvider;
-  const writes = [];
+  const writes: EmailOptionWrite[] = [];
 
-  const pushChanged = (key, blankMeansNoChange = false) => {
+  const pushChanged = (
+    key: EmailOptionKey,
+    blankMeansNoChange = false,
+  ): void => {
     const value = typeof inputs[key] === 'string' ? inputs[key] : '';
     if (blankMeansNoChange && value === '') return;
     if (value === originInputs[key]) return;

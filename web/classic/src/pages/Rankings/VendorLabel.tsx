@@ -18,13 +18,17 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { PropsWithChildren } from 'react';
 import { getLobeHubIcon } from '../../helpers';
 
 /**
  * 在厂商/模型名称前渲染 vendor_icon（LobeHub 图标名，形如 "OpenAI.Color"）。
  * 图标缺失时不渲染空占位，只显示文字。
  */
-export default function VendorLabel({ icon, children }) {
+export default function VendorLabel({
+  icon,
+  children,
+}: PropsWithChildren<{ icon?: string }>) {
   if (!icon) {
     return <>{children}</>;
   }

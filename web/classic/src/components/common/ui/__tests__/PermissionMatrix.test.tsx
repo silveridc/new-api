@@ -17,19 +17,24 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, afterAll } from 'vitest';
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import type { AdminPermissionMatrix } from '../../../../lib/admin-permissions';
 
-// classic 本地 React 18：与 useUsersData 测试一致，用 createElement + 自建
-// createRoot 渲染，避免混用父级 React 19 的测试工具。
+// Use the classic frontend's own React instance for rendering.
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (s) => s }),
+  useTranslation: () => ({ t: (s: string) => s }),
 }));
 
 // semi-ui barrel 会连带引入 lottie-web，其模块初始化要操作 canvas，
 // jsdom 未实现 canvas.getContext，这里在加载模块前打桩。
-vi.hoisted(() => {
+const canvasBoundary = vi.hoisted(() => {
+  const original = Object.getOwnPropertyDescriptor(
+    HTMLCanvasElement.prototype,
+    'getContext',
+  );
   if (typeof window !== 'undefined') {
     const noop = () => {};
     const stubContext = new Proxy(
@@ -44,8 +49,22 @@ vi.hoisted(() => {
         set: () => true,
       },
     );
-    window.HTMLCanvasElement.prototype.getContext = () => stubContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      writable: true,
+      value: () => stubContext,
+    });
   }
+  return { original };
+});
+
+afterAll(() => {
+  if (canvasBoundary.original)
+    Object.defineProperty(
+      HTMLCanvasElement.prototype,
+      'getContext',
+      canvasBoundary.original,
+    );
 });
 
 import PermissionMatrix from '../PermissionMatrix';
@@ -73,44 +92,49 @@ const FULL_VALUE = {
   channel: { write: false },
 };
 
-let root = null;
-let container = null;
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
 
-const renderElement = (element) => {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+const renderElement = (element: React.ReactNode): HTMLDivElement => {
+  const containerEl = document.createElement('div');
+  document.body.appendChild(containerEl);
+  const nextRoot = createRoot(containerEl);
+  root = nextRoot;
+  container = containerEl;
   React.act(() => {
-    root.render(element);
+    nextRoot.render(element);
   });
-  return container;
+  return containerEl;
 };
 
-const rerenderElement = (element) => {
+const rerenderElement = (element: React.ReactNode): void => {
+  const currentRoot = root;
+  if (!currentRoot) throw new Error('Render a component before rerendering it');
   React.act(() => {
-    root.render(element);
+    currentRoot.render(element);
   });
 };
 
-const teardown = () => {
-  if (root) {
+const teardown = (): void => {
+  const currentRoot = root;
+  if (currentRoot) {
     try {
       React.act(() => {
-        root.unmount();
+        currentRoot.unmount();
       });
-    } catch (error) {
+    } catch {
       // 已卸载忽略
     }
     root = null;
   }
-  if (container && container.parentNode) {
+  if (container?.parentNode) {
     container.parentNode.removeChild(container);
   }
   container = null;
 };
 
-const checkboxInputs = (scope) =>
-  Array.from(scope.querySelectorAll('input[type=checkbox]'));
+const checkboxInputs = (scope: ParentNode): HTMLInputElement[] =>
+  Array.from(scope.querySelectorAll<HTMLInputElement>('input[type=checkbox]'));
 
 describe('PermissionMatrix（Semi Checkbox 权限矩阵）', () => {
   afterEach(teardown);
@@ -137,14 +161,16 @@ describe('PermissionMatrix（Semi Checkbox 权限矩阵）', () => {
 
     // Semi Checkbox 无原生 label 包裹：可访问名称由 aria-labelledby 指向 addon 节点
     const labels = inputs.map((input) => {
-      const nameEl = document.getElementById(input.getAttribute('aria-labelledby'));
-      return nameEl ? nameEl.textContent.trim() : '';
+      const nameEl = document.getElementById(
+        input.getAttribute('aria-labelledby') ?? '',
+      );
+      return nameEl?.textContent?.trim() ?? '';
     });
     expect(labels).toEqual(['读取', '操作', '写入']);
   });
 
   it('点击勾选框通过 onChange 回传整份矩阵（受控）', () => {
-    const changes = [];
+    const changes: AdminPermissionMatrix[] = [];
     const containerEl = renderElement(
       React.createElement(PermissionMatrix, {
         resources: RESOURCES,
@@ -187,13 +213,14 @@ describe('PermissionMatrix（Semi Checkbox 权限矩阵）', () => {
     inputs.forEach((input) => {
       const describedBy = input.getAttribute('aria-describedby');
       expect(describedBy).toBeTruthy();
-      const desc = document.getElementById(describedBy);
+      const desc = document.getElementById(describedBy ?? '');
       expect(desc).not.toBeNull();
-      expect(desc.textContent.length).toBeGreaterThan(0);
+      expect(desc?.textContent?.length).toBeGreaterThan(0);
     });
-    expect(document.getElementById(inputs[0].getAttribute('aria-describedby')).textContent).toBe(
-      '查看审计日志',
-    );
+    expect(
+      document.getElementById(inputs[0].getAttribute('aria-describedby') ?? '')
+        ?.textContent,
+    ).toBe('查看审计日志');
   });
 
   it('catalog 未登记的 value 残留项渲染为禁用勾选框（后端不可授予）', () => {
@@ -216,7 +243,7 @@ describe('PermissionMatrix（Semi Checkbox 权限矩阵）', () => {
   });
 
   it('disabled 属性禁用全部勾选框（含已勾选项不可取消）', () => {
-    const changes = [];
+    const changes: AdminPermissionMatrix[] = [];
     const containerEl = renderElement(
       React.createElement(PermissionMatrix, {
         resources: RESOURCES,

@@ -22,13 +22,19 @@ import React, { createContext, useContext } from 'react';
 /**
  * Context for Playground component to share image handling functionality
  */
-const PlaygroundContext = createContext(null);
+export interface PlaygroundContextValue {
+  onPasteImage: (base64Data: string) => void;
+  imageUrls: string[];
+  imageEnabled: boolean;
+}
+
+const PlaygroundContext = createContext<PlaygroundContextValue | null>(null);
 
 /**
  * Hook to access Playground context
  * @returns {Object} Context value with onPasteImage, imageUrls, and imageEnabled
  */
-export const usePlayground = () => {
+export const usePlayground = (): PlaygroundContextValue => {
   const context = useContext(PlaygroundContext);
   if (!context) {
     return {
@@ -49,7 +55,12 @@ export const usePlayground = () => {
  * @param {Object} props.value - Context value to provide
  * @returns {JSX.Element} Provider component
  */
-export const PlaygroundProvider = ({ children, value }) => {
+export const PlaygroundProvider = ({
+  children,
+  value,
+}: React.PropsWithChildren<{
+  value: PlaygroundContextValue;
+}>): React.ReactElement => {
   return (
     <PlaygroundContext.Provider value={value}>
       {children}

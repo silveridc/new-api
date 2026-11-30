@@ -17,7 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-export const CHANNEL_OPTIONS = [
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+
+export interface ChannelOption {
+  value: number;
+  color: TagProps['color'];
+  label: string;
+}
+
+export const CHANNEL_OPTIONS: ChannelOption[] = [
   { value: 1, color: 'green', label: 'OpenAI' },
   { value: 64, color: 'green', label: 'OpenAI Responses' },
   {

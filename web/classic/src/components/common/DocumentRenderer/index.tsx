@@ -27,9 +27,17 @@ import {
 } from '@douyinfe/semi-illustrations';
 import { useTranslation } from 'react-i18next';
 import LazyMarkdownRenderer from '../markdown/LazyMarkdownRenderer';
+import type { ApiResponse } from '../../../types/api';
+
+export interface DocumentRendererProps {
+  apiEndpoint: string;
+  title: string;
+  cacheKey: string;
+  emptyMessage: string;
+}
 
 // Check whether content is a URL.
-const isUrl = (content) => {
+const isUrl = (content: string): boolean => {
   try {
     new URL(content.trim());
     return true;
@@ -39,7 +47,7 @@ const isUrl = (content) => {
 };
 
 // Check whether content contains HTML.
-const isHtmlContent = (content) => {
+const isHtmlContent = (content: string): boolean => {
   if (!content || typeof content !== 'string') return false;
 
   const htmlTagRegex = /<\/?[a-z][\s\S]*>/i;
@@ -47,7 +55,7 @@ const isHtmlContent = (content) => {
 };
 
 // Parse HTML content and extract inline styles.
-const sanitizeHtml = (html) => {
+const sanitizeHtml = (html: string): { content: string; styles: string } => {
   const tempDiv = document.createElement('div');
   tempDiv.innerHTML = html;
 
@@ -68,7 +76,12 @@ const sanitizeHtml = (html) => {
  * @param {string} cacheKey - 本地存储缓存键
  * @param {string} emptyMessage - 空内容时的提示消息
  */
-const DocumentRenderer = ({ apiEndpoint, title, cacheKey, emptyMessage }) => {
+const DocumentRenderer = ({
+  apiEndpoint,
+  title,
+  cacheKey,
+  emptyMessage,
+}: DocumentRendererProps): React.ReactElement => {
   const { t } = useTranslation();
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
@@ -81,7 +94,7 @@ const DocumentRenderer = ({ apiEndpoint, title, cacheKey, emptyMessage }) => {
     }
 
     try {
-      const res = await API.get(apiEndpoint);
+      const res = await API.get<ApiResponse<string>>(apiEndpoint);
       const { success, message, data } = res.data;
       if (success && data) {
         setContent(data);
@@ -92,7 +105,7 @@ const DocumentRenderer = ({ apiEndpoint, title, cacheKey, emptyMessage }) => {
           setContent('');
         }
       }
-    } catch (error) {
+    } catch {
       if (!cachedContent) {
         showError(emptyMessage);
         setContent('');
@@ -110,7 +123,7 @@ const DocumentRenderer = ({ apiEndpoint, title, cacheKey, emptyMessage }) => {
   }, [content]);
 
   useEffect(() => {
-    loadContent();
+    void loadContent();
   }, []);
 
   // 处理HTML样式注入
@@ -121,10 +134,11 @@ const DocumentRenderer = ({ apiEndpoint, title, cacheKey, emptyMessage }) => {
     if (styles) {
       let styleEl = document.getElementById(styleId);
       if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = styleId;
-        styleEl.type = 'text/css';
-        document.head.appendChild(styleEl);
+        const newStyleEl = document.createElement('style');
+        newStyleEl.id = styleId;
+        newStyleEl.type = 'text/css';
+        document.head.appendChild(newStyleEl);
+        styleEl = newStyleEl;
       }
       styleEl.innerHTML = styles;
     } else {

@@ -17,7 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import { useCallback, useMemo } from 'react';
+import type { ReactElement } from 'react';
+import type {
+  PricingVendorFilterProps,
+  PricingFilterOption,
+} from '../../../../types/model-pricing';
 import SelectableButtonGroup from '../../../common/ui/SelectableButtonGroup';
 import { getLobeHubIcon } from '../../../../helpers';
 
@@ -37,11 +42,11 @@ const PricingVendors = ({
   allModels = [],
   loading = false,
   t,
-}) => {
+}: PricingVendorFilterProps): ReactElement => {
   // 获取系统中所有供应商（基于 allModels，如果未提供则退化为 models）
-  const getAllVendors = React.useMemo(() => {
-    const vendors = new Set();
-    const vendorIcons = new Map();
+  const getAllVendors = useMemo(() => {
+    const vendors = new Set<string>();
+    const vendorIcons = new Map<string, string>();
     let hasUnknownVendor = false;
 
     (allModels.length > 0 ? allModels : models).forEach((model) => {
@@ -63,8 +68,8 @@ const PricingVendors = ({
   }, [allModels, models]);
 
   // 计算每个供应商的模型数量（基于当前过滤后的 models）
-  const getVendorCount = React.useCallback(
-    (vendor) => {
+  const getVendorCount = useCallback(
+    (vendor: string): number => {
       if (vendor === 'all') {
         return models.length;
       }
@@ -77,8 +82,8 @@ const PricingVendors = ({
   );
 
   // 生成供应商选项
-  const items = React.useMemo(() => {
-    const result = [
+  const items = useMemo(() => {
+    const result: PricingFilterOption[] = [
       {
         value: 'all',
         label: t('全部供应商'),

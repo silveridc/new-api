@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { TaskLogsData } from '../../../../hooks/task-logs/useTaskLogsData';
 import { Modal, Button, Checkbox } from '@douyinfe/semi-ui';
 import { getTaskLogsColumns } from '../TaskLogsColumnDefs';
 
@@ -33,7 +34,20 @@ const ColumnSelectorModal = ({
   copyText,
   openContentModal,
   t,
-}) => {
+}: Pick<
+  TaskLogsData,
+  | 'showColumnSelector'
+  | 'setShowColumnSelector'
+  | 'visibleColumns'
+  | 'handleColumnVisibilityChange'
+  | 'handleSelectAll'
+  | 'initDefaultColumns'
+  | 'COLUMN_KEYS'
+  | 'isAdminUser'
+  | 'copyText'
+  | 'openContentModal'
+  | 't'
+>) => {
   // Get all columns for display in selector
   const allColumns = getTaskLogsColumns({
     t,
@@ -67,7 +81,7 @@ const ColumnSelectorModal = ({
             Object.values(visibleColumns).some((v) => v === true) &&
             !Object.values(visibleColumns).every((v) => v === true)
           }
-          onChange={(e) => handleSelectAll(e.target.checked)}
+          onChange={(e) => handleSelectAll(Boolean(e.target.checked))}
         >
           {t('全选')}
         </Checkbox>
@@ -87,7 +101,10 @@ const ColumnSelectorModal = ({
               <Checkbox
                 checked={!!visibleColumns[column.key]}
                 onChange={(e) =>
-                  handleColumnVisibilityChange(column.key, e.target.checked)
+                  handleColumnVisibilityChange(
+                    column.key,
+                    Boolean(e.target.checked),
+                  )
                 }
               >
                 {column.title}

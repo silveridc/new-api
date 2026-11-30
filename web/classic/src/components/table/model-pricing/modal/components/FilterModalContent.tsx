@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { PricingFilterModalContentProps } from '../../../../../types/model-pricing';
 import PricingDisplaySettings from '../../filter/PricingDisplaySettings';
 import PricingGroups from '../../filter/PricingGroups';
 import PricingQuotaTypes from '../../filter/PricingQuotaTypes';
@@ -26,15 +27,17 @@ import PricingVendors from '../../filter/PricingVendors';
 import PricingTags from '../../filter/PricingTags';
 import { usePricingFilterCounts } from '../../../../../hooks/model-pricing/usePricingFilterCounts';
 
-const FilterModalContent = ({ sidebarProps, t }) => {
+const FilterModalContent = ({
+  sidebarProps,
+  t,
+}: PricingFilterModalContentProps): ReactElement => {
   const {
     showWithRecharge,
     setShowWithRecharge,
     currency,
     setCurrency,
     siteDisplayType,
-    handleChange,
-    setActiveKey,
+    handleChange: _handleChange,
     showRatio,
     setShowRatio,
     viewMode,

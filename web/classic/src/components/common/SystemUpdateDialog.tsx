@@ -27,6 +27,13 @@ import {
   parseSystemVersion,
 } from '../../services/systemUpdate';
 import LazyMarkdownRenderer from './markdown/LazyMarkdownRenderer';
+import type { useSystemUpdate } from '../../hooks/common/useSystemUpdate';
+
+export interface SystemUpdateDialogProps {
+  visible: boolean;
+  onCancel: () => void;
+  update?: Partial<ReturnType<typeof useSystemUpdate>>;
+}
 
 const { Text } = Typography;
 
@@ -42,7 +49,11 @@ const { Text } = Typography;
  * - 已忽略的版本仍然展示发行说明，只是不再提醒；「恢复提醒」必须能在忽略态下出现。
  * - 检查失败时若快照里还留着上次的 release，要继续展示它并说明是缓存。
  */
-const SystemUpdateDialog = ({ visible, onCancel, update }) => {
+const SystemUpdateDialog = ({
+  visible,
+  onCancel,
+  update,
+}: SystemUpdateDialogProps): React.ReactElement => {
   const { t } = useTranslation();
 
   const release = update?.release ?? null;
@@ -100,7 +111,9 @@ const SystemUpdateDialog = ({ visible, onCancel, update }) => {
         type='tertiary'
         disabled={checking || !update?.online}
         loading={checking}
-        onClick={handleCheckNow}
+        onClick={() => {
+          void handleCheckNow();
+        }}
       >
         {checking ? t('正在检查更新…') : t('重新检查')}
       </Button>
@@ -200,11 +213,11 @@ const SystemUpdateDialog = ({ visible, onCancel, update }) => {
 };
 
 /** GitHub 返回的是 ISO 字符串，这里统一按本地时区展示到分钟。 */
-function formatReleaseDate(isoString) {
+function formatReleaseDate(isoString: string): string {
   const timestamp = Date.parse(isoString);
   if (Number.isNaN(timestamp)) return isoString;
   const date = new Date(timestamp);
-  const pad = (value) => String(value).padStart(2, '0');
+  const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
     date.getDate(),
   )} ${pad(date.getHours())}:${pad(date.getMinutes())}`;

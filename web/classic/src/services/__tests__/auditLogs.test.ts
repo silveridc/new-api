@@ -19,13 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { API } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-  },
-}));
-
-vi.mock('../../helpers', () => ({ API }));
+import { calls as API, transport } from './http';
 
 import {
   buildAuditQueryParams,
@@ -33,7 +27,9 @@ import {
   getAuditLogs,
   buildAuditDetails,
   describeAuditTaskPlugin,
+  getAuditListFields,
   auditRoleName,
+  AuditLogError,
 } from '../auditLogs';
 
 describe('auditLogs service contract', () => {
@@ -94,7 +90,7 @@ describe('auditLogs service contract', () => {
   });
 
   it('getAuditLogs GETs /api/audit for scope=all and unwraps PageInfo', async () => {
-    API.get.mockResolvedValue({
+    transport.get.mockResolvedValue({
       data: {
         success: true,
         message: '',
@@ -115,7 +111,7 @@ describe('auditLogs service contract', () => {
   });
 
   it('getAuditLogs GETs /api/audit/self for scope=self', async () => {
-    API.get.mockResolvedValue({
+    transport.get.mockResolvedValue({
       data: { success: true, message: '', data: { items: [], total: 0 } },
     });
     await getAuditLogs('self', { p: 2, page_size: 10 });
@@ -125,7 +121,7 @@ describe('auditLogs service contract', () => {
   });
 
   it('getAuditLogs throws on business failure', async () => {
-    API.get.mockResolvedValue({
+    transport.get.mockResolvedValue({
       data: { success: false, message: 'denied' },
     });
     await expect(getAuditLogs('all', {})).rejects.toThrowError('denied');
@@ -141,14 +137,16 @@ describe('auditLogs service contract', () => {
         },
       },
     );
-    API.get.mockRejectedValue(httpError);
-    let caught;
+    transport.get.mockRejectedValue(httpError);
+    let caught: unknown;
     try {
       await getAuditLogs('all', {});
     } catch (error) {
       caught = error;
     }
     expect(caught).toBeInstanceOf(Error);
+    if (!(caught instanceof AuditLogError))
+      throw new Error('Expected AuditLogError');
     expect(caught.message).toBe('forbidden');
     expect(caught.status).toBe(403);
   });
@@ -187,10 +185,10 @@ describe('auditLogs service contract', () => {
     expect(detail.authentication).toBe('session');
     expect(detail.paramsFields).toEqual([{ label: 'status', value: 1 }]);
     expect(detail.auditInfo).toMatchObject({ method: 'PUT', status: 200 });
-    expect(detail.extra.admin_info.request_policy).toEqual([
+    expect(detail.extra.admin_info?.request_policy).toEqual([
       { policy: 'default', decision: 'allow' },
     ]);
-    expect(detail.extra.admin_info.quota_saturation).toEqual({
+    expect(detail.extra.admin_info?.quota_saturation).toEqual({
       original: 100,
       clamped: 50,
       op: 'pre_consume',
@@ -223,8 +221,58 @@ describe('auditLogs service contract', () => {
     expect(
       describeAuditTaskPlugin({
         other: { root_info: { task_plugin: { key: 'k', name: 'n' } } },
-      }).key,
+      })?.key,
     ).toBe('k');
+  });
+
+  it('identifies the managed account without mistaking the actor for the target', () => {
+    const detail = buildAuditDetails({
+      user_id: 1,
+      username: 'root',
+      other: {
+        op: {
+          action: 'user.delete',
+          params: { target_user_id: 7, username: 'alice' },
+        },
+      },
+    });
+    expect(detail.actor).toBe('root (ID: 1)');
+    expect(detail.targetUser).toBe('alice (ID: 7)');
+    expect(buildAuditDetails({ user_id: 1, username: 'root' }).targetUser).toBe(
+      '',
+    );
+  });
+
+  it('shows provider identity and request metadata from the public audit fields', () => {
+    const fields = getAuditListFields({
+      auth_method: 'session',
+      method: 'GET',
+      route: '/api/oauth/:provider',
+      status: 200,
+      success: true,
+      user_agent: 'browser',
+      other: {
+        op: {
+          action: 'user.binding_bind',
+          params: {
+            provider: 'oidc',
+            provider_user_id: 'subject-7',
+            provider_username: 'alice',
+          },
+        },
+      },
+    });
+    expect(fields).toMatchObject({
+      provider: 'oidc',
+      providerUserId: 'subject-7',
+      providerUsername: 'alice',
+      verificationMethod: 'session',
+      requestMethod: 'GET',
+      requestRoute: '/api/oauth/:provider',
+      status: 200,
+      success: true,
+      userAgent: 'browser',
+    });
   });
 
   it('auditRoleName maps known roles', () => {

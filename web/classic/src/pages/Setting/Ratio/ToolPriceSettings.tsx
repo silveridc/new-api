@@ -16,7 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import React, { useEffect, useMemo, useState } from 'react';
+
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { isObject } from '../../../services/dto';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+interface ToolPriceRow {
+  id: number;
+  key: string;
+  price: string | number;
+}
+
+import { IconCopy, IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import {
   Banner,
   Button,
@@ -28,7 +41,7 @@ import {
   TextArea,
   Typography,
 } from '@douyinfe/semi-ui';
-import { IconCopy, IconDelete, IconPlus } from '@douyinfe/semi-icons';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { API, copy, showError, showSuccess } from '../../../helpers';
 
@@ -47,8 +60,8 @@ const DEFAULT_PRICES = {
   google_search: 14.0,
 };
 
-function rowsToObject(rows) {
-  const prices = {};
+function rowsToObject(rows: ToolPriceRow[]) {
+  const prices: Record<string, number> = {};
   for (const row of rows) {
     const k = row.key.trim();
     if (!k) continue;
@@ -57,28 +70,32 @@ function rowsToObject(rows) {
   return prices;
 }
 
-function objectToRows(prices) {
+function objectToRows(prices: Record<string, unknown>): ToolPriceRow[] {
   return Object.entries(prices).map(([key, price], i) => ({
     id: i,
     key,
-    price,
+    price:
+      typeof price === 'number' || typeof price === 'string'
+        ? price
+        : Number(price),
   }));
 }
 
-export default function ToolPriceSettings({ options }) {
+export default function ToolPriceSettings({ options }: SettingsPageProps) {
   const { t } = useTranslation();
-  const [rows, setRows] = useState([]);
+  const [rows, setRows] = useState<ToolPriceRow[]>([]);
   const [mode, setMode] = useState('visual');
   const [jsonText, setJsonText] = useState('');
   const [jsonError, setJsonError] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    let prices = {};
+    let prices: Record<string, unknown> = {};
     try {
       const raw = options?.[OPTION_KEY];
       if (raw) {
-        prices = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        prices = isObject(parsed) ? parsed : {};
       }
     } catch {
       prices = {};
@@ -92,28 +109,32 @@ export default function ToolPriceSettings({ options }) {
     setJsonText(JSON.stringify(prices, null, 2));
   }, [options]);
 
-  const syncToJson = (nextRows) => {
+  const syncToJson = (nextRows: ToolPriceRow[]) => {
     setRows(nextRows);
     setJsonText(JSON.stringify(rowsToObject(nextRows), null, 2));
     setJsonError('');
   };
 
-  const syncToVisual = (text) => {
+  const syncToVisual = (text: string) => {
     setJsonText(text);
     try {
-      const parsed = JSON.parse(text);
-      if (typeof parsed !== 'object' || Array.isArray(parsed) || parsed === null) {
+      const parsed: unknown = JSON.parse(text);
+      if (!isObject(parsed)) {
         setJsonError(t('JSON 必须是对象'));
         return;
       }
       setRows(objectToRows(parsed));
       setJsonError('');
     } catch (e) {
-      setJsonError(e.message);
+      setJsonError(e instanceof Error ? e.message : String(e));
     }
   };
 
-  const updateRow = (id, field, value) => {
+  const updateRow = <Key extends keyof ToolPriceRow>(
+    id: number,
+    field: Key,
+    value: ToolPriceRow[Key],
+  ) => {
     syncToJson(rows.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
   };
 
@@ -121,7 +142,7 @@ export default function ToolPriceSettings({ options }) {
     syncToJson([...rows, { id: Date.now(), key: '', price: 0 }]);
   };
 
-  const removeRow = (id) => {
+  const removeRow = (id: number) => {
     syncToJson(rows.filter((r) => r.id !== id));
   };
 
@@ -134,7 +155,7 @@ export default function ToolPriceSettings({ options }) {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await API.put('/api/option/', {
+      const res = await API.put<SettingsMutationResponse>('/api/option/', {
         key: OPTION_KEY,
         value: JSON.stringify(currentPrices),
       });
@@ -144,17 +165,17 @@ export default function ToolPriceSettings({ options }) {
         showError(res.data.message || t('保存失败'));
       }
     } catch (e) {
-      showError(e.message);
+      showError(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
   };
 
-  const columns = [
+  const columns: ColumnProps<ToolPriceRow>[] = [
     {
       title: t('工具标识'),
       dataIndex: 'key',
-      render: (text, record) => (
+      render: (text: string, record) => (
         <Input
           value={text}
           placeholder='web_search_preview:gpt-4o*'
@@ -167,7 +188,7 @@ export default function ToolPriceSettings({ options }) {
       title: t('价格') + ' ($/1K' + t('次') + ')',
       dataIndex: 'price',
       width: 160,
-      render: (val, record) => (
+      render: (val: number | string, record) => (
         <InputNumber
           value={val}
           min={0}
@@ -180,7 +201,7 @@ export default function ToolPriceSettings({ options }) {
     {
       title: t('操作'),
       width: 60,
-      render: (_, record) => (
+      render: (_: unknown, record) => (
         <Button
           icon={<IconDelete />}
           type='danger'
@@ -198,7 +219,11 @@ export default function ToolPriceSettings({ options }) {
         type='info'
         description={
           <>
-            <div>{t('配置各工具的调用价格（$/1K次调用）。按次计费模型不额外收取工具费用。')}</div>
+            <div>
+              {t(
+                '配置各工具的调用价格（$/1K次调用）。按次计费模型不额外收取工具费用。',
+              )}
+            </div>
             <div style={{ marginTop: 4 }}>
               <Text strong>{t('格式')}：</Text>
               <code>web_search_preview</code> {t('为默认价格')}，
@@ -211,9 +236,8 @@ export default function ToolPriceSettings({ options }) {
 
       <RadioGroup
         type='button'
-        size='small'
         value={mode}
-        onChange={(e) => setMode(e.target.value)}
+        onChange={(e) => setMode(e.target.value === 'json' ? 'json' : 'visual')}
         style={{ marginBottom: 12 }}
       >
         <Radio value='visual'>{t('可视化')}</Radio>
@@ -247,7 +271,11 @@ export default function ToolPriceSettings({ options }) {
             style={{ fontFamily: 'monospace', fontSize: 13 }}
           />
           {jsonError && (
-            <Text type='danger' size='small' style={{ display: 'block', marginTop: 4 }}>
+            <Text
+              type='danger'
+              size='small'
+              style={{ display: 'block', marginTop: 4 }}
+            >
               {jsonError}
             </Text>
           )}
@@ -256,7 +284,9 @@ export default function ToolPriceSettings({ options }) {
               icon={<IconCopy />}
               size='small'
               theme='borderless'
-              onClick={() => { copy(jsonText, t('JSON')); }}
+              onClick={() => {
+                void copy(jsonText);
+              }}
             >
               {t('复制')}
             </Button>
@@ -267,13 +297,17 @@ export default function ToolPriceSettings({ options }) {
         </>
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+      <div
+        style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}
+      >
         <Button
           theme='solid'
           type='primary'
           loading={saving}
           disabled={mode === 'json' && !!jsonError}
-          onClick={handleSave}
+          onClick={() => {
+            void handleSave();
+          }}
         >
           {t('保存')}
         </Button>

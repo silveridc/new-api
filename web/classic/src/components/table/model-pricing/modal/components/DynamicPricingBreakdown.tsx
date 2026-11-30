@@ -17,7 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type { TFunction } from 'i18next';
+import type {
+  BillingTier,
+  BillingTierCondition,
+  BillingPricingField,
+} from '../../../../../types/pricing-display';
+import type { PricingColumn } from '../../../../../types/model-pricing';
+import type {
+  RuleCondition,
+  RuleGroup,
+} from '../../../../../pages/Setting/Ratio/components/requestRuleExpr';
 import { Avatar, Tag, Table, Typography } from '@douyinfe/semi-ui';
 import { IconPriceTag } from '@douyinfe/semi-icons';
 import { parseTiersFromExpr, getCurrencyConfig } from '../../../../../helpers';
@@ -36,19 +47,29 @@ import {
 
 const { Text } = Typography;
 
-const VAR_LABELS = { p: '输入', c: '输出' };
+const VAR_LABELS: Record<string, string> = { p: '输入', c: '输出' };
 const OP_LABELS = { '<': '<', '<=': '≤', '>': '>', '>=': '≥' };
-const TIME_FUNC_LABELS = { hour: '小时', minute: '分钟', weekday: '星期', month: '月份', day: '日期' };
+const TIME_FUNC_LABELS: Record<string, string> = {
+  hour: '小时',
+  minute: '分钟',
+  weekday: '星期',
+  month: '月份',
+  day: '日期',
+};
 
-function formatTokenHint(value) {
+function formatTokenHint(value: number): string {
   const n = Number(value);
   if (!Number.isFinite(n) || n === 0) return '';
-  if (n >= 1000000) return `${(n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 1)}M`;
+  if (n >= 1000000)
+    return `${(n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}K`;
   return String(n);
 }
 
-function formatConditionSummary(conditions, t) {
+function formatConditionSummary(
+  conditions: BillingTierCondition[],
+  t: TFunction,
+): string {
   return conditions
     .map((c) => {
       if (c.var && c.op) {
@@ -62,31 +83,52 @@ function formatConditionSummary(conditions, t) {
     .join(' && ');
 }
 
-
-function describeCondition(cond, t) {
+function describeCondition(cond: RuleCondition, t: TFunction): string {
   if (cond.source === SOURCE_TIME) {
     const fn = t(TIME_FUNC_LABELS[cond.timeFunc] || cond.timeFunc);
     const tz = cond.timezone || 'UTC';
     if (cond.mode === MATCH_RANGE) {
       return `${fn} ${cond.rangeStart}:00~${cond.rangeEnd}:00 (${tz})`;
     }
-    const opMap = { [MATCH_EQ]: '=', [MATCH_GTE]: '≥', [MATCH_LT]: '<' };
+    const opMap: Record<string, string> = {
+      [MATCH_EQ]: '=',
+      [MATCH_GTE]: '≥',
+      [MATCH_LT]: '<',
+    };
     return `${fn} ${opMap[cond.mode] || '='} ${cond.value} (${tz})`;
   }
   const src = cond.source === 'header' ? t('请求头') : t('请求参数');
   const path = cond.path || '';
   if (cond.mode === MATCH_EXISTS) return `${src} ${path} ${t('存在')}`;
-  if (cond.mode === MATCH_CONTAINS) return `${src} ${path} ${t('包含')} "${cond.value}"`;
-  const opMap = { eq: '=', gt: '>', gte: '≥', lt: '<', lte: '≤' };
+  if (cond.mode === MATCH_CONTAINS)
+    return `${src} ${path} ${t('包含')} "${cond.value}"`;
+  const opMap: Record<string, string> = {
+    eq: '=',
+    gt: '>',
+    gte: '≥',
+    lt: '<',
+    lte: '≤',
+  };
   return `${src} ${path} ${opMap[cond.mode] || '='} ${cond.value}`;
 }
 
-function describeGroup(group, t) {
+function describeGroup(group: RuleGroup, t: TFunction): string {
   const parts = (group.conditions || []).map((c) => describeCondition(c, t));
   return parts.join(' && ');
 }
 
-export default function DynamicPricingBreakdown({ billingExpr, t }) {
+interface TierDisplayRow extends BillingTier {
+  key: string;
+  condSummary: string;
+}
+
+export default function DynamicPricingBreakdown({
+  billingExpr,
+  t,
+}: {
+  billingExpr: string;
+  t: TFunction;
+}): ReactElement {
   const { symbol, rate } = getCurrencyConfig();
   const { billingExpr: baseExpr, requestRuleExpr: ruleExpr } =
     splitBillingExprAndRequestRules(billingExpr || '');
@@ -102,28 +144,36 @@ export default function DynamicPricingBreakdown({ billingExpr, t }) {
       <div>
         <div className='flex items-center mb-3'>
           <Avatar size='small' color='amber' className='mr-2 shadow-md'>
-            <IconPriceTag size={16} />
+            <IconPriceTag size='inherit' />
           </Avatar>
           <Text className='text-lg font-medium'>{t('动态计费')}</Text>
         </div>
         <div className='text-sm text-gray-500'>
-          <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{billingExpr}</code>
+          <code style={{ fontSize: 12, wordBreak: 'break-all' }}>
+            {billingExpr}
+          </code>
         </div>
       </div>
     );
   }
 
-  const priceFields = BILLING_PRICING_VARS.map((v) => [v.field, v.shortLabel]);
+  const priceFields: [BillingPricingField, string][] = BILLING_PRICING_VARS.map(
+    (v) => [v.field, v.shortLabel],
+  );
 
-  const tierColumns = [
+  const tierColumns: PricingColumn<TierDisplayRow>[] = [
     {
       title: t('档位'),
       dataIndex: 'label',
-      render: (text, record) => (
+      render: (_text, record) => (
         <div>
-          <Tag color='blue' size='small'>{text || t('默认')}</Tag>
+          <Tag color='blue' size='small'>
+            {record.label || t('默认')}
+          </Tag>
           {record.condSummary && (
-            <div className='text-xs text-gray-500 mt-1'>{record.condSummary}</div>
+            <div className='text-xs text-gray-500 mt-1'>
+              {record.condSummary}
+            </div>
           )}
         </div>
       ),
@@ -133,16 +183,26 @@ export default function DynamicPricingBreakdown({ billingExpr, t }) {
       .map(([field, label]) => ({
         title: `${t(label)} (${symbol}/1M tokens)`,
         dataIndex: field,
-        render: (v) => v > 0 ? <Text strong>{`${symbol}${(v * rate).toFixed(4)}`}</Text> : '-',
+        render: (_value: unknown, record: TierDisplayRow) =>
+          record[field] > 0 ? (
+            <Text
+              strong
+            >{`${symbol}${(record[field] * rate).toFixed(4)}`}</Text>
+          ) : (
+            '-'
+          ),
       })),
   ];
 
   const tierData = hasTiers
-    ? tiers.map((tier, i) => ({
+    ? tiers.map((tier, i): TierDisplayRow => ({
+        ...tier,
         key: `tier-${i}`,
         label: tier.label,
         condSummary: formatConditionSummary(tier.conditions, t),
-        ...Object.fromEntries(priceFields.map(([field]) => [field, tier[field] || 0])),
+        ...Object.fromEntries(
+          priceFields.map(([field]) => [field, tier[field] || 0]),
+        ),
       }))
     : [];
 
@@ -150,7 +210,7 @@ export default function DynamicPricingBreakdown({ billingExpr, t }) {
     <div>
       <div className='flex items-center mb-4'>
         <Avatar size='small' color='amber' className='mr-2 shadow-md'>
-          <IconPriceTag size={16} />
+          <IconPriceTag size='inherit' />
         </Avatar>
         <div>
           <Text className='text-lg font-medium'>{t('动态计费')}</Text>
@@ -162,7 +222,11 @@ export default function DynamicPricingBreakdown({ billingExpr, t }) {
 
       {hasTiers && (
         <div style={{ marginBottom: 16 }}>
-          <Text strong className='text-sm' style={{ display: 'block', marginBottom: 8 }}>
+          <Text
+            strong
+            className='text-sm'
+            style={{ display: 'block', marginBottom: 8 }}
+          >
             {t('分档价格表')}
           </Text>
           <Table
@@ -178,10 +242,14 @@ export default function DynamicPricingBreakdown({ billingExpr, t }) {
 
       {hasRules && (
         <div style={{ marginBottom: 16 }}>
-          <Text strong className='text-sm' style={{ display: 'block', marginBottom: 8 }}>
+          <Text
+            strong
+            className='text-sm'
+            style={{ display: 'block', marginBottom: 8 }}
+          >
             {t('条件乘数')}
           </Text>
-          {ruleGroups.map((group, gi) => (
+          {ruleGroups?.map((group, gi) => (
             <div
               key={`group-${gi}`}
               style={{
@@ -195,12 +263,13 @@ export default function DynamicPricingBreakdown({ billingExpr, t }) {
               }}
             >
               <Text size='small'>{describeGroup(group, t)}</Text>
-              <Tag color='orange' size='small'>{group.multiplier}x</Tag>
+              <Tag color='orange' size='small'>
+                {group.multiplier}x
+              </Tag>
             </div>
           ))}
         </div>
       )}
-
     </div>
   );
 }

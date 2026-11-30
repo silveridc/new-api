@@ -19,13 +19,15 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { useState, useEffect, useMemo, useContext, useRef } from 'react';
 import { StatusContext } from '../../context/Status';
-import { API } from '../../helpers';
+import { API } from '../../helpers/api-client';
+import type { SidebarConfig } from '../../types/dashboard-hooks';
+import { isDashboardRecord } from '../../types/dashboard-hooks';
 
 // 创建一个全局事件系统来同步所有useSidebar实例
 const sidebarEventTarget = new EventTarget();
 const SIDEBAR_REFRESH_EVENT = 'sidebar-refresh';
 
-export const DEFAULT_ADMIN_CONFIG = {
+export const DEFAULT_ADMIN_CONFIG: SidebarConfig = {
   chat: {
     enabled: true,
     playground: true,
@@ -58,14 +60,19 @@ export const DEFAULT_ADMIN_CONFIG = {
   },
 };
 
-const deepClone = (value) => JSON.parse(JSON.stringify(value));
+const deepClone = (value: SidebarConfig): SidebarConfig => {
+  const clone: SidebarConfig = {};
+  for (const [section, modules] of Object.entries(value))
+    clone[section] = { ...modules };
+  return clone;
+};
 
-export const mergeAdminConfig = (savedConfig) => {
+export const mergeAdminConfig = (savedConfig: unknown): SidebarConfig => {
   const merged = deepClone(DEFAULT_ADMIN_CONFIG);
-  if (!savedConfig || typeof savedConfig !== 'object') return merged;
+  if (!isDashboardRecord(savedConfig)) return merged;
 
   for (const [sectionKey, sectionConfig] of Object.entries(savedConfig)) {
-    if (!sectionConfig || typeof sectionConfig !== 'object') continue;
+    if (!isDashboardRecord(sectionConfig)) continue;
 
     if (!merged[sectionKey]) {
       merged[sectionKey] = { ...sectionConfig };
@@ -80,9 +87,9 @@ export const mergeAdminConfig = (savedConfig) => {
 
 export const useSidebar = () => {
   const [statusState] = useContext(StatusContext);
-  const [userConfig, setUserConfig] = useState(null);
+  const [userConfig, setUserConfig] = useState<SidebarConfig | null>(null);
   const [loading, setLoading] = useState(true);
-  const instanceIdRef = useRef(null);
+  const instanceIdRef = useRef<string | null>(null);
   const hasLoadedOnceRef = useRef(false);
 
   if (!instanceIdRef.current) {
@@ -94,9 +101,11 @@ export const useSidebar = () => {
   const adminConfig = useMemo(() => {
     if (statusState?.status?.SidebarModulesAdmin) {
       try {
-        const config = JSON.parse(statusState.status.SidebarModulesAdmin);
+        const config: unknown = JSON.parse(
+          statusState.status.SidebarModulesAdmin,
+        );
         return mergeAdminConfig(config);
-      } catch (error) {
+      } catch {
         return mergeAdminConfig(null);
       }
     }
@@ -104,7 +113,9 @@ export const useSidebar = () => {
   }, [statusState?.status?.SidebarModulesAdmin]);
 
   // 加载用户配置的通用方法
-  const loadUserConfig = async ({ withLoading } = {}) => {
+  const loadUserConfig = async ({
+    withLoading,
+  }: { withLoading?: boolean } = {}): Promise<void> => {
     const shouldShowLoader =
       typeof withLoading === 'boolean'
         ? withLoading
@@ -115,20 +126,29 @@ export const useSidebar = () => {
         setLoading(true);
       }
 
-      const res = await API.get('/api/user/self');
+      const res = await API.get<{
+        success: boolean;
+        data: { sidebar_modules?: unknown };
+      }>('/api/user/self');
       if (res.data.success && res.data.data.sidebar_modules) {
-        let config;
+        let config: unknown;
         // 检查sidebar_modules是字符串还是对象
         if (typeof res.data.data.sidebar_modules === 'string') {
           config = JSON.parse(res.data.data.sidebar_modules);
         } else {
           config = res.data.data.sidebar_modules;
         }
-        setUserConfig(config);
+        const sections: SidebarConfig = {};
+        if (isDashboardRecord(config)) {
+          for (const [key, value] of Object.entries(config)) {
+            if (isDashboardRecord(value)) sections[key] = value;
+          }
+        }
+        setUserConfig(sections);
       } else {
         // 当用户没有配置时，生成一个基于管理员配置的默认用户配置
         // 这样可以确保权限控制正确生效
-        const defaultUserConfig = {};
+        const defaultUserConfig: SidebarConfig = {};
         Object.keys(adminConfig).forEach((sectionKey) => {
           if (adminConfig[sectionKey]?.enabled) {
             defaultUserConfig[sectionKey] = { enabled: true };
@@ -145,9 +165,9 @@ export const useSidebar = () => {
         });
         setUserConfig(defaultUserConfig);
       }
-    } catch (error) {
+    } catch {
       // 出错时也生成默认配置，而不是设置为空对象
-      const defaultUserConfig = {};
+      const defaultUserConfig: SidebarConfig = {};
       Object.keys(adminConfig).forEach((sectionKey) => {
         if (adminConfig[sectionKey]?.enabled) {
           defaultUserConfig[sectionKey] = { enabled: true };
@@ -185,20 +205,23 @@ export const useSidebar = () => {
   useEffect(() => {
     // 只有当管理员配置加载完成后才加载用户配置
     if (Object.keys(adminConfig).length > 0) {
-      loadUserConfig();
+      void loadUserConfig();
     }
   }, [adminConfig]);
 
   // 监听全局刷新事件
   useEffect(() => {
-    const handleRefresh = (event) => {
-      if (event?.detail?.sourceId === instanceIdRef.current) {
+    const handleRefresh = (event: Event): void => {
+      const detail: unknown =
+        event instanceof CustomEvent ? event.detail : undefined;
+      const metadata = isDashboardRecord(detail) ? detail : undefined;
+      if (metadata?.sourceId === instanceIdRef.current) {
         return;
       }
 
       if (Object.keys(adminConfig).length > 0) {
-        loadUserConfig({
-          withLoading: event?.detail?.skipLoader ? false : undefined,
+        void loadUserConfig({
+          withLoading: metadata?.skipLoader ? false : undefined,
         });
       }
     };
@@ -215,7 +238,7 @@ export const useSidebar = () => {
 
   // 计算最终的显示配置
   const finalConfig = useMemo(() => {
-    const result = {};
+    const result: SidebarConfig = {};
 
     // 确保adminConfig已加载
     if (!adminConfig || Object.keys(adminConfig).length === 0) {
@@ -262,7 +285,10 @@ export const useSidebar = () => {
   }, [adminConfig, userConfig]);
 
   // 检查特定功能是否应该显示
-  const isModuleVisible = (sectionKey, moduleKey = null) => {
+  const isModuleVisible = (
+    sectionKey: string,
+    moduleKey: string | null = null,
+  ): boolean => {
     if (moduleKey) {
       return finalConfig[sectionKey]?.[moduleKey] === true;
     } else {
@@ -271,7 +297,7 @@ export const useSidebar = () => {
   };
 
   // 检查区域是否有任何可见的功能
-  const hasSectionVisibleModules = (sectionKey) => {
+  const hasSectionVisibleModules = (sectionKey: string): boolean => {
     const section = finalConfig[sectionKey];
     if (!section?.enabled) return false;
 
@@ -281,7 +307,7 @@ export const useSidebar = () => {
   };
 
   // 获取区域的可见功能列表
-  const getVisibleModules = (sectionKey) => {
+  const getVisibleModules = (sectionKey: string): string[] => {
     const section = finalConfig[sectionKey];
     if (!section?.enabled) return [];
 

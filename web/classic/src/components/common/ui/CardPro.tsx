@@ -18,11 +18,24 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useState } from 'react';
-import { Card, Divider, Typography, Button } from '@douyinfe/semi-ui';
+import type { ReactNode } from 'react';
+import type { TFunction } from 'i18next';
+import type { CardProps } from '@douyinfe/semi-ui/lib/es/card';
+import { Card, Divider, Button } from '@douyinfe/semi-ui';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 import { IconEyeOpened, IconEyeClosed } from '@douyinfe/semi-icons';
 
-const { Text } = Typography;
+export interface CardProProps extends Omit<CardProps, 'shadows'> {
+  type?: 'type1' | 'type2' | 'type3';
+  statsArea?: ReactNode;
+  descriptionArea?: ReactNode;
+  tabsArea?: ReactNode;
+  actionsArea?: ReactNode;
+  searchArea?: ReactNode;
+  paginationArea?: ReactNode;
+  shadows?: CardProps['shadows'] | '';
+  t?: TFunction;
+}
 
 /**
  * CardPro 高级卡片组件
@@ -57,9 +70,9 @@ const CardPro = ({
   // 自定义样式
   style,
   // 国际化函数
-  t = (key) => key,
+  t,
   ...props
-}) => {
+}: CardProProps): React.ReactElement => {
   const isMobile = useIsMobile();
   const [showMobileActions, setShowMobileActions] = useState(false);
 
@@ -105,7 +118,9 @@ const CardPro = ({
                 theme='outline'
                 block
               >
-                {showMobileActions ? t('隐藏操作项') : t('显示操作项')}
+                {showMobileActions
+                  ? (t?.('隐藏操作项') ?? '隐藏操作项')
+                  : (t?.('显示操作项') ?? '显示操作项')}
               </Button>
             </div>
           </>
@@ -119,7 +134,7 @@ const CardPro = ({
           {(type === 'type1' || type === 'type3') &&
             actionsArea &&
             (Array.isArray(actionsArea) ? (
-              actionsArea.map((area, idx) => (
+              actionsArea.map((area: ReactNode, idx: number) => (
                 <React.Fragment key={idx}>
                   {idx !== 0 && <Divider />}
                   <div className='w-full'>{area}</div>
@@ -162,7 +177,7 @@ const CardPro = ({
       className={`table-scroll-card !rounded-2xl ${className}`}
       title={headerContent}
       footer={footerContent}
-      shadows={shadows}
+      shadows={shadows || undefined}
       bordered={bordered}
       style={style}
       {...props}

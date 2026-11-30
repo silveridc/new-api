@@ -28,15 +28,31 @@ import {
   registerRequestVerificationHandler,
   unregisterRequestVerificationHandler,
 } from '../../helpers/secureApiCall';
+import type {
+  VerificationMethod,
+  VerificationSummary,
+  VerifiedProof,
+} from '../../services/secureVerification';
+import type {
+  RequestVerificationOptions,
+  RequestVerificationHandler,
+} from '../../helpers/secureApiCall';
+import type { SecureVerificationInputState } from './modals/SecureVerificationModal';
 import { showError, showWarning } from '../../helpers';
 
-const IDLE_STATE = {
+const IDLE_STATE: Pick<RequestVerificationOptions, 'title' | 'description'> & {
+  visible: boolean;
+} = {
   visible: false,
   title: '',
   description: '',
 };
 
-const IDLE_METHODS = {
+const IDLE_METHODS: VerificationSummary = {
+  has2FA: false,
+  hasPasskey: false,
+  hasPassword: false,
+  hasOAuth: false,
   methods: [],
   availableMethods: [],
   oauthProviders: [],
@@ -44,7 +60,7 @@ const IDLE_METHODS = {
   passwordEncryptionEnabled: false,
 };
 
-const IDLE_INPUT = {
+const IDLE_INPUT: SecureVerificationInputState = {
   method: null,
   loading: false,
   code: '',
@@ -57,14 +73,21 @@ const IDLE_INPUT = {
  * 使用。任何代码调用 requestVerification({ scope, context }) 时，这里打开
  * 全局 Semi 验证弹窗，验证成功后以 proof 对象兑现 Promise，取消则兑现 null。
  */
-const SecureVerificationProvider = ({ children }) => {
+const SecureVerificationProvider = ({
+  children,
+}: React.PropsWithChildren): React.ReactElement => {
   const { t } = useTranslation();
-  const pendingRef = useRef(null);
+  const pendingRef = useRef<
+    | (Pick<RequestVerificationOptions, 'scope' | 'context'> & {
+        resolve: (proof: VerifiedProof | null) => void;
+      })
+    | null
+  >(null);
   const [modalState, setModalState] = useState(IDLE_STATE);
   const [verificationMethods, setVerificationMethods] = useState(IDLE_METHODS);
   const [verificationState, setVerificationState] = useState(IDLE_INPUT);
 
-  const settle = useCallback((proof) => {
+  const settle = useCallback((proof: VerifiedProof | null) => {
     const pending = pendingRef.current;
     pendingRef.current = null;
     setModalState(IDLE_STATE);
@@ -73,7 +96,7 @@ const SecureVerificationProvider = ({ children }) => {
   }, []);
 
   const handleVerify = useCallback(
-    async (overrides = {}) => {
+    async (overrides: { provider?: string } = {}) => {
       const pending = pendingRef.current;
       if (!pending || verificationState.loading) return;
       const provider =
@@ -99,7 +122,11 @@ const SecureVerificationProvider = ({ children }) => {
         );
         settle(proof);
       } catch (error) {
-        showError(error.message || t('验证失败，请重试'));
+        showError(
+          error instanceof Error && error.message
+            ? error.message
+            : t('验证失败，请重试'),
+        );
         setVerificationState((previous) => ({
           ...previous,
           loading: false,
@@ -125,7 +152,7 @@ const SecureVerificationProvider = ({ children }) => {
     settle(null);
   }, [settle, verificationState.loading]);
 
-  const handleMethodSwitch = useCallback((method) => {
+  const handleMethodSwitch = useCallback((method: VerificationMethod) => {
     setVerificationState((previous) => ({
       ...previous,
       method,
@@ -135,24 +162,24 @@ const SecureVerificationProvider = ({ children }) => {
     }));
   }, []);
 
-  const handleCodeChange = useCallback((code) => {
+  const handleCodeChange = useCallback((code: string) => {
     setVerificationState((previous) => ({ ...previous, code }));
   }, []);
 
-  const handlePasswordChange = useCallback((password) => {
+  const handlePasswordChange = useCallback((password: string) => {
     setVerificationState((previous) => ({ ...previous, password }));
   }, []);
 
-  const handleRequestVerification = useCallback(
+  const handleRequestVerification = useCallback<RequestVerificationHandler>(
     (options = {}) => {
       if (pendingRef.current) return Promise.resolve(null);
-      return new Promise((resolve) => {
+      return new Promise<VerifiedProof | null>((resolve) => {
         pendingRef.current = {
           resolve,
           scope: options.scope,
           context: options.context,
         };
-        (async () => {
+        void (async () => {
           try {
             const methods =
               await SecureVerificationService.checkAvailableVerificationMethods(
@@ -184,7 +211,11 @@ const SecureVerificationProvider = ({ children }) => {
               description: options.description,
             });
           } catch (error) {
-            showError(error.message || t('获取验证方式失败'));
+            showError(
+              error instanceof Error && error.message
+                ? error.message
+                : t('获取验证方式失败'),
+            );
             settle(null);
           }
         })();

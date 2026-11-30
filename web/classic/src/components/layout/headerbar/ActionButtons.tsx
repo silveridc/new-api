@@ -25,6 +25,8 @@ import ThemeToggle from './ThemeToggle';
 import LanguageSelector from './LanguageSelector';
 import UserArea from './UserArea';
 
+import type { ActionButtonsProps } from '../../../types/auth-layout';
+
 const ActionButtons = ({
   isNewYear,
   unreadCount,
@@ -37,12 +39,10 @@ const ActionButtons = ({
   isLoading,
   isMobile,
   isSelfUseMode,
-  nextUiAvailable,
-  onSwitchToNextUi,
   logout,
   navigate,
   t,
-}) => {
+}: ActionButtonsProps): React.JSX.Element => {
   return (
     <div className='flex items-center gap-2 md:gap-3'>
       <NewYearButton isNewYear={isNewYear} />
@@ -68,8 +68,6 @@ const ActionButtons = ({
         isLoading={isLoading}
         isMobile={isMobile}
         isSelfUseMode={isSelfUseMode}
-        nextUiAvailable={nextUiAvailable}
-        onSwitchToNextUi={onSwitchToNextUi}
         logout={logout}
         navigate={navigate}
         t={t}

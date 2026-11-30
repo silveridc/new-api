@@ -17,8 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useRef, useState } from 'react';
 import { Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
   compareObjects,
@@ -26,7 +28,12 @@ import {
   showSuccess,
   showWarning,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type {
+  SettingsFormValues,
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import { isSettingsField } from '../../../types/settings-pages';
 
 const XAI_VIOLATION_FEE_DOC_URL =
   'https://docs.x.ai/docs/models#usage-guidelines-violation-fee';
@@ -36,37 +43,44 @@ const DEFAULT_GROK_INPUTS = {
   'grok.violation_deduction_amount': 0.05,
 };
 
-export default function SettingGrokModel(props) {
+type GrokModelFormValues = SettingsFormValues<typeof DEFAULT_GROK_INPUTS>;
+
+export default function SettingGrokModel(props: SettingsPageProps) {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState(DEFAULT_GROK_INPUTS);
-  const [inputsRow, setInputsRow] = useState(DEFAULT_GROK_INPUTS);
-  const refForm = useRef();
+  const [inputs, setInputs] =
+    useState<GrokModelFormValues>(DEFAULT_GROK_INPUTS);
+  const [inputsRow, setInputsRow] =
+    useState<GrokModelFormValues>(DEFAULT_GROK_INPUTS);
+  const refForm = useRef<FormApi<GrokModelFormValues> | null>(null);
 
   async function onSubmit() {
     await refForm.current
-      .validate()
+      ?.validate()
       .then(() => {
         const updateArray = compareObjects(inputs, inputsRow);
         if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
 
         const requestQueue = updateArray.map((item) => {
           const value = String(inputs[item.key]);
-          return API.put('/api/option/', { key: item.key, value });
+          return API.put<SettingsMutationResponse>('/api/option/', {
+            key: item.key,
+            value,
+          });
         });
 
         setLoading(true);
         Promise.all(requestQueue)
           .then((res) => {
             if (requestQueue.length === 1) {
-              if (res.includes(undefined)) return;
+              if (res.some((response) => response === undefined)) return;
             } else if (requestQueue.length > 1) {
-              if (res.includes(undefined))
+              if (res.some((response) => response === undefined))
                 return showError(t('部分保存失败，请重试'));
             }
             showSuccess(t('保存成功'));
-            props.refresh();
+            void props.refresh?.();
           })
           .catch(() => {
             showError(t('保存失败，请重试'));
@@ -82,9 +96,12 @@ export default function SettingGrokModel(props) {
   }
 
   useEffect(() => {
-    const currentInputs = { ...DEFAULT_GROK_INPUTS };
+    const currentInputs: GrokModelFormValues = { ...DEFAULT_GROK_INPUTS };
     for (const key of Object.keys(DEFAULT_GROK_INPUTS)) {
-      if (props.options[key] !== undefined) {
+      if (
+        isSettingsField(DEFAULT_GROK_INPUTS, key) &&
+        props.options[key] !== undefined
+      ) {
         currentInputs[key] = props.options[key];
       }
     }
@@ -92,14 +109,14 @@ export default function SettingGrokModel(props) {
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
     if (refForm.current) {
-      refForm.current.setValues(currentInputs);
+      refForm.current?.setValues(currentInputs);
     }
   }, [props.options]);
 
   return (
     <Spin spinning={loading}>
-      <Form
-        values={inputs}
+      <Form<GrokModelFormValues>
+        initValues={inputs}
         getFormApi={(formAPI) => (refForm.current = formAPI)}
         style={{ marginBottom: 15 }}
       >
@@ -163,7 +180,12 @@ export default function SettingGrokModel(props) {
           </Row>
 
           <Row>
-            <Button size='default' onClick={onSubmit}>
+            <Button
+              size='default'
+              onClick={() => {
+                void onSubmit();
+              }}
+            >
               {t('保存')}
             </Button>
           </Row>

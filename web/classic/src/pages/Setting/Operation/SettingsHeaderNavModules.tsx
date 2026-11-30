@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useContext } from 'react';
 import {
   Button,
   Card,
@@ -27,19 +26,26 @@ import {
   Switch,
   Typography,
 } from '@douyinfe/semi-ui';
-import { API, showError, showSuccess } from '../../../helpers';
+import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StatusContext } from '../../../context/Status';
+import { API, showError, showSuccess } from '../../../helpers';
+import { isObject } from '../../../services/dto';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
 const { Text } = Typography;
 
 // pricing / rankings 是「可开关 + 可选登录限制」的模块；home/console/docs/about 只是布尔开关。
 // 契约来源：后端 middleware/header_nav.go getHeaderNavAccess（缺失时 enabled=true、
 // requireAuth=false，且兼容历史布尔写法）与新版 web/src/lib/nav-modules.ts。
+type HeaderModuleConfig = Record<string, unknown>;
 const ACCESS_MODULES = ['pricing', 'rankings'];
 const ACCESS_MODULE_DEFAULT = { enabled: true, requireAuth: false };
 
-function defaultHeaderNavModules() {
+function defaultHeaderNavModules(): HeaderModuleConfig {
   return {
     home: true,
     console: true,
@@ -51,13 +57,13 @@ function defaultHeaderNavModules() {
 }
 
 // 归一化：pricing/rankings 兼容布尔写法与缺失字段，布尔模块转成布尔值
-function normalizeHeaderNavModules(raw) {
-  const modules = { ...raw };
+function normalizeHeaderNavModules(raw: unknown): HeaderModuleConfig {
+  const modules: HeaderModuleConfig = isObject(raw) ? { ...raw } : {};
   for (const key of ACCESS_MODULES) {
     const value = modules[key];
     if (typeof value === 'boolean') {
       modules[key] = { enabled: value, requireAuth: false };
-    } else if (value && typeof value === 'object') {
+    } else if (isObject(value)) {
       modules[key] = {
         enabled: value.enabled !== false,
         requireAuth: value.requireAuth === true,
@@ -69,7 +75,7 @@ function normalizeHeaderNavModules(raw) {
   return modules;
 }
 
-export default function SettingsHeaderNavModules(props) {
+export default function SettingsHeaderNavModules(props: SettingsPageProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [statusState, statusDispatch] = useContext(StatusContext);
@@ -79,16 +85,17 @@ export default function SettingsHeaderNavModules(props) {
     defaultHeaderNavModules,
   );
 
-  const isAccessModule = (moduleKey) => ACCESS_MODULES.includes(moduleKey);
+  const isAccessModule = (moduleKey: string) =>
+    ACCESS_MODULES.includes(moduleKey);
 
   // 处理顶栏模块开关变更（access 模块只改 enabled）
-  function handleHeaderNavModuleChange(moduleKey) {
-    return (checked) => {
+  function handleHeaderNavModuleChange(moduleKey: string) {
+    return (checked: boolean) => {
       setHeaderNavModules((prev) => {
         const newModules = { ...prev };
         if (isAccessModule(moduleKey)) {
           newModules[moduleKey] = {
-            ...newModules[moduleKey],
+            ...(isObject(newModules[moduleKey]) ? newModules[moduleKey] : {}),
             enabled: checked,
           };
         } else {
@@ -100,11 +107,14 @@ export default function SettingsHeaderNavModules(props) {
   }
 
   // 处理「需要登录访问」子开关变更
-  function handleRequireAuthChange(moduleKey) {
-    return (checked) => {
+  function handleRequireAuthChange(moduleKey: string) {
+    return (checked: boolean) => {
       setHeaderNavModules((prev) => ({
         ...prev,
-        [moduleKey]: { ...prev[moduleKey], requireAuth: checked },
+        [moduleKey]: {
+          ...(isObject(prev[moduleKey]) ? prev[moduleKey] : {}),
+          requireAuth: checked,
+        },
       }));
     };
   }
@@ -119,7 +129,7 @@ export default function SettingsHeaderNavModules(props) {
   async function onSubmit() {
     setLoading(true);
     try {
-      const res = await API.put('/api/option/', {
+      const res = await API.put<SettingsMutationResponse>('/api/option/', {
         key: 'HeaderNavModules',
         value: JSON.stringify(headerNavModules),
       });
@@ -143,7 +153,7 @@ export default function SettingsHeaderNavModules(props) {
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('保存失败，请重试'));
     } finally {
       setLoading(false);
@@ -156,10 +166,10 @@ export default function SettingsHeaderNavModules(props) {
       try {
         setHeaderNavModules(
           normalizeHeaderNavModules(
-            JSON.parse(props.options.HeaderNavModules) || {},
+            JSON.parse(String(props.options.HeaderNavModules)) || {},
           ),
         );
-      } catch (error) {
+      } catch (_error) {
         // 使用默认配置
         setHeaderNavModules(defaultHeaderNavModules());
       }
@@ -204,72 +214,72 @@ export default function SettingsHeaderNavModules(props) {
 
   return (
     <Card>
-      <Form.Section
-        text={t('顶栏管理')}
-        extraText={t('控制顶栏模块显示状态，全局生效')}
-      >
+      <Form.Section text={t('顶栏管理')}>
         <Row gutter={[16, 16]} style={{ marginBottom: '24px' }}>
-          {moduleConfigs.map((module) => (
-            <Col key={module.key} xs={24} sm={12} md={8} lg={8} xl={8}>
-              <Card
-                style={{
-                  borderRadius: '8px',
-                  border: '1px solid var(--semi-color-border)',
-                  transition: 'all 0.2s ease',
-                  background: 'var(--semi-color-bg-1)',
-                  minHeight: '80px',
-                }}
-                bodyStyle={{ padding: '16px' }}
-                hoverable
-              >
-                <div
+          {moduleConfigs.map((module) => {
+            const config = headerNavModules[module.key];
+            const access: Record<string, unknown> = isObject(config)
+              ? config
+              : {};
+            return (
+              <Col key={module.key} xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Card
                   style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    height: '100%',
+                    borderRadius: '8px',
+                    border: '1px solid var(--semi-color-border)',
+                    transition: 'all 0.2s ease',
+                    background: 'var(--semi-color-bg-1)',
+                    minHeight: '80px',
                   }}
+                  bodyStyle={{ padding: '16px' }}
                 >
-                  <div style={{ flex: 1, textAlign: 'left' }}>
-                    <div
-                      style={{
-                        fontWeight: '600',
-                        fontSize: '14px',
-                        color: 'var(--semi-color-text-0)',
-                        marginBottom: '4px',
-                      }}
-                    >
-                      {module.title}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      height: '100%',
+                    }}
+                  >
+                    <div style={{ flex: 1, textAlign: 'left' }}>
+                      <div
+                        style={{
+                          fontWeight: '600',
+                          fontSize: '14px',
+                          color: 'var(--semi-color-text-0)',
+                          marginBottom: '4px',
+                        }}
+                      >
+                        {module.title}
+                      </div>
+                      <Text
+                        type='secondary'
+                        size='small'
+                        style={{
+                          fontSize: '12px',
+                          color: 'var(--semi-color-text-2)',
+                          lineHeight: '1.4',
+                          display: 'block',
+                        }}
+                      >
+                        {module.description}
+                      </Text>
                     </div>
-                    <Text
-                      type='secondary'
-                      size='small'
-                      style={{
-                        fontSize: '12px',
-                        color: 'var(--semi-color-text-2)',
-                        lineHeight: '1.4',
-                        display: 'block',
-                      }}
-                    >
-                      {module.description}
-                    </Text>
+                    <div style={{ marginLeft: '16px' }}>
+                      <Switch
+                        checked={
+                          isAccessModule(module.key)
+                            ? Boolean(access.enabled)
+                            : Boolean(config)
+                        }
+                        onChange={handleHeaderNavModuleChange(module.key)}
+                        size='default'
+                      />
+                    </div>
                   </div>
-                  <div style={{ marginLeft: '16px' }}>
-                    <Switch
-                      checked={
-                        isAccessModule(module.key)
-                          ? headerNavModules[module.key]?.enabled
-                          : headerNavModules[module.key]
-                      }
-                      onChange={handleHeaderNavModuleChange(module.key)}
-                      size='default'
-                    />
-                  </div>
-                </div>
 
-                {/* 为模型广场 / 排行榜添加权限控制子开关 */}
-                {isAccessModule(module.key) &&
-                  headerNavModules[module.key]?.enabled && (
+                  {/* 为模型广场 / 排行榜添加权限控制子开关 */}
+                  {isAccessModule(module.key) && Boolean(access.enabled) && (
                     <div
                       style={{
                         borderTop: '1px solid var(--semi-color-border)',
@@ -312,9 +322,7 @@ export default function SettingsHeaderNavModules(props) {
                         </div>
                         <div style={{ marginLeft: '16px' }}>
                           <Switch
-                            checked={
-                              headerNavModules[module.key]?.requireAuth || false
-                            }
+                            checked={Boolean(access.requireAuth)}
                             onChange={handleRequireAuthChange(module.key)}
                             size='default'
                           />
@@ -322,9 +330,10 @@ export default function SettingsHeaderNavModules(props) {
                       </div>
                     </div>
                   )}
-              </Card>
-            </Col>
-          ))}
+                </Card>
+              </Col>
+            );
+          })}
         </Row>
 
         <div
@@ -351,7 +360,9 @@ export default function SettingsHeaderNavModules(props) {
           <Button
             size='default'
             type='primary'
-            onClick={onSubmit}
+            onClick={() => {
+              void onSubmit();
+            }}
             loading={loading}
             style={{
               borderRadius: '6px',

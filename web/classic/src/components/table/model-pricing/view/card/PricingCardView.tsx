@@ -17,23 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import type { ReactElement } from 'react';
+import type {
+  PricingViewProps,
+  PricingModelRow,
+} from '../../../../../types/model-pricing';
 import {
   Card,
   Tag,
   Tooltip,
   Checkbox,
-  Empty,
   Pagination,
   Button,
   Avatar,
 } from '@douyinfe/semi-ui';
 import { IconHelpCircle } from '@douyinfe/semi-icons';
 import { Copy } from 'lucide-react';
-import {
-  IllustrationNoResult,
-  IllustrationNoResultDark,
-} from '@douyinfe/semi-illustrations';
+import EmptyState from '../../../../common/EmptyState';
 import {
   stringToColor,
   calculateModelPrice,
@@ -76,17 +76,21 @@ const PricingCardView = ({
   selectedRowKeys = [],
   setSelectedRowKeys,
   openModelDetail,
-}) => {
+}: PricingViewProps): ReactElement => {
   const showSkeleton = useMinimumLoadingTime(loading);
   const startIndex = (currentPage - 1) * pageSize;
   const paginatedModels = filteredModels.slice(
     startIndex,
     startIndex + pageSize,
   );
-  const getModelKey = (model) => model.key ?? model.model_name ?? model.id;
+  const getModelKey = (model: PricingModelRow): string =>
+    model.key ?? model.model_name;
   const isMobile = useIsMobile();
 
-  const handleCheckboxChange = (model, checked) => {
+  const handleCheckboxChange = (
+    model: PricingModelRow,
+    checked: boolean | undefined,
+  ): void => {
     if (!setSelectedRowKeys) return;
     const modelKey = getModelKey(model);
     const newKeys = checked
@@ -97,7 +101,9 @@ const PricingCardView = ({
   };
 
   // 获取模型图标
-  const getModelIcon = (model) => {
+  const getModelIcon = (
+    model: PricingModelRow | null | undefined,
+  ): ReactElement => {
     if (!model || !model.model_name) {
       return (
         <div className={CARD_STYLES.container}>
@@ -148,12 +154,12 @@ const PricingCardView = ({
   };
 
   // 获取模型描述
-  const getModelDescription = (record) => {
+  const getModelDescription = (record: PricingModelRow): string => {
     return record.description || '';
   };
 
   // 渲染标签
-  const renderTags = (record) => {
+  const renderTags = (record: PricingModelRow): ReactElement => {
     // 计费类型标签（左边）
     let billingTag = (
       <Tag key='billing' shape='circle' color='white' size='small'>
@@ -175,7 +181,7 @@ const PricingCardView = ({
     }
 
     // 自定义标签（右边）
-    const customTags = [];
+    const customTags: ReactElement[] = [];
     if (record.tags) {
       const tagArr = record.tags.split(',').filter(Boolean);
       tagArr.forEach((tg, idx) => {
@@ -202,7 +208,7 @@ const PricingCardView = ({
                 key: `custom-${idx}`,
                 element: tag,
               })),
-              renderItem: (item, idx) => item.element,
+              renderItem: (item) => item.element,
               maxDisplay: 3,
             })}
         </div>
@@ -223,13 +229,7 @@ const PricingCardView = ({
   if (!filteredModels || filteredModels.length === 0) {
     return (
       <div className='flex justify-center items-center py-20'>
-        <Empty
-          image={<IllustrationNoResult style={{ width: 150, height: 150 }} />}
-          darkModeImage={
-            <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
-          }
-          description={t('搜索无结果')}
-        />
+        <EmptyState />
       </div>
     );
   }
@@ -256,7 +256,7 @@ const PricingCardView = ({
               key={modelKey || index}
               className={`!rounded-2xl transition-all duration-200 hover:shadow-lg border cursor-pointer ${isSelected ? CARD_STYLES.selected : CARD_STYLES.default}`}
               bodyStyle={{ height: '100%' }}
-              onClick={() => openModelDetail && openModelDetail(model)}
+              {...{ onClick: () => openModelDetail && openModelDetail(model) }}
             >
               <div className='flex flex-col h-full'>
                 {/* 头部：图标 + 模型名称 + 操作按钮 */}
@@ -268,11 +268,13 @@ const PricingCardView = ({
                         {model.model_name}
                       </h3>
                       <div className='flex flex-col gap-1 text-xs mt-1'>
-                        {priceData.isDynamicPricing ? (
-                          formatDynamicPriceSummary(priceData.billingExpr, t, priceData.usedGroupRatio)
-                        ) : (
-                          formatPriceInfo(priceData, t, siteDisplayType)
-                        )}
+                        {priceData.isDynamicPricing
+                          ? formatDynamicPriceSummary(
+                              priceData.billingExpr,
+                              t,
+                              priceData.usedGroupRatio,
+                            )
+                          : formatPriceInfo(priceData, t, siteDisplayType)}
                       </div>
                     </div>
                   </div>
@@ -286,7 +288,7 @@ const PricingCardView = ({
                       icon={<Copy size={12} />}
                       onClick={(e) => {
                         e.stopPropagation();
-                        copyText(model.model_name);
+                        void copyText(model.model_name);
                       }}
                     />
 
@@ -371,7 +373,6 @@ const PricingCardView = ({
             pageSize={pageSize}
             total={filteredModels.length}
             showSizeChanger={true}
-            pageSizeOptions={[10, 20, 50, 100]}
             size={isMobile ? 'small' : 'default'}
             showQuickJumper={isMobile}
             onPageChange={(page) => setCurrentPage(page)}

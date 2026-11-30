@@ -27,57 +27,74 @@ import {
 import { Modal } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
 import { useTableCompactMode } from '../common/useTableCompactMode';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  OnRow,
+  RowSelectionProps,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import type {
+  EditingRedemption,
+  RedemptionRow,
+  RedemptionAction,
+  RedemptionsFilterValues,
+} from '../../types/users-payments';
+import { isRedemptionDTO, readDomainPage } from '../../types/users-payments';
+import { readDomainResponse, isDomainRecord } from '../../types/models-tokens';
 
 export const useRedemptionsData = () => {
   const { t } = useTranslation();
 
   // Basic state
-  const [redemptions, setRedemptions] = useState([]);
+  const [redemptions, setRedemptions] = useState<RedemptionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [activePage, setActivePage] = useState(1);
   const [pageSize, setPageSize] = useState(ITEMS_PER_PAGE);
   const [tokenCount, setTokenCount] = useState(0);
-  const [selectedKeys, setSelectedKeys] = useState([]);
+  const [selectedKeys, setSelectedKeys] = useState<RedemptionRow[]>([]);
 
   // Edit state
-  const [editingRedemption, setEditingRedemption] = useState({
-    id: undefined,
-  });
+  const [editingRedemption, setEditingRedemption] = useState<EditingRedemption>(
+    {
+      id: undefined,
+    },
+  );
   const [showEdit, setShowEdit] = useState(false);
 
   // Form API
-  const [formApi, setFormApi] = useState(null);
+  const [formApi, setFormApi] =
+    useState<FormApi<RedemptionsFilterValues> | null>(null);
 
   // UI state
   const [compactMode, setCompactMode] = useTableCompactMode('redemptions');
 
   // Form state
-  const formInitValues = {
+  const formInitValues: RedemptionsFilterValues = {
     searchKeyword: '',
   };
 
   // Get form values
   const getFormValues = () => {
-    const formValues = formApi ? formApi.getValues() : {};
+    const formValues = formApi ? formApi.getValues() : formInitValues;
     return {
       searchKeyword: formValues.searchKeyword || '',
     };
   };
 
   // Set redemption data format
-  const setRedemptionFormat = (redemptions) => {
+  const setRedemptionFormat = (redemptions: RedemptionRow[]) => {
     setRedemptions(redemptions);
   };
 
   // Load redemption list
-  const loadRedemptions = async (page = 1, pageSize) => {
+  const loadRedemptions = async (page = 1, size = pageSize) => {
     setLoading(true);
     try {
-      const res = await API.get(
-        `/api/redemption/?p=${page}&page_size=${pageSize}`,
-      );
-      const { success, message, data } = res.data;
+      const res = await API.get(`/api/redemption/?p=${page}&page_size=${size}`);
+      const { success, message, data: payload } = readDomainResponse(res.data);
+      const data = success
+        ? readDomainPage(payload, isRedemptionDTO)
+        : { items: [], page: 1, total: 0 };
       if (success) {
         const newPageData = data.items;
         setActivePage(data.page <= 0 ? 1 : data.page);
@@ -87,7 +104,7 @@ export const useRedemptionsData = () => {
         showError(message);
       }
     } catch (error) {
-      showError(error.message);
+      showError(error instanceof Error ? error.message : error);
     }
     setLoading(false);
   };
@@ -105,7 +122,10 @@ export const useRedemptionsData = () => {
       const res = await API.get(
         `/api/redemption/search?keyword=${searchKeyword}&p=1&page_size=${pageSize}`,
       );
-      const { success, message, data } = res.data;
+      const { success, message, data: payload } = readDomainResponse(res.data);
+      const data = success
+        ? readDomainPage(payload, isRedemptionDTO)
+        : { items: [], page: 1, total: 0 };
       if (success) {
         const newPageData = data.items;
         setActivePage(data.page || 1);
@@ -115,15 +135,19 @@ export const useRedemptionsData = () => {
         showError(message);
       }
     } catch (error) {
-      showError(error.message);
+      showError(error instanceof Error ? error.message : error);
     }
     setSearching(false);
   };
 
   // Manage redemption codes (CRUD operations)
-  const manageRedemption = async (id, action, record) => {
+  const manageRedemption = async (
+    id: number,
+    action: RedemptionAction,
+    record: RedemptionRow,
+  ) => {
     setLoading(true);
-    let data = { id };
+    const data: { id: number; status?: number } = { id };
     let res;
 
     try {
@@ -143,12 +167,20 @@ export const useRedemptionsData = () => {
           throw new Error('Unknown operation type');
       }
 
-      const { success, message } = res.data;
+      const {
+        success,
+        message,
+        data: redemption,
+      } = readDomainResponse(res.data);
       if (success) {
         showSuccess(t('操作成功完成！'));
-        let redemption = res.data.data;
-        let newRedemptions = [...redemptions];
+        const newRedemptions = [...redemptions];
         if (action !== REDEMPTION_ACTIONS.DELETE) {
+          if (
+            !isDomainRecord(redemption) ||
+            typeof redemption.status !== 'number'
+          )
+            throw new Error('Invalid redemption status');
           record.status = redemption.status;
         }
         setRedemptions(newRedemptions);
@@ -156,7 +188,7 @@ export const useRedemptionsData = () => {
         showError(message);
       }
     } catch (error) {
-      showError(error.message);
+      showError(error instanceof Error ? error.message : error);
     }
     setLoading(false);
   };
@@ -172,41 +204,42 @@ export const useRedemptionsData = () => {
   };
 
   // Handle page change
-  const handlePageChange = (page) => {
+  const handlePageChange = (page: number) => {
     setActivePage(page);
     const { searchKeyword } = getFormValues();
     if (searchKeyword === '') {
-      loadRedemptions(page, pageSize);
+      void loadRedemptions(page, pageSize);
     } else {
-      searchRedemptions();
+      void searchRedemptions();
     }
   };
 
   // Handle page size change
-  const handlePageSizeChange = (size) => {
+  const handlePageSizeChange = (size: number) => {
     setPageSize(size);
     setActivePage(1);
     const { searchKeyword } = getFormValues();
     if (searchKeyword === '') {
-      loadRedemptions(1, size);
+      void loadRedemptions(1, size);
     } else {
-      searchRedemptions();
+      void searchRedemptions();
     }
   };
 
   // Row selection configuration
-  const rowSelection = {
-    onSelect: (record, selected) => {},
-    onSelectAll: (selected, selectedRows) => {},
+  const rowSelection: RowSelectionProps<RedemptionRow> = {
+    onSelect: (_record, _selected) => {},
+    onSelectAll: (_selected, _selectedRows) => {},
     onChange: (selectedRowKeys, selectedRows) => {
-      setSelectedKeys(selectedRows);
+      setSelectedKeys(selectedRows ?? []);
     },
   };
 
   // Row style handling - using isExpired function
-  const handleRow = (record, index) => {
+  const handleRow: OnRow<RedemptionRow> = (record) => {
+    if (!record) return {};
     // Local isExpired function
-    const isExpired = (rec) => {
+    const isExpired = (rec: RedemptionRow) => {
       return (
         rec.status === REDEMPTION_STATUS.UNUSED &&
         rec.expired_time !== 0 &&
@@ -226,7 +259,7 @@ export const useRedemptionsData = () => {
   };
 
   // Copy text
-  const copyText = async (text) => {
+  const copyText = async (text: string) => {
     if (await copy(text)) {
       showSuccess('已复制到剪贴板！');
     } else {
@@ -253,16 +286,20 @@ export const useRedemptionsData = () => {
   };
 
   // Batch delete redemption codes (clear invalid)
-  const batchDeleteRedemptions = async () => {
+  const batchDeleteRedemptions = () => {
     Modal.confirm({
       title: t('确定清除所有失效兑换码？'),
       content: t('将删除已使用、已禁用及过期的兑换码，此操作不可撤销。'),
       onOk: async () => {
         setLoading(true);
         const res = await API.delete('/api/redemption/invalid');
-        const { success, message, data } = res.data;
+        const { success, message, data } = readDomainResponse(res.data);
         if (success) {
-          showSuccess(t('已删除 {{count}} 条失效兑换码', { count: data }));
+          showSuccess(
+            t('已删除 {{count}} 条失效兑换码', {
+              count: typeof data === 'number' ? data : 0,
+            }),
+          );
           await refresh();
         } else {
           showError(message);
@@ -283,10 +320,10 @@ export const useRedemptionsData = () => {
   };
 
   // Remove record (for UI update after deletion)
-  const removeRecord = (key) => {
-    let newDataSource = [...redemptions];
+  const removeRecord = (key: string | null) => {
+    const newDataSource = [...redemptions];
     if (key != null) {
-      let idx = newDataSource.findIndex((data) => data.key === key);
+      const idx = newDataSource.findIndex((data) => data.key === key);
       if (idx > -1) {
         newDataSource.splice(idx, 1);
         setRedemptions(newDataSource);
@@ -358,3 +395,5 @@ export const useRedemptionsData = () => {
     t,
   };
 };
+
+export type RedemptionsData = ReturnType<typeof useRedemptionsData>;
