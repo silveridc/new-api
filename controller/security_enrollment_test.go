@@ -102,6 +102,10 @@ func setupSecurityEnrollmentTest(t *testing.T) (*model.User, service.AuthIdentit
 		if err == nil {
 			_ = connection.Close()
 		}
+		logConnection, err := logDB.DB()
+		if err == nil {
+			_ = logConnection.Close()
+		}
 	})
 	password, err := common.Password2Hash("enrollment-password")
 	require.NoError(t, err)
@@ -1107,6 +1111,22 @@ func TestSecurityEnrollmentPasskeyProofProtectsChannelKeyRead(t *testing.T) {
 
 	router := gin.New()
 	router.POST("/api/channel/:id/key", middleware.RootAuth(), middleware.SecureVerificationRequired(), GetChannelKey)
+
+	// A valid proof does not bypass the route's current super-admin check.
+	// The rejected request must not consume it, so the restored super-admin can
+	// still use it exactly once.
+	require.NoError(t, model.DB.Model(user).Update("role", common.RoleAdminUser).Error)
+	require.NoError(t, model.PublishUserAuthCache(user.Id))
+	request := httptest.NewRequest(http.MethodPost, "/api/channel/123/key", nil)
+	request.Header.Set("Authorization", "Bearer "+rotation.AccessToken)
+	request.Header.Set("X-Security-Proof", proof.ProofToken)
+	result := httptest.NewRecorder()
+	router.ServeHTTP(result, request)
+	assert.Equal(t, http.StatusForbidden, result.Code, result.Body.String())
+	assert.NotContains(t, result.Body.String(), "first-channel-secret")
+
+	require.NoError(t, model.DB.Model(user).Update("role", common.RoleRootUser).Error)
+	require.NoError(t, model.PublishUserAuthCache(user.Id))
 	for _, test := range []struct {
 		name, path, proof, code, key string
 		status                       int

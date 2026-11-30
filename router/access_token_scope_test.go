@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -65,6 +66,9 @@ var accessTokenExemptRoutes = []string{
 	"POST /api/waffo-pancake/webhook/:env",
 	"GET /api/user/epay/notify",
 	"POST /api/user/epay/notify",
+	"POST /api/user/alipay/notify",
+	"GET /api/user/alipay/return",
+	"GET /api/user/avatar/:user_id/:key",
 	"GET /api/subscription/epay/notify",
 	"POST /api/subscription/epay/notify",
 	"GET /api/subscription/epay/return",
@@ -148,7 +152,11 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 
 func TestDashboardPerfMetricsRequiresAdminReadAccess(t *testing.T) {
 	setupRelayRouterTestDB(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.PerfMetric{}))
+	wasMaster := common.IsMasterNode
+	common.IsMasterNode = true
+	t.Cleanup(func() { common.IsMasterNode = wasMaster })
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.PerfMetric{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.SystemTask{}))
+	require.NoError(t, authz.Init(model.DB))
 	engine := gin.New()
 	SetApiRouter(engine)
 	for _, tc := range []struct {
@@ -199,6 +207,41 @@ func TestAccessTokenCatalogCoversEveryPermission(t *testing.T) {
 	for resource, count := range resources {
 		assert.Equal(t, 1, count, "resource %s appears in more than one catalog entry", resource)
 	}
+}
+
+func TestAuthzRoleRoutesAreRootOnly(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	wasMaster := common.IsMasterNode
+	common.IsMasterNode = true
+	t.Cleanup(func() { common.IsMasterNode = wasMaster })
+	require.NoError(t, model.DB.AutoMigrate(&model.UserSession{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.SystemTask{}))
+	require.NoError(t, authz.Init(model.DB))
+
+	issue := func(username, sid string, role int) string {
+		user := &model.User{Username: username, Password: "placeholder", Role: role, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: username}
+		require.NoError(t, model.DB.Create(user).Error)
+		now := time.Now().Unix()
+		session := &model.UserSession{SID: sid, UserID: user.Id, Version: 1, UserAuthVersion: 1, Status: model.UserSessionStatusActive, RefreshHash: "refresh-" + sid, LoginMethod: "password", LastActiveAt: now, ExpiresAt: now + 3600}
+		require.NoError(t, model.CreateUserSession(session))
+		credential, _, err := service.IssueAccessToken(service.AuthIdentity{UserID: user.Id, SessionID: sid, UserAuthVersion: 1, SessionVersion: 1})
+		require.NoError(t, err)
+		return credential
+	}
+	adminToken := issue("rbac-route-admin", "rbac-route-admin-session", common.RoleAdminUser)
+	rootToken := issue("rbac-route-root", "rbac-route-root-session", common.RoleRootUser)
+
+	engine := gin.New()
+	SetApiRouter(engine)
+	request := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/authz/roles", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, req)
+		return response
+	}
+	assert.Equal(t, http.StatusForbidden, request(adminToken).Code)
+	rootResponse := request(rootToken)
+	assert.Equal(t, http.StatusOK, rootResponse.Code, rootResponse.Body.String())
 }
 
 func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {

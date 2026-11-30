@@ -30,7 +30,7 @@ func SetUserPermissions(userID int, permissions PermissionsMap) error {
 		if _, err := e.RemoveFilteredPolicy(0, UserSubject(userID), resource); err != nil {
 			return err
 		}
-		for _, policy := range userOverridePolicies(e, resource, actions) {
+		for _, policy := range userOverridePolicies(e, userID, resource, actions) {
 			if _, err := e.AddPolicy(UserSubject(userID), policy.Resource, policy.Action, policy.Effect); err != nil {
 				return err
 			}
@@ -52,7 +52,7 @@ func SetUserPermissionsInTx(tx *gorm.DB, userID int, permissions PermissionsMap)
 		if err := tx.Where("ptype = ? AND v0 = ? AND v1 = ?", "p", UserSubject(userID), resource).Delete(&model.CasbinRule{}).Error; err != nil {
 			return err
 		}
-		policies := userOverridePolicies(e, resource, actions)
+		policies := userOverridePolicies(e, userID, resource, actions)
 		if len(policies) == 0 {
 			continue
 		}
@@ -73,29 +73,31 @@ func ClearUserPermissions(userID int) error {
 		return fmt.Errorf("authz enforcer is not initialized")
 	}
 
-	for _, resource := range registry {
-		if _, err := e.RemoveFilteredPolicy(0, UserSubject(userID), resource.Resource); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := e.RemoveFilteredPolicy(0, UserSubject(userID))
+	return err
 }
 
 func ClearUserPermissionsInTx(tx *gorm.DB, userID int) error {
-	for _, resource := range registry {
-		if err := tx.Where("ptype = ? AND v0 = ? AND v1 = ?", "p", UserSubject(userID), resource.Resource).Delete(&model.CasbinRule{}).Error; err != nil {
-			return err
-		}
-	}
-	return nil
+	return tx.Where("ptype = ? AND v0 = ?", "p", UserSubject(userID)).Delete(&model.CasbinRule{}).Error
 }
 
 func ClearUserAuthorization(userID int) error {
-	return ClearUserPermissions(userID)
+	if err := ClearUserPermissions(userID); err != nil {
+		return err
+	}
+	e := currentEnforcer()
+	if e == nil {
+		return fmt.Errorf("authz enforcer is not initialized")
+	}
+	_, err := e.RemoveFilteredGroupingPolicy(0, UserSubject(userID))
+	return err
 }
 
 func ClearUserAuthorizationInTx(tx *gorm.DB, userID int) error {
-	return ClearUserPermissionsInTx(tx, userID)
+	if err := ClearUserPermissionsInTx(tx, userID); err != nil {
+		return err
+	}
+	return tx.Where("ptype = ? AND v0 = ?", "g", UserSubject(userID)).Delete(&model.CasbinRule{}).Error
 }
 
 // ExplicitUserPermissions returns the effective permission matrix for the
@@ -135,15 +137,16 @@ func ExplicitUserOverrides(userID int) PermissionsMap {
 
 // userOverridePolicies returns the override entries that differ from the managed
 // role baseline; entries matching the baseline are omitted.
-func userOverridePolicies(e *casbin.SyncedEnforcer, resource string, actions map[string]bool) []overridePolicy {
+func userOverridePolicies(e *casbin.SyncedEnforcer, userID int, resource string, actions map[string]bool) []overridePolicy {
 	overrides := make([]overridePolicy, 0, len(actions))
+	roles := resolveSubjectRoles(userID, common.RoleAdminUser)
 	for _, action := range catalogActions(resource) {
 		desired, ok := actions[action.Action]
 		if !ok {
 			continue
 		}
 		permission := Permission{Resource: resource, Action: action.Action}
-		if desired == roleBaselineAllows(e, managedRoleKey, permission) {
+		if desired == rolesBaselineAllow(e, roles, permission) {
 			continue
 		}
 		effect := EffectDeny

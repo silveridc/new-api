@@ -47,6 +47,19 @@ import {
 import { IconSave, IconClose, IconUserAdd } from '@douyinfe/semi-icons';
 import { useTranslation } from 'react-i18next';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { ApiClient } from '../../../../types/api';
+import type { CreateUserFormValues } from '../../../../types/users-payments';
+import type { RequestVerificationHandler } from '../../../../helpers/secureApiCall';
+import { readDomainResponse } from '../../../../types/models-tokens';
+interface SubmitCreateUserOptions {
+  values: CreateUserFormValues;
+  verify?: RequestVerificationHandler;
+  api?: Pick<ApiClient, 'post'>;
+  onSuccess?: () => void;
+  onError?: (message: string) => void;
+}
+
 const { Text, Title } = Typography;
 
 /**
@@ -60,7 +73,7 @@ export const submitCreateUser = async ({
   api = API,
   onSuccess,
   onError,
-}) => {
+}: SubmitCreateUserOptions) => {
   const role = normalizeUserRole(values.role) ?? 1;
   const payload = { ...values, role };
   let config;
@@ -73,7 +86,7 @@ export const submitCreateUser = async ({
   }
   try {
     const res = await api.post('/api/user/', payload, config);
-    const { success, message } = res.data;
+    const { success, message } = readDomainResponse(res.data);
     if (success) {
       onSuccess?.();
       return true;
@@ -81,18 +94,22 @@ export const submitCreateUser = async ({
     onError?.(message);
     return false;
   } catch (error) {
-    onError?.(error.message);
+    onError?.(error instanceof Error ? error.message : '请求失败');
     return false;
   }
 };
 
-const AddUserModal = (props) => {
+const AddUserModal = (props: {
+  visible: boolean;
+  handleClose: () => void;
+  refresh: () => void | Promise<void>;
+}) => {
   const { t } = useTranslation();
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<CreateUserFormValues> | null>(null);
   const [loading, setLoading] = useState(false);
   const isMobile = useIsMobile();
 
-  const getInitValues = () => ({
+  const getInitValues = (): CreateUserFormValues => ({
     username: '',
     display_name: '',
     password: '',
@@ -100,7 +117,7 @@ const AddUserModal = (props) => {
     role: 1,
   });
 
-  const submit = async (values) => {
+  const submit = async (values: CreateUserFormValues) => {
     setLoading(true);
     try {
       await submitCreateUser({
@@ -108,7 +125,7 @@ const AddUserModal = (props) => {
         onSuccess: () => {
           showSuccess(t('用户账户创建成功！'));
           formApiRef.current?.setValues(getInitValues());
-          props.refresh();
+          void props.refresh();
           props.handleClose();
         },
         onError: (message) => showError(message),
@@ -165,10 +182,12 @@ const AddUserModal = (props) => {
         onCancel={() => handleCancel()}
       >
         <Spin spinning={loading}>
-          <Form
+          <Form<CreateUserFormValues>
             initValues={getInitValues()}
             getFormApi={(api) => (formApiRef.current = api)}
-            onSubmit={submit}
+            onSubmit={(values) => {
+              void submit(values);
+            }}
             onSubmitFail={(errs) => {
               const first = Object.values(errs)[0];
               if (first) showError(Array.isArray(first) ? first[0] : first);
@@ -179,7 +198,7 @@ const AddUserModal = (props) => {
               <Card className='!rounded-2xl shadow-sm border-0'>
                 <div className='flex items-center mb-2'>
                   <Avatar size='small' color='blue' className='mr-2 shadow-md'>
-                    <IconUserAdd size={16} />
+                    <IconUserAdd size='default' />
                   </Avatar>
                   <div>
                     <Text className='text-lg font-medium'>{t('用户信息')}</Text>
@@ -226,7 +245,11 @@ const AddUserModal = (props) => {
                     />
                   </Col>
                   <Col span={24}>
-                    <Form.RadioGroup field='role' label={t('角色')} type='button'>
+                    <Form.RadioGroup
+                      field='role'
+                      label={t('角色')}
+                      type='button'
+                    >
                       <Form.Radio value={1}>{t('普通用户')}</Form.Radio>
                       <Form.Radio value={10}>{t('管理员')}</Form.Radio>
                     </Form.RadioGroup>

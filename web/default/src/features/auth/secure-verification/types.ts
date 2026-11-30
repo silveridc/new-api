@@ -25,6 +25,7 @@ export type VerificationMethod =
   | 'oauth'
   | 'session'
 export type SecurityProofScope =
+  | 'payment.alipay.configure'
   | 'channel.key.read'
   | 'passkey.register'
   | 'passkey.delete'
@@ -46,11 +47,30 @@ export type SecurityProofScope =
   | 'admin.user.passkey.reset'
   | 'admin.user.2fa.disable'
   | 'admin.user.binding.clear'
+  | 'admin.authz.role.manage'
+  | 'admin.authz.assignment.manage'
 
 /** ManageUser actions that change a user's status or role and need step-up. */
 export type AdminUserManageAction = 'disable' | 'enable' | 'promote' | 'demote'
 
 export type VerificationOperation =
+  | {
+      scope: 'admin.authz.role.manage'
+      context:
+        | {
+            action: 'create' | 'update'
+            role_key: string
+            name: string
+            description: string
+            enabled: boolean
+            permissions: string[]
+          }
+        | { action: 'delete'; role_key: string }
+    }
+  | {
+      scope: 'admin.authz.assignment.manage'
+      context: { user_id: number; managed: boolean; role_keys: string[] }
+    }
   | { scope: 'channel.key.read'; context: { channel_id: number } }
   | {
       scope: 'account.binding.bind'
@@ -98,6 +118,7 @@ export type VerificationOperation =
         | 'access_token.update'
         | 'access_token.revoke'
         | `admin.user.${string}`
+        | `admin.authz.${string}`
       >
       context?: Record<string, never>
     }

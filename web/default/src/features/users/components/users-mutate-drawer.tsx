@@ -126,6 +126,7 @@ export function UsersMutateDrawer({
   const { data: groupsData } = useQuery({
     queryKey: ['groups'],
     queryFn: async () => requireServerSuccess(await getGroups()),
+    enabled: open && hasPermission(currentUser, 'user', 'write'),
     staleTime: 5 * 60 * 1000,
   })
 
@@ -135,6 +136,7 @@ export function UsersMutateDrawer({
   const { data: permissionCatalog = EMPTY_PERMISSION_CATALOG } = useQuery({
     queryKey: ['admin-permission-catalog'],
     queryFn: async () => requireServerSuccess(await getPermissionCatalog()),
+    enabled: open && currentUser?.role === ROLE.SUPER_ADMIN,
     staleTime: 5 * 60 * 1000,
   })
 
@@ -522,7 +524,7 @@ export function UsersMutateDrawer({
                     </h3>
                     <p className='text-muted-foreground text-xs'>
                       {t(
-                        'Default administrator permissions can be overridden for this user.'
+                        'Individual permissions override the assigned role permissions.'
                       )}
                     </p>
                     <FormField

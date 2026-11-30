@@ -2,6 +2,8 @@ package authz
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -20,17 +22,49 @@ func newGormAdapter(db *gorm.DB) *gormAdapter {
 }
 
 func (a *gormAdapter) LoadPolicy(m casbinmodel.Model) error {
+	var roles []model.AuthzRole
+	if err := a.db.Select("key", "built_in", "enabled").Find(&roles).Error; err != nil {
+		return err
+	}
+	knownCustomRoles := make(map[string]bool, len(roles))
+	enabledCustomRoles := make(map[string]bool, len(roles))
+	for _, role := range roles {
+		if role.BuiltIn {
+			continue
+		}
+		knownCustomRoles[role.Key] = true
+		enabledCustomRoles[role.Key] = role.Enabled
+	}
 	var rules []model.CasbinRule
 	if err := a.db.Order("id asc").Find(&rules).Error; err != nil {
 		return err
 	}
 	for _, rule := range rules {
+		if rule.Ptype == "g" {
+			if rule.V2 != "" || rule.V3 != "" || rule.V4 != "" || rule.V5 != "" || !validUserSubject(rule.V0) {
+				common.SysLog(common.LogText("authorization grouping policy %d is malformed; ignored", rule.Id))
+				continue
+			}
+			key, ok := strings.CutPrefix(rule.V1, "role:")
+			if !ok || (key != managedRoleMarker && !knownCustomRoles[key]) {
+				common.SysLog(common.LogText("authorization grouping policy %d references an unmanaged role; ignored", rule.Id))
+				continue
+			}
+			if err := persist.LoadPolicyArray([]string{rule.Ptype, rule.V0, rule.V1}, m); err != nil {
+				return err
+			}
+			continue
+		}
 		if rule.Ptype != "p" {
-			// This model has no role-inheritance or other policy sections.
 			continue
 		}
 		if rule.V0 == "" || rule.V1 == "" || rule.V2 == "" {
 			return fmt.Errorf("authorization policy %d is missing a subject, resource or action", rule.Id)
+		}
+		if roleKey, ok := strings.CutPrefix(rule.V0, "role:"); ok {
+			if _, builtIn := roleSpec(roleKey); !builtIn && (!knownCustomRoles[roleKey] || !enabledCustomRoles[roleKey]) {
+				continue
+			}
 		}
 		effect := rule.V3
 		if effect == "" {
@@ -51,6 +85,15 @@ func (a *gormAdapter) LoadPolicy(m casbinmodel.Model) error {
 		}
 	}
 	return nil
+}
+
+func validUserSubject(subject string) bool {
+	id, ok := strings.CutPrefix(subject, "user:")
+	if !ok {
+		return false
+	}
+	userID, err := strconv.Atoi(id)
+	return err == nil && userID > 0 && strconv.Itoa(userID) == id
 }
 
 func (a *gormAdapter) SavePolicy(m casbinmodel.Model) error {

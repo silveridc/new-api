@@ -48,8 +48,11 @@ import {
 } from '@/components/ui/tooltip'
 import type { AdminUserManageAction } from '@/features/auth/secure-verification'
 import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
+import { hasPermission } from '@/lib/admin-permissions'
 import { handleServerError } from '@/lib/handle-server-error'
+import { ROLE } from '@/lib/roles'
 import { AuthOperationError } from '@/lib/secure-verification'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { manageUser, resetUserPasskey, resetUserTwoFA } from '../api'
 import {
@@ -77,6 +80,10 @@ interface DataTableRowActionsProps {
 export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { t } = useTranslation()
   const user = row.original
+  const viewer = useAuthStore((s) => s.auth.user)
+  const canWrite = hasPermission(viewer, 'user', 'write')
+  const canOperate = canWrite
+  const isSuperAdmin = viewer?.role === ROLE.SUPER_ADMIN
   const {
     setOpen,
     setCurrentRow,
@@ -201,6 +208,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
               variant='ghost'
               size='icon-sm'
               onClick={handleEdit}
+              disabled={!canWrite}
               aria-label={t('Edit')}
             />
           }
@@ -214,8 +222,21 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         ariaLabel={t('Open menu')}
         contentClassName='w-48'
       >
+        {isSuperAdmin && isAdmin && !isRoot && (
+          <DropdownMenuItem
+            onClick={() => {
+              setCurrentRow(user)
+              setOpen('assignment')
+            }}
+          >
+            {t('Assign administrator roles')}
+          </DropdownMenuItem>
+        )}
         {isDisabled ? (
-          <DropdownMenuItem onClick={() => handleManage('enable')}>
+          <DropdownMenuItem
+            onClick={() => handleManage('enable')}
+            disabled={!canOperate}
+          >
             {t('Enable')}
             <DropdownMenuShortcut>
               <Power size={16} />
@@ -224,7 +245,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         ) : (
           <DropdownMenuItem
             onClick={() => handleManage('disable')}
-            disabled={isRoot}
+            disabled={isRoot || !canOperate}
           >
             {t('Disable')}
             <DropdownMenuShortcut>
@@ -234,7 +255,10 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         )}
 
         {isAdmin && !isRoot && (
-          <DropdownMenuItem onClick={() => handleManage('demote')}>
+          <DropdownMenuItem
+            onClick={() => handleManage('demote')}
+            disabled={!isSuperAdmin}
+          >
             {t('Demote')}
             <DropdownMenuShortcut>
               <ArrowDown size={16} />
@@ -243,7 +267,10 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         )}
 
         {!isAdmin && (
-          <DropdownMenuItem onClick={() => handleManage('promote')}>
+          <DropdownMenuItem
+            onClick={() => handleManage('promote')}
+            disabled={!isSuperAdmin}
+          >
             {t('Promote')}
             <DropdownMenuShortcut>
               <ArrowUp size={16} />
@@ -252,6 +279,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         )}
 
         <DropdownMenuItem
+          disabled={!canWrite}
           onSelect={(event) => {
             event.preventDefault()
             setBindingDialogOpen(true)
@@ -264,6 +292,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         </DropdownMenuItem>
 
         <DropdownMenuItem
+          disabled={!hasPermission(viewer, 'billing', 'write')}
           onSelect={(event) => {
             event.preventDefault()
             setSubscriptionsDialogOpen(true)
@@ -282,7 +311,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             event.preventDefault()
             setResetPasskeyOpen(true)
           }}
-          disabled={isRoot}
+          disabled={isRoot || !canWrite}
         >
           {t('Reset Passkey')}
           <DropdownMenuShortcut>
@@ -295,7 +324,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             event.preventDefault()
             setResetTwoFAOpen(true)
           }}
-          disabled={isRoot}
+          disabled={isRoot || !canWrite}
         >
           {t('Reset 2FA')}
           <DropdownMenuShortcut>
@@ -308,7 +337,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         <DropdownMenuItem
           onClick={handleDelete}
           className='text-destructive focus:text-destructive'
-          disabled={isRoot}
+          disabled={isRoot || !canWrite}
         >
           {t('Delete')}
           <DropdownMenuShortcut>

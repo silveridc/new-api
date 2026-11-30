@@ -23,11 +23,14 @@ r = sub, obj, act
 [policy_definition]
 p = sub, obj, act, eft
 
+[role_definition]
+g = _, _
+
 [policy_effect]
 e = some(where (p.eft == allow))
 
 [matchers]
-m = r.sub == p.sub && r.obj == p.obj && r.act == p.act && p.eft == "allow"
+m = (r.sub == p.sub || g(r.sub, p.sub)) && r.obj == p.obj && r.act == p.act && p.eft == "allow"
 `
 
 func Init(db *gorm.DB) error {
@@ -77,10 +80,9 @@ func ReloadPolicy() error {
 
 // StartPolicySync periodically reloads the authorization policy from the database.
 // The enforcer keeps an in-memory snapshot, and permission changes are written
-// straight to the DB (see SetUserPermissionsInTx) with only the local node's
-// snapshot refreshed afterwards. Without this loop other instances in a
-// multi-node deployment would keep serving stale permissions (including not
-// honoring a revoked grant) until restart. Mirrors model.SyncOptions polling.
+// straight to the DB and the local snapshot is refreshed after each change.
+// Without this loop other instances would keep serving stale grants or role
+// assignments (including revoked access) until restart. Mirrors model.SyncOptions polling.
 func StartPolicySync(frequency int) {
 	if frequency <= 0 {
 		return

@@ -320,3 +320,62 @@ describe('model pricing badge', () => {
     expect(badgedEntries()).toHaveLength(0)
   })
 })
+
+describe('administrator permission navigation', () => {
+  function NavigationEntries() {
+    const { navGroups } = useSidebarView()
+    return (
+      <nav aria-label='Available administration'>
+        {navGroups
+          .find((group) => group.id === 'admin')
+          ?.items.map((item) => (
+            <span key={item.title}>{item.title}</span>
+          ))}
+      </nav>
+    )
+  }
+
+  it('shows only granted management resources and follows capability refresh', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(['status'], { SidebarModulesAdmin: '' })
+    const user = {
+      id: 1,
+      username: 'billing-reader',
+      role: ROLE.ADMIN,
+      permissions: { admin_permissions: { billing: { read: true } } },
+    }
+    useAuthStore.getState().auth.setUser(user)
+    const router = createRouter({
+      routeTree: createRootRoute({ component: NavigationEntries }),
+      history: createMemoryHistory({ initialEntries: ['/dashboard/overview'] }),
+    })
+    await router.load()
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByText('Subscriptions')).toBeInTheDocument()
+    for (const title of [
+      'Users',
+      'Channels',
+      'Models',
+      'Redemption Codes',
+      'UI & Deployment',
+      'System Settings',
+    ]) {
+      expect(screen.queryByText(title)).not.toBeInTheDocument()
+    }
+    await act(async () =>
+      useAuthStore.getState().auth.setUser({
+        ...user,
+        permissions: { admin_permissions: { user: { read: true } } },
+      })
+    )
+    expect(await screen.findByText('Users')).toBeInTheDocument()
+    expect(screen.queryByText('Subscriptions')).not.toBeInTheDocument()
+    client.clear()
+  })
+})

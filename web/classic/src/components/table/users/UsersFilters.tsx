@@ -21,37 +21,53 @@ import React, { useRef } from 'react';
 import { Form, Button } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
 
+import type { UsersData } from '../../../hooks/users/useUsersData';
+import type { UsersFilterValues } from '../../../types/users-payments';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+
 const UsersFilters = ({
   formInitValues,
   setFormApi,
   searchUsers,
   loadUsers,
-  activePage,
+  activePage: _activePage,
   pageSize,
   groupOptions,
   loading,
   searching,
   t,
-}) => {
-  const formApiRef = useRef(null);
+}: Pick<
+  UsersData,
+  | 'formInitValues'
+  | 'setFormApi'
+  | 'searchUsers'
+  | 'loadUsers'
+  | 'activePage'
+  | 'pageSize'
+  | 'groupOptions'
+  | 'loading'
+  | 'searching'
+  | 't'
+>) => {
+  const formApiRef = useRef<FormApi<UsersFilterValues> | null>(null);
 
   const handleReset = () => {
     if (!formApiRef.current) return;
     formApiRef.current.reset();
     setTimeout(() => {
-      loadUsers(1, pageSize);
+      void loadUsers(1, pageSize);
     }, 100);
   };
 
   return (
-    <Form
+    <Form<UsersFilterValues>
       initValues={formInitValues}
       getFormApi={(api) => {
         setFormApi(api);
         formApiRef.current = api;
       }}
       onSubmit={() => {
-        searchUsers(1, pageSize);
+        void searchUsers(1, pageSize);
       }}
       allowEmpty={true}
       autoComplete='off'
@@ -76,10 +92,10 @@ const UsersFilters = ({
             field='searchGroup'
             placeholder={t('选择分组')}
             optionList={groupOptions}
-            onChange={(value) => {
+            onChange={(_value) => {
               // Group change triggers automatic search
               setTimeout(() => {
-                searchUsers(1, pageSize);
+                void searchUsers(1, pageSize);
               }, 100);
             }}
             className='w-full'

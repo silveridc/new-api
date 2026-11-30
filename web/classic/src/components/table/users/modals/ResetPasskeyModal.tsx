@@ -20,14 +20,21 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Modal } from '@douyinfe/semi-ui';
 
-const ResetPasskeyModal = ({ visible, onCancel, onConfirm, user, t }) => {
+import type { UserActionModalProps } from '../../../../types/users-payments';
+
+const ResetPasskeyModal = ({
+  visible,
+  onCancel,
+  onConfirm,
+  user,
+  t,
+}: UserActionModalProps) => {
   return (
     <Modal
       title={t('确认重置 Passkey')}
       visible={visible}
       onCancel={onCancel}
       onOk={onConfirm}
-      type='warning'
     >
       {t('此操作将解绑用户当前的 Passkey，下次登录需要重新注册。')}{' '}
       {user?.username

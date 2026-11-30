@@ -19,8 +19,16 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React from 'react';
 import { Button } from '@douyinfe/semi-ui';
+import { useAdminCapabilities } from '../../../hooks/common/useAdminCapabilities';
 
-const UsersActions = ({ setShowAddUser, t }) => {
+import type { UsersData } from '../../../hooks/users/useUsersData';
+
+const UsersActions = ({
+  setShowAddUser,
+  t,
+  onManageRoles,
+}: Pick<UsersData, 'setShowAddUser' | 't'> & { onManageRoles: () => void }) => {
+  const { can, isRoot } = useAdminCapabilities();
   // Add new user
   const handleAddUser = () => {
     setShowAddUser(true);
@@ -28,9 +36,23 @@ const UsersActions = ({ setShowAddUser, t }) => {
 
   return (
     <div className='flex gap-2 w-full md:w-auto order-2 md:order-1'>
-      <Button className='w-full md:w-auto' onClick={handleAddUser} size='small'>
+      <Button
+        disabled={!can('user', 'write')}
+        className='w-full md:w-auto'
+        onClick={handleAddUser}
+        size='small'
+      >
         {t('添加用户')}
       </Button>
+      {isRoot && (
+        <Button
+          className='w-full md:w-auto'
+          onClick={onManageRoles}
+          size='small'
+        >
+          {t('Administrator roles')}
+        </Button>
+      )}
     </div>
   );
 };

@@ -49,22 +49,22 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 		case errors.Is(err, model.ErrInvalidUserQuotaAdjustment):
 			params["failure_reason"] = "invalid_parameters"
 			if (req.Mode == "add" || req.Mode == "subtract") && req.Value <= 0 {
-				common.ApiErrorT(c, "Quota change amount cannot be zero")
+				common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Quota change amount cannot be zero"))
 			} else {
-				common.ApiErrorT(c, "Invalid parameters")
+				common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 			}
 		case errors.Is(err, model.ErrUserQuotaPermission):
 			params["failure_reason"] = "permission_denied"
-			common.ApiErrorT(c, "No permission to update users of same or higher permission level")
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("No permission to update users of same or higher permission level"))
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			params["failure_reason"] = "target_not_found"
-			common.ApiErrorT(c, "User does not exist")
+			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("User does not exist"))
 		case errors.Is(err, model.ErrWalletQuotaLimitExceeded):
 			params["failure_reason"] = "quota_limit_exceeded"
-			common.ApiError(c, err)
+			common.ApiErrorStatus(c, http.StatusBadRequest, err)
 		default:
 			params["failure_reason"] = "database_error"
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 		}
 		return
 	}
@@ -80,4 +80,23 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 	model.RecordLogWithAdminInfo(adjustment.UserID, model.LogTypeTopup,
 		auditContentEN(action, params), auditOperatorInfo(c), &operation, c)
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+}
+
+// User-management failures preserve the console message envelope while using
+// HTTP status codes. Internal database details stay in the server error chain.
+func writeAdminUserError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("User does not exist"))
+	case errors.Is(err, gorm.ErrDuplicatedKey):
+		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Username already exists or has been deleted"))
+	default:
+		var message *common.Message
+		if errors.As(err, &message) {
+			common.ApiErrorStatus(c, http.StatusBadRequest, err)
+			return
+		}
+		_ = c.Error(err)
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Please try again later."))
+	}
 }

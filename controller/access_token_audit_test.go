@@ -318,7 +318,7 @@ func TestAccessTokenScopeDictionaryIgnoresTheViewersGrants(t *testing.T) {
 	}
 	assert.Equal(t, "Profile / View", labels["profile:read"])
 	assert.Equal(t, "API keys / Reveal full keys", labels["api_key:reveal"])
-	assert.Equal(t, "Users / Edit", labels["user:write"])
+	assert.Equal(t, "User Management / Manage users", labels["user:write"])
 	assert.Equal(t, "System settings / Edit", labels["option:write"])
 	for _, permission := range authz.AllPermissions() {
 		assert.Contains(t, labels, service.AccessTokenScopeOf(permission))
@@ -327,6 +327,39 @@ func TestAccessTokenScopeDictionaryIgnoresTheViewersGrants(t *testing.T) {
 	response = accessTokenRequest(router, "GET", "/api/user/access_tokens/catalog", browser, "", "")
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	assert.NotContains(t, response.Body.String(), `"resource":"user"`, "the grant catalog stays filtered")
+}
+
+func TestAccessTokenCatalogFollowsManagedAdminRole(t *testing.T) {
+	user, _ := setupAccessTokenAudit(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.SystemTask{}))
+	require.NoError(t, authz.CreateRole(model.DB, authz.RoleInput{Key: "channel-reader", Name: "Channel reader", Grants: authz.PermissionsMap{authz.ResourceChannel: {authz.ActionRead: true}}}))
+	require.NoError(t, authz.SetUserRoleAssignment(model.DB, user.Id, authz.RoleAssignment{Managed: true, RoleKeys: []string{"channel-reader"}}))
+	router := newAccessTokenTestRouter()
+	_, browser := createAccessTokenTestSession(t, user.Id, "managed-catalog-session")
+	response := accessTokenRequest(router, "GET", "/api/user/access_tokens/catalog", browser, "", "")
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var catalog struct {
+		Data struct {
+			Groups []struct {
+				Resources []struct {
+					Resource string
+					Actions  []struct{ Action string }
+				}
+			} `json:"groups"`
+		}
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &catalog))
+	scopes := make(map[string]bool)
+	for _, group := range catalog.Data.Groups {
+		for _, resource := range group.Resources {
+			for _, action := range resource.Actions {
+				scopes[resource.Resource+":"+action.Action] = true
+			}
+		}
+	}
+	assert.True(t, scopes["channel:read"])
+	assert.False(t, scopes["channel:write"])
+	assert.False(t, scopes["user:read"])
 }
 
 func TestAccessTokenCreationChecksGrantBeforeConsumingProof(t *testing.T) {
@@ -523,17 +556,17 @@ func TestAccessTokenAuditsResultsAndExcludesBrowserSessions(t *testing.T) {
 	router.GET("/public", func(c *gin.Context) { c.JSON(200, gin.H{"success": true}) })
 	router.GET("/rate-limited", func(c *gin.Context) { c.AbortWithStatusJSON(429, gin.H{"success": false}) }, middleware.UserAuth())
 	router.GET("/read/:id", middleware.UserAuth(), func(c *gin.Context) { c.JSON(200, gin.H{"success": true}) })
-	router.POST("/write", middleware.AdminAuth(), func(c *gin.Context) {
+	router.POST("/api/user/manage", middleware.AdminAuth(), func(c *gin.Context) {
 		recordManageAudit(c, "option.update", map[string]any{"key": "safe-setting"})
 		c.JSON(200, gin.H{"success": true})
 	})
-	router.POST("/business-failure", middleware.AdminAuth(), func(c *gin.Context) { c.JSON(200, gin.H{"success": false, "message": "secret-response"}) })
+	router.PUT("/api/user/", middleware.AdminAuth(), func(c *gin.Context) { c.JSON(200, gin.H{"success": false, "message": "secret-response"}) })
 	router.GET("/forbidden", middleware.RootAuth(), func(c *gin.Context) { c.Status(204) })
 	cases := []struct {
 		method, path string
 		status       int
 		success      bool
-	}{{"GET", "/missing", 404, false}, {"GET", "/public", 200, true}, {"GET", "/rate-limited", 429, false}, {"GET", "/read/sensitive-id?password=secret-query", 200, true}, {"POST", "/write", 200, true}, {"POST", "/business-failure", 200, false}, {"GET", "/forbidden", 403, false}}
+	}{{"GET", "/missing", 404, false}, {"GET", "/public", 200, true}, {"GET", "/rate-limited", 429, false}, {"GET", "/read/sensitive-id?password=secret-query", 200, true}, {"POST", "/api/user/manage", 200, true}, {"PUT", "/api/user/", 200, false}, {"GET", "/forbidden", 403, false}}
 	for _, tc := range cases {
 		response := auditRequest(router, tc.method, tc.path, pat)
 		require.Equal(t, tc.status, response.Code)
@@ -578,6 +611,7 @@ func TestAuditIsolationVisibilityAndFailureContracts(t *testing.T) {
 	}
 	router := gin.New()
 	router.Use(middleware.RequestId(), middleware.AccessTokenAudit())
+	middleware.DeclareAccessTokenPermissionRoute(http.MethodGet, "/api/audit", authz.AuditRead)
 	router.GET("/api/audit/self", middleware.UserAuth(), GetAuditLogs)
 	router.GET("/api/audit", middleware.AdminAuth(), middleware.RequirePermission(authz.AuditRead), GetAuditLogs)
 	response := auditRequest(router, "GET", "/api/audit/self?username=other&user_id=2&category=security&success=false&page_size=1", pat)
@@ -644,6 +678,7 @@ func TestAuditRoleVisibilityAndPermissions(t *testing.T) {
 	model.RecordAuditLog(nil, model.AuditLog{ActorRole: 100, UserId: root.Id, Username: root.Username, Category: model.AuditCategorySecurity, RequestId: "root-owned", Other: metadata})
 	router := gin.New()
 	router.Use(middleware.RequestId(), middleware.AccessTokenAudit())
+	middleware.DeclareAccessTokenPermissionRoute(http.MethodGet, "/api/audit", authz.AuditRead)
 	router.GET("/api/audit", middleware.AdminAuth(), middleware.RequirePermission(authz.AuditRead), GetAuditLogs)
 	router.GET("/api/audit/self", middleware.UserAuth(), GetAuditLogs)
 	now := time.Now().Unix()
@@ -834,6 +869,12 @@ func newAuditTestDatabase(t *testing.T, kind, dsn string) (*gorm.DB, string) {
 		path := t.TempDir() + "/audit.db"
 		db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
 		require.NoError(t, err)
+		t.Cleanup(func() {
+			connection, err := db.DB()
+			if err == nil {
+				_ = connection.Close()
+			}
+		})
 		return db, path
 	}
 	require.NotEmpty(t, dsn)
@@ -1052,6 +1093,15 @@ func TestAuditDatabaseMatrix(t *testing.T) {
 			for _, upgrade := range []bool{false, true} {
 				t.Run(fmt.Sprintf("upgrade=%v", upgrade), func(t *testing.T) {
 					db, isolatedDSN := newAuditTestDatabase(t, tc.name, dsn)
+					openedDBs := make([]*gorm.DB, 0, 2)
+					t.Cleanup(func() {
+						for _, openedDB := range openedDBs {
+							connection, err := openedDB.DB()
+							if err == nil {
+								_ = connection.Close()
+							}
+						}
+					})
 					t.Setenv("LOG_SQL_DSN", "")
 					if tc.name == "sqlite" {
 						common.SQLitePath = isolatedDSN
@@ -1076,6 +1126,7 @@ func TestAuditDatabaseMatrix(t *testing.T) {
 					}
 					for range 2 {
 						require.NoError(t, model.InitDB())
+						openedDBs = append(openedDBs, model.DB)
 						require.NoError(t, model.InitLogDB())
 					}
 					if !upgrade {

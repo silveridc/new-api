@@ -31,14 +31,17 @@ func setupDashboardAuthMiddlewareTest(t *testing.T) {
 	previousType := common.MainDatabaseType()
 	previousRedis := common.RedisEnabled
 	previousSecret := common.SessionSecret
+	previousMaster := common.IsMasterNode
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.AuditLog{}, &model.UserAccessToken{}, &model.Option{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.AuditLog{}, &model.UserAccessToken{}, &model.Option{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.SystemTask{}))
 	model.DB = db
 	model.LOG_DB = db
 	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
 	common.RedisEnabled = false
 	common.SessionSecret = "middleware-auth-test-secret"
+	common.IsMasterNode = true
+	require.NoError(t, authz.Init(db))
 	require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
 	t.Cleanup(func() {
 		model.DB = previousDB
@@ -46,6 +49,7 @@ func setupDashboardAuthMiddlewareTest(t *testing.T) {
 		common.SetMainDatabaseType(previousType)
 		common.RedisEnabled = previousRedis
 		common.SessionSecret = previousSecret
+		common.IsMasterNode = previousMaster
 	})
 }
 
@@ -521,6 +525,37 @@ func TestUserAuthAppliesAccessTokenRouteRules(t *testing.T) {
 	assert.Equal(t, http.StatusOK, response.Code)
 	assert.JSONEq(t, `{"id":0}`, response.Body.String(), "optional authentication treats a retired token as anonymous")
 	assert.Equal(t, http.StatusOK, middlewareBearerRequest(router, "/api/user/self", profile).Code, "the deadline only retires legacy tokens")
+}
+
+func TestAdminAuthUsesManagedRolePermissions(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	gin.SetMode(gin.TestMode)
+	wasMaster := common.IsMasterNode
+	common.IsMasterNode = true
+	t.Cleanup(func() { common.IsMasterNode = wasMaster })
+	require.NoError(t, model.DB.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}, &model.SystemTask{}))
+	require.NoError(t, authz.Init(model.DB))
+
+	admin := &model.User{Username: "managed-route-admin", Password: "placeholder", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "managed-route-admin"}
+	require.NoError(t, model.DB.Create(admin).Error)
+	now := time.Now().Unix()
+	session := &model.UserSession{SID: "managed-route-admin-session", UserID: admin.Id, Version: 1, UserAuthVersion: 1, Status: model.UserSessionStatusActive, RefreshHash: "managed-route-refresh", LoginMethod: "password", LastActiveAt: now, ExpiresAt: now + 3600}
+	require.NoError(t, model.CreateUserSession(session))
+	identity := service.AuthIdentity{UserID: admin.Id, SessionID: session.SID, UserAuthVersion: session.UserAuthVersion, SessionVersion: session.Version}
+	credential, _, err := service.IssueAccessToken(identity)
+	require.NoError(t, err)
+
+	router := gin.New()
+	router.GET("/api/user/", AdminAuth(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	request := func() *httptest.ResponseRecorder { return middlewareBearerRequest(router, "/api/user/", credential) }
+	assert.Equal(t, http.StatusOK, request().Code, "unmanaged administrators retain the legacy admin baseline")
+
+	require.NoError(t, authz.SetUserRoleAssignment(model.DB, admin.Id, authz.RoleAssignment{Managed: true}))
+	assert.Equal(t, http.StatusForbidden, request().Code, "an empty managed role assignment denies by default")
+
+	require.NoError(t, authz.CreateRole(model.DB, authz.RoleInput{Key: "user-reader", Name: "User reader", Grants: authz.PermissionsMap{"user": {authz.ActionRead: true}}}))
+	require.NoError(t, authz.SetUserRoleAssignment(model.DB, admin.Id, authz.RoleAssignment{Managed: true, RoleKeys: []string{"user-reader"}}))
+	assert.Equal(t, http.StatusOK, request().Code, "an assigned custom role grants the mapped route permission")
 }
 
 func TestAccessTokenIdentityAndSingleLookup(t *testing.T) {

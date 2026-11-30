@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import React, { useState } from 'react';
+import AdminRolesModal from './modals/AdminRolesModal';
 import CardPro from '../../common/ui/CardPro';
 import UsersTable from './UsersTable';
 import UsersActions from './UsersActions';
@@ -31,6 +32,7 @@ import { createCardProPagination } from '../../../helpers/utils';
 
 const UsersPage = () => {
   const usersData = useUsersData();
+  const [showRoles, setShowRoles] = useState(false);
   const isMobile = useIsMobile();
 
   const {
@@ -64,6 +66,13 @@ const UsersPage = () => {
 
   return (
     <>
+      <AdminRolesModal
+        visible={showRoles}
+        onClose={() => setShowRoles(false)}
+        onChanged={() => {
+          void usersData.refresh();
+        }}
+      />
       <AddUserModal
         refresh={refresh}
         visible={showAddUser}
@@ -88,7 +97,11 @@ const UsersPage = () => {
         }
         actionsArea={
           <div className='flex flex-col md:flex-row justify-between items-center gap-2 w-full'>
-            <UsersActions setShowAddUser={setShowAddUser} t={t} />
+            <UsersActions
+              setShowAddUser={setShowAddUser}
+              t={t}
+              onManageRoles={() => setShowRoles(true)}
+            />
 
             <UsersFilters
               formInitValues={formInitValues}
@@ -109,7 +122,9 @@ const UsersPage = () => {
           pageSize: usersData.pageSize,
           total: usersData.userCount,
           onPageChange: usersData.handlePageChange,
-          onPageSizeChange: usersData.handlePageSizeChange,
+          onPageSizeChange: (size) => {
+            void usersData.handlePageSizeChange(size);
+          },
           isMobile: isMobile,
           t: usersData.t,
         })}

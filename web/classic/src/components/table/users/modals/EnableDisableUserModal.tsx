@@ -20,14 +20,16 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Modal } from '@douyinfe/semi-ui';
 
+import type { UserActionModalProps } from '../../../../types/users-payments';
+
 const EnableDisableUserModal = ({
   visible,
   onCancel,
   onConfirm,
-  user,
+  user: _user,
   action,
   t,
-}) => {
+}: UserActionModalProps & { action: 'enable' | 'disable' }) => {
   const isDisable = action === 'disable';
 
   return (
@@ -36,7 +38,6 @@ const EnableDisableUserModal = ({
       visible={visible}
       onCancel={onCancel}
       onOk={onConfirm}
-      type='warning'
     >
       {isDisable ? t('此操作将禁用用户账户') : t('此操作将启用用户账户')}
     </Modal>

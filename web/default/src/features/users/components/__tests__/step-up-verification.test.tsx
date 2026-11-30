@@ -24,6 +24,7 @@ import { useEffect } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { User } from '../../types'
 import { DataTableRowActions } from '../data-table-row-actions'
@@ -83,7 +84,15 @@ function OpenDeleteDialog() {
   return null
 }
 
-function renderInProvider(children: React.ReactNode) {
+function renderInProvider(children: React.ReactNode, canManage = true) {
+  useAuthStore.getState().auth.setUser({
+    id: 1,
+    username: 'operator',
+    role: 10,
+    permissions: {
+      admin_permissions: { user: { read: true, write: canManage } },
+    },
+  })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -104,6 +113,7 @@ async function completeTwoFactorVerification() {
 
 afterEach(() => {
   cleanup()
+  useAuthStore.getState().auth.reset()
   vi.restoreAllMocks()
 })
 
@@ -197,4 +207,31 @@ it('disabling a user from the row menu binds the proof to the user and action', 
     }),
     expect.anything()
   )
+})
+
+it('a read-only administrator cannot use user mutation controls', async () => {
+  const get = vi.spyOn(api, 'get')
+  const post = vi.spyOn(api, 'post')
+  renderInProvider(
+    <DataTableRowActions row={{ original: target } as Row<User>} />,
+    false
+  )
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+  for (const name of [
+    'Disable',
+    'Promote',
+    'Manage Bindings',
+    'Manage Subscriptions',
+    'Reset Passkey',
+    'Reset 2FA',
+    'Delete',
+  ]) {
+    expect(await screen.findByRole('menuitem', { name })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+  }
+  expect(get).not.toHaveBeenCalled()
+  expect(post).not.toHaveBeenCalled()
 })

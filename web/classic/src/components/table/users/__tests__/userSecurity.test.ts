@@ -94,15 +94,13 @@ describe('userSecurity 二次验证契约层', () => {
   });
 
   it('清绑定：内置绑定用 binding_type，自定义 OAuth 用 provider_id', () => {
-    expect(
-      adminBindingClearVerification(6, { bindingType: 'github' }),
-    ).toEqual({
-      scope: ADMIN_USER_VERIFICATION_SCOPES.BINDING_CLEAR,
-      context: { user_id: 6, binding_type: 'github' },
-    });
-    expect(
-      adminBindingClearVerification(6, { providerId: '7' }),
-    ).toEqual({
+    expect(adminBindingClearVerification(6, { bindingType: 'github' })).toEqual(
+      {
+        scope: ADMIN_USER_VERIFICATION_SCOPES.BINDING_CLEAR,
+        context: { user_id: 6, binding_type: 'github' },
+      },
+    );
+    expect(adminBindingClearVerification(6, { providerId: '7' })).toEqual({
       scope: 'admin.user.binding.clear',
       context: { user_id: 6, provider_id: 7 },
     });

@@ -22,6 +22,7 @@ const (
 	VerificationMethodOAuth              = "oauth"
 	VerificationMethodSession            = "session"
 	VerificationScopeChannelKeyRead      = "channel.key.read"
+	VerificationScopeAlipayConfigure     = "payment.alipay.configure"
 	VerificationScopePasskeyRegister     = "passkey.register"
 	VerificationScopePasskeyDelete       = "passkey.delete"
 	VerificationScopeTwoFASetup          = "2fa.setup"
@@ -46,7 +47,10 @@ const (
 	VerificationScopeAdminUserPasskeyReset = "admin.user.passkey.reset"
 	VerificationScopeAdminUserTwoFADisable = "admin.user.2fa.disable"
 	VerificationScopeAdminUserBindingClear = "admin.user.binding.clear"
+	VerificationScopeAdminAuthzRole        = "admin.authz.role.manage"
+	VerificationScopeAdminAuthzAssignment  = "admin.authz.assignment.manage"
 	verificationScopeAdminUserPrefix       = "admin.user."
+	verificationScopeAdminAuthzPrefix      = "admin.authz."
 )
 
 // adminUserManageActions are the ManageUser actions that change a user's
@@ -102,6 +106,26 @@ type AdminUserBindingContext struct {
 
 type AdminUserCreateContext struct {
 	Role int `json:"role"`
+}
+
+type AdminAuthzRoleContext struct {
+	Action      string   `json:"action"`
+	RoleKey     string   `json:"role_key"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Enabled     bool     `json:"enabled"`
+	Permissions []string `json:"permissions"`
+}
+
+type AdminAuthzRoleDeleteContext struct {
+	Action  string `json:"action"`
+	RoleKey string `json:"role_key"`
+}
+
+type AdminAuthzAssignmentContext struct {
+	UserID   int      `json:"user_id"`
+	Managed  bool     `json:"managed"`
+	RoleKeys []string `json:"role_keys"`
 }
 
 // AccessTokenGenerateContext binds a creation proof to the exact grant. Scopes
@@ -164,6 +188,11 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 	}
 	var normalized any
 	switch operation.Scope {
+	case VerificationScopeAlipayConfigure:
+		if len(fields) != 0 {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		normalized = struct{}{}
 	case VerificationScopeChannelKeyRead:
 		var context ChannelKeyReadContext
 		if len(fields) != 1 || common.Unmarshal(fields["channel_id"], &context.ChannelID) != nil || context.ChannelID <= 0 {
@@ -227,6 +256,48 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 			return VerificationBinding{}, ErrVerificationContextInvalid
 		}
 		normalized = context
+	case VerificationScopeAdminAuthzRole:
+		var action struct {
+			Action string `json:"action"`
+		}
+		if common.Unmarshal(fields["action"], &action.Action) != nil {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		if action.Action == "delete" {
+			var context AdminAuthzRoleDeleteContext
+			if !hasExactFields(fields, "action", "role_key") || common.Unmarshal(operation.Context, &context) != nil || !validAuthzRoleKey(context.RoleKey) {
+				return VerificationBinding{}, ErrVerificationContextInvalid
+			}
+			normalized = context
+			break
+		}
+		var context AdminAuthzRoleContext
+		if (action.Action != "create" && action.Action != "update") || !hasExactFields(fields, "action", "role_key", "name", "description", "enabled", "permissions") ||
+			common.GetJsonType(fields["permissions"]) != "array" || common.Unmarshal(operation.Context, &context) != nil ||
+			!validAuthzRoleKey(context.RoleKey) || strings.TrimSpace(context.Name) == "" || len([]rune(context.Name)) > 100 ||
+			len([]rune(context.Description)) > 1000 || (action.Action == "create" && !context.Enabled) {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		context.Name = strings.TrimSpace(context.Name)
+		context.RoleKey = strings.TrimSpace(context.RoleKey)
+		context.Description = strings.TrimSpace(context.Description)
+		permissions, ok := normalizeAuthzPermissionKeys(context.Permissions)
+		if !ok {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		context.Permissions = permissions
+		normalized = context
+	case VerificationScopeAdminAuthzAssignment:
+		var context AdminAuthzAssignmentContext
+		if !hasExactFields(fields, "user_id", "managed", "role_keys") || common.GetJsonType(fields["role_keys"]) != "array" || common.Unmarshal(operation.Context, &context) != nil || context.UserID <= 0 || (!context.Managed && len(context.RoleKeys) > 0) {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		keys, ok := normalizeAuthzRoleKeys(context.RoleKeys)
+		if !ok {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		context.RoleKeys = keys
+		normalized = context
 	case VerificationScopeAccessTokenGenerate:
 		var context AccessTokenGenerateContext
 		if len(fields) != 2 || fields["scopes"] == nil || fields["expires_at"] == nil ||
@@ -283,6 +354,66 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 	}, nil
 }
 
+func hasExactFields(fields map[string]json.RawMessage, names ...string) bool {
+	if len(fields) != len(names) {
+		return false
+	}
+	for _, name := range names {
+		if fields[name] == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func validAuthzRoleKey(key string) bool {
+	if key == "" || len(key) > 64 || key == "root" || key == "admin" || key == "__rbac__" || strings.TrimSpace(key) != key {
+		return false
+	}
+	for index, char := range key {
+		valid := char >= 'a' && char <= 'z' || (index > 0 && (char >= '0' && char <= '9' || char == '-' || char == '_'))
+		if !valid {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeAuthzPermissionKeys(keys []string) ([]string, bool) {
+	if len(keys) > 256 {
+		return nil, false
+	}
+	keys = slices.Clone(keys)
+	for _, key := range keys {
+		resource, action, ok := strings.Cut(key, ":")
+		if !ok || resource == "" || action == "" || strings.Contains(action, ":") || len(key) > 160 || strings.TrimSpace(key) != key {
+			return nil, false
+		}
+	}
+	slices.Sort(keys)
+	if len(slices.Compact(keys)) != len(keys) {
+		return nil, false
+	}
+	return keys, true
+}
+
+func normalizeAuthzRoleKeys(keys []string) ([]string, bool) {
+	if len(keys) > 128 {
+		return nil, false
+	}
+	keys = slices.Clone(keys)
+	for _, key := range keys {
+		if !validAuthzRoleKey(key) {
+			return nil, false
+		}
+	}
+	slices.Sort(keys)
+	if len(slices.Compact(keys)) != len(keys) {
+		return nil, false
+	}
+	return keys, true
+}
+
 type SecurityProof struct {
 	ProofToken string `json:"proof_token"`
 	ExpiresAt  int64  `json:"expires_at"`
@@ -325,12 +456,13 @@ func securityVerificationPolicy(scope string, state model.UserVerificationState)
 		if !state.HasTwoFA {
 			return nil, model.ErrTwoFANotEnabled
 		}
-	case VerificationScopePasskeyRegister, VerificationScopeTwoFASetup,
+	case VerificationScopePasskeyRegister, VerificationScopeTwoFASetup, VerificationScopeAlipayConfigure,
 		VerificationScopeAccessTokenGenerate, VerificationScopeAccessTokenUpdate, VerificationScopeAccessTokenRevoke,
 		VerificationScopeAccountBind, VerificationScopeAccountUnbind,
 		VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete,
 		VerificationScopeAdminUserCreate, VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete,
 		VerificationScopeAdminUserManage, VerificationScopeAdminUserPasskeyReset,
+		VerificationScopeAdminAuthzRole, VerificationScopeAdminAuthzAssignment,
 		VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear:
 		if scope == VerificationScopeAccountDelete && state.Role == common.RoleRootUser {
 			return nil, ErrVerificationForbidden
@@ -391,7 +523,7 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 	if state.Status != common.UserStatusEnabled || state.AuthVersion != identity.UserAuthVersion {
 		return nil, ErrAuthTokenInvalid
 	}
-	if scope == VerificationScopeChannelKeyRead && state.Role != common.RoleRootUser {
+	if (scope == VerificationScopeChannelKeyRead || scope == VerificationScopeAlipayConfigure || strings.HasPrefix(scope, verificationScopeAdminAuthzPrefix)) && state.Role != common.RoleRootUser {
 		return nil, ErrVerificationForbidden
 	}
 	if strings.HasPrefix(scope, verificationScopeAdminUserPrefix) && state.Role < common.RoleAdminUser {
@@ -408,9 +540,10 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 	for i := range methods {
 		if methods[i].Method == VerificationMethodPassword && !common.PasswordLoginEnabled {
 			switch scope {
-			case VerificationScopeAccountBind, VerificationScopeAccountUnbind, VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete,
+			case VerificationScopeAlipayConfigure, VerificationScopeAccountBind, VerificationScopeAccountUnbind, VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete,
 				VerificationScopeAdminUserCreate, VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete,
 				VerificationScopeAdminUserManage, VerificationScopeAdminUserPasskeyReset,
+				VerificationScopeAdminAuthzRole, VerificationScopeAdminAuthzAssignment,
 				VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear:
 				methods[i].Available, methods[i].Reason = false, "Password authentication is disabled."
 			}

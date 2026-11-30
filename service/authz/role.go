@@ -37,11 +37,13 @@ var builtInRoles = []RoleSpec{
 
 // RoleDescriptor exposes a role together with its baseline grant matrix.
 type RoleDescriptor struct {
-	Key       string         `json:"key"`
-	Name      string         `json:"name"`
-	BuiltIn   bool           `json:"built_in"`
-	Superuser bool           `json:"superuser"`
-	Grants    PermissionsMap `json:"grants"`
+	Key         string         `json:"key"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	BuiltIn     bool           `json:"built_in"`
+	Superuser   bool           `json:"superuser"`
+	Enabled     bool           `json:"enabled"`
+	Grants      PermissionsMap `json:"grants"`
 }
 
 // Roles returns the role descriptors with their baseline grants.
@@ -49,11 +51,13 @@ func Roles() []RoleDescriptor {
 	result := make([]RoleDescriptor, 0, len(builtInRoles))
 	for _, spec := range builtInRoles {
 		result = append(result, RoleDescriptor{
-			Key:       spec.Key,
-			Name:      spec.Name,
-			BuiltIn:   spec.BuiltIn,
-			Superuser: spec.Superuser,
-			Grants:    roleGrants(spec),
+			Key:         spec.Key,
+			Name:        spec.Name,
+			Description: spec.Description,
+			BuiltIn:     spec.BuiltIn,
+			Superuser:   spec.Superuser,
+			Enabled:     true,
+			Grants:      roleGrants(spec),
 		})
 	}
 	return result

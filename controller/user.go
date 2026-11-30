@@ -341,7 +341,7 @@ func GetAllUsers(c *gin.Context) {
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
 	users, total, err := model.GetAllUsers(pageInfo, sortOptions)
 	if err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 
@@ -371,7 +371,7 @@ func SearchUsers(c *gin.Context) {
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
 	users, total, err := model.SearchUsers(keyword, group, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
 	if err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 
@@ -387,18 +387,18 @@ func canManageTargetRole(myRole int, targetRole int) bool {
 
 func GetUser(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
-		common.ApiError(c, err)
+	if err != nil || id <= 0 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	user, err := model.GetUserById(id, false)
 	if err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 	myRole := c.GetInt("role")
 	if !canManageTargetRole(myRole, user.Role) {
-		common.ApiErrorT(c, "No permission to access users of same or higher level")
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("No permission to access users of same or higher level"))
 		return
 	}
 	user.AdminPermissions = authz.Capabilities(user.Id, user.Role)
@@ -534,6 +534,7 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"id":                user.Id,
 		"username":          user.Username,
 		"display_name":      user.DisplayName,
+		"avatar":            service.UserAvatarURL(user.Id, user.Avatar),
 		"has_password":      user.HasPassword,
 		"role":              user.Role,
 		"status":            user.Status,
@@ -557,9 +558,7 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"setting":           user.Setting,
 		"stripe_customer":   user.StripeCustomer,
 		"sidebar_modules":   userSetting.SidebarModules, // 正确提取sidebar_modules字段
-		// zhaoyj add: 生效界面（用户偏好优先，未设置时跟随系统默认），前端据此决定是否跳转 /next/
-		"ui_variant":  common.ResolveUiVariant(userSetting.UiVariant),
-		"permissions": permissions,
+		"permissions":       permissions,
 	}
 }
 
@@ -690,32 +689,36 @@ func GetUserModels(c *gin.Context) {
 func UpdateUser(c *gin.Context) {
 	var updatedUser model.User
 	err := common.DecodeJson(c.Request.Body, &updatedUser)
-	if err != nil || updatedUser.Id == 0 {
-		common.ApiErrorT(c, "Invalid parameters")
+	if err != nil || updatedUser.Id <= 0 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	updatedUser.Username = strings.TrimSpace(updatedUser.Username)
 	if updatedUser.Username == "" {
-		common.ApiErrorT(c, "Invalid parameters")
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	if err := common.Validate.StructExcept(&updatedUser, "Password"); err != nil {
-		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid input {{error}}", map[string]any{"error": err.Error()}))
 		return
 	}
 	originUser, err := model.GetUserById(updatedUser.Id, false)
 	if err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 	if updatedUser.Role != common.RoleGuestUser && updatedUser.Role != originUser.Role {
-		common.ApiErrorT(c, "Invalid parameters")
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	updatedUser.Role = originUser.Role
 	myRole := c.GetInt("role")
 	if !canManageTargetRole(myRole, originUser.Role) {
-		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("No permission to update users of same or higher permission level"))
+		return
+	}
+	if updatedUser.AdminPermissions != nil && myRole != common.RoleRootUser {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("No permission to update users of same or higher permission level"))
 		return
 	}
 	updatePassword := updatedUser.Password != ""
@@ -743,24 +746,24 @@ func UpdateUser(c *gin.Context) {
 		authzTouched = touched
 		return err
 	}); err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 	if authzTouched {
 		model.BumpSyncTopic(model.SyncTopicAuthz)
 		if err := authz.ReloadPolicy(); err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 	}
 	if updatedUser.AuthVersion > originUser.AuthVersion {
 		if _, err := model.RevokeAllUserSessions(updatedUser.Id, "admin_user_update"); err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 	}
 	if err := model.PublishUserAuthCache(updatedUser.Id); err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 	recordManageAuditFor(c, updatedUser.Id, "user.update", auditParams)
@@ -774,25 +777,25 @@ func UpdateUser(c *gin.Context) {
 func AdminClearUserBinding(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		common.ApiErrorT(c, "Invalid parameters")
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 
 	bindingType := strings.ToLower(strings.TrimSpace(c.Param("binding_type")))
 	if bindingType == "" {
-		common.ApiErrorT(c, "Invalid parameters")
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 
 	user, err := model.GetUserById(id, false)
 	if err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 
 	myRole := c.GetInt("role")
 	if !canManageTargetRole(myRole, user.Role) {
-		common.ApiErrorT(c, "No permission to access users of same or higher level")
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("No permission to access users of same or higher level"))
 		return
 	}
 	authorization := requireAdminUserProof(c, service.VerificationScopeAdminUserBindingClear, service.AdminUserBindingContext{UserID: user.Id, BindingType: bindingType})
@@ -801,7 +804,7 @@ func AdminClearUserBinding(c *gin.Context) {
 	}
 
 	if err := user.ClearBinding(bindingType); err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 
@@ -834,6 +837,12 @@ func UpdateSelf(c *gin.Context) {
 		defer func() {
 			recordUserSecurityAudit(c, c.GetInt("id"), "user.password_change", map[string]any{"success": succeeded, "notification_failed": notificationFailed})
 		}()
+	}
+	// 界面是全站部署决策，个人不再保存 ui_variant 偏好。旧客户端仍可能带上该字段，
+	// 这里明确拒绝，避免通用更新逻辑静默忽略后却回报“更新成功”。
+	if _, variantExists := requestData["ui_variant"]; variantExists {
+		common.ApiErrorT(c, "The interface is a site-wide setting managed by administrators")
+		return
 	}
 	// 检查是否是用户设置更新请求 (sidebar_modules 或 language)
 	if sidebarModules, sidebarExists := requestData["sidebar_modules"]; sidebarExists && !passwordRequested {
@@ -884,31 +893,6 @@ func UpdateSelf(c *gin.Context) {
 		}
 
 		common.ApiSuccessT(c, "Update successful", nil)
-		return
-	}
-
-	// 检查是否是界面偏好更新请求
-	if uiVariant, variantExists := requestData["ui_variant"]; variantExists && !passwordRequested {
-		userId := c.GetInt("id")
-		user, err := model.GetUserById(userId, false)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-
-		currentSetting := user.GetSetting()
-		// 只认 classic / next，其余取值（含空串）表示恢复跟随系统默认
-		if variantStr, ok := uiVariant.(string); ok {
-			currentSetting.UiVariant = common.NormalizeUiVariant(variantStr)
-		}
-
-		if err := model.UpdateUserSetting(user.Id, currentSetting); err != nil {
-			common.ApiErrorT(c, "Update failed")
-			return
-		}
-
-		// 回传生效值：二进制没带新版产物时 next 会落回 classic
-		common.ApiSuccessT(c, "Update successful", gin.H{"ui_variant": common.ResolveUiVariant(currentSetting.UiVariant)})
 		return
 	}
 
@@ -991,18 +975,18 @@ func UpdateSelf(c *gin.Context) {
 
 func DeleteUser(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
-		common.ApiError(c, err)
+	if err != nil || id <= 0 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	originUser, err := model.GetUserById(id, false)
 	if err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 	myRole := c.GetInt("role")
 	if myRole <= originUser.Role {
-		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("No permission to update users of same or higher permission level"))
 		return
 	}
 	authorization := requireAdminUserProof(c, service.VerificationScopeAdminUserDelete, service.AdminUserContext{UserID: originUser.Id})
@@ -1011,7 +995,7 @@ func DeleteUser(c *gin.Context) {
 	}
 	revokedAccessTokens, err := model.HardDeleteUserById(id)
 	if err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 	recordManageAuditFor(c, originUser.Id, "user.delete", userDeletionAuditParams(originUser, c.GetString("username"), authorization.Method, revokedAccessTokens))
@@ -1094,15 +1078,15 @@ func CreateUser(c *gin.Context) {
 	err := common.DecodeJson(c.Request.Body, &user)
 	user.Username = strings.TrimSpace(user.Username)
 	if err != nil || user.Username == "" || user.Password == "" {
-		common.ApiErrorT(c, "Invalid parameters")
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	if err := common.Validate.Struct(&user); err != nil {
-		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid input {{error}}", map[string]any{"error": err.Error()}))
 		return
 	}
 	if !common.IsValidateRole(user.Role) {
-		common.ApiErrorT(c, "Invalid parameters")
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	if user.DisplayName == "" {
@@ -1110,7 +1094,7 @@ func CreateUser(c *gin.Context) {
 	}
 	myRole := c.GetInt("role")
 	if user.Role >= myRole {
-		common.ApiErrorT(c, "Cannot create users with permission level equal to or higher than yourself")
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Cannot create users with permission level equal to or higher than yourself"))
 		return
 	}
 	auditParams := map[string]any{"role": user.Role}
@@ -1138,13 +1122,13 @@ func CreateUser(c *gin.Context) {
 		authzTouched = touched
 		return err
 	}); err != nil {
-		common.ApiError(c, err)
+		writeAdminUserError(c, err)
 		return
 	}
 	if authzTouched {
 		model.BumpSyncTopic(model.SyncTopicAuthz)
 		if err := authz.ReloadPolicy(); err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 	}
@@ -1188,39 +1172,42 @@ func ManageUser(c *gin.Context) {
 	err := common.DecodeJson(c.Request.Body, &req)
 
 	if err != nil {
-		common.ApiErrorT(c, "Invalid parameters")
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 	if req.Action == "add_quota" {
 		manageUserQuota(c, req)
 		return
 	}
+	if req.Id <= 0 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
 	user := model.User{
 		Id: req.Id,
 	}
 	// Fill attributes
-	model.DB.Unscoped().Where(&user).First(&user)
-	if user.Id == 0 {
-		common.ApiErrorT(c, "User does not exist")
+	if err := model.DB.Unscoped().First(&user, req.Id).Error; err != nil {
+		writeAdminUserError(c, err)
 		return
 	}
 	myRole := c.GetInt("role")
 	if !canManageTargetRole(myRole, user.Role) {
-		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("No permission to update users of same or higher permission level"))
 		return
 	}
 	switch req.Action {
 	case "disable":
 		user.Status = common.UserStatusDisabled
 		if user.Role == common.RoleRootUser {
-			common.ApiErrorT(c, "Cannot disable super administrator user")
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Cannot disable super administrator user"))
 			return
 		}
 	case "enable":
 		user.Status = common.UserStatusEnabled
 	case "delete":
 		if user.Role == common.RoleRootUser {
-			common.ApiErrorT(c, "Cannot delete super administrator account")
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Cannot delete super administrator account"))
 			return
 		}
 		authorization := requireAdminUserProof(c, service.VerificationScopeAdminUserDelete, service.AdminUserContext{UserID: user.Id})
@@ -1229,7 +1216,7 @@ func ManageUser(c *gin.Context) {
 		}
 		revokedAccessTokens, err := user.Delete()
 		if err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 		// 删除用户后，强制清理 Redis 中所有该用户令牌的缓存，
@@ -1251,26 +1238,26 @@ func ManageUser(c *gin.Context) {
 		return
 	case "promote":
 		if myRole != common.RoleRootUser {
-			common.ApiErrorT(c, "Regular administrators cannot promote other users to administrator")
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Regular administrators cannot promote other users to administrator"))
 			return
 		}
 		if user.Role >= common.RoleAdminUser {
-			common.ApiErrorT(c, "This user is already an administrator")
+			common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("This user is already an administrator"))
 			return
 		}
 		user.Role = common.RoleAdminUser
 	case "demote":
 		if user.Role == common.RoleRootUser {
-			common.ApiErrorT(c, "Cannot demote super administrator user")
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Cannot demote super administrator user"))
 			return
 		}
 		if user.Role == common.RoleCommonUser {
-			common.ApiErrorT(c, "This user is already a common user")
+			common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("This user is already a common user"))
 			return
 		}
 		user.Role = common.RoleCommonUser
 	default:
-		common.ApiErrorT(c, "Invalid parameters")
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
 
@@ -1285,25 +1272,25 @@ func ManageUser(c *gin.Context) {
 			}
 			return authz.ClearUserAuthorizationInTx(tx, user.Id)
 		}); err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 		model.BumpSyncTopic(model.SyncTopicAuthz)
 		if err := authz.ReloadPolicy(); err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 		if err := model.PublishUserAuthCache(user.Id); err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 		if _, err := model.RevokeAllUserSessions(user.Id, "admin_demote"); err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 	} else {
 		if err := user.Update(false); err != nil {
-			common.ApiError(c, err)
+			writeAdminUserError(c, err)
 			return
 		}
 	}

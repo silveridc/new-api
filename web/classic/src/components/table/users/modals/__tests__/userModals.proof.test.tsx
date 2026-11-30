@@ -19,61 +19,15 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// modal 模块在 import 时会加载 semi-ui barrel（连带 lottie-web 需要 canvas），
-// 以及 helpers / hooks；统一打桩后仅测试导出的契约层。
-vi.hoisted(() => {
-  if (typeof window !== 'undefined') {
-    const noop = () => {};
-    const stubContext = new Proxy(
-      {},
-      {
-        get: (target, prop) => {
-          if (prop === 'canvas') {
-            return { width: 0, height: 0 };
-          }
-          return noop;
-        },
-        set: () => true,
-      },
-    );
-    window.HTMLCanvasElement.prototype.getContext = () => stubContext;
-  }
-});
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (s) => s }),
-}));
-
-const { API, showError, showSuccess, requestVerification } = vi.hoisted(() => ({
-  API: {
-    get: vi.fn(),
-    post: vi.fn(),
-    put: vi.fn(),
-    delete: vi.fn(),
-  },
-  showError: vi.fn(),
-  showSuccess: vi.fn(),
-  requestVerification: vi.fn(),
-}));
-
-vi.mock('../../../../../helpers', () => ({
-  API,
-  showError,
-  showSuccess,
-  renderQuota: vi.fn(),
-  getCurrencyConfig: () => ({ symbol: '$' }),
-  isRoot: vi.fn(() => true),
-  requestVerification,
-}));
-
-vi.mock('../../../../../helpers/quota', () => ({
-  quotaToDisplayAmount: (quota) => Number(quota) / 500000,
-  displayAmountToQuota: (amount) => Number(amount) * 500000,
-}));
-
-vi.mock('../../../../../hooks/common/useIsMobile', () => ({
-  useIsMobile: () => false,
-}));
+import {
+  transport as API,
+  calls,
+} from '../../../../../services/__tests__/http';
+import type { RequestVerificationHandler } from '../../../../../helpers/secureApiCall';
+import type { VerifiedProof } from '../../../../../services/secureVerification';
+import * as _helpers from '../../../../../helpers';
+const showError = vi.fn<(message?: string) => void>();
+const requestVerification = vi.fn<RequestVerificationHandler>();
 
 import { submitCreateUser } from '../AddUserModal';
 import { buildUpdateIntent, submitUpdateUser } from '../EditUserModal';
@@ -97,7 +51,11 @@ const CATALOG = {
       actions: [
         { action: 'read', label_key: 'channel.read', description_key: 'd3' },
         { action: 'operate', label_key: 'channel.op', description_key: 'd4' },
-        { action: 'sensitive_write', label_key: 'channel.sw', description_key: 'd5' },
+        {
+          action: 'sensitive_write',
+          label_key: 'channel.sw',
+          description_key: 'd5',
+        },
       ],
     },
   ],
@@ -112,7 +70,12 @@ const CATALOG = {
   ],
 };
 
-const proofOf = (token) => ({ proof_token: token });
+const proofOf = (token: string): VerifiedProof => ({
+  proof_token: token,
+  method: 'password',
+  scope: 'admin.user.update',
+  expires_at: Math.floor(Date.now() / 1000) + 60,
+});
 
 describe('DeleteUserModal（硬删除确认弹窗）', () => {
   it('模块语法可用且导出组件（确认回调内的 proof 由 useUsersData.manageUser 提供）', () => {
@@ -122,7 +85,7 @@ describe('DeleteUserModal（硬删除确认弹窗）', () => {
 
 describe('AddUserModal.submitCreateUser', () => {
   beforeEach(() => {
-    requestVerification.mockClear();
+    requestVerification.mockReset();
     API.post.mockClear();
   });
 
@@ -134,7 +97,7 @@ describe('AddUserModal.submitCreateUser', () => {
     const ok = await submitCreateUser({
       values: { username: 'neo', password: 'secret-password', role: 10 },
       verify: requestVerification,
-      api: API,
+
       onSuccess,
       onError: showError,
     });
@@ -145,7 +108,7 @@ describe('AddUserModal.submitCreateUser', () => {
       scope: 'admin.user.create',
       context: { role: 10 },
     });
-    expect(API.post).toHaveBeenCalledWith(
+    expect(vi.mocked(calls.post)).toHaveBeenCalledWith(
       '/api/user/',
       expect.objectContaining({ username: 'neo', role: 10 }),
       expect.objectContaining({
@@ -163,11 +126,10 @@ describe('AddUserModal.submitCreateUser', () => {
     await submitCreateUser({
       values: { username: 'amy', role: 1 },
       verify: requestVerification,
-      api: API,
     });
 
     expect(requestVerification).not.toHaveBeenCalled();
-    expect(API.post).toHaveBeenCalledWith(
+    expect(vi.mocked(calls.post)).toHaveBeenCalledWith(
       '/api/user/',
       expect.objectContaining({ role: 1 }),
       undefined,
@@ -180,12 +142,12 @@ describe('AddUserModal.submitCreateUser', () => {
     const ok = await submitCreateUser({
       values: { username: 'neo', role: 10 },
       verify: requestVerification,
-      api: API,
+
       onError: showError,
     });
 
     expect(ok).toBe(false);
-    expect(API.post).not.toHaveBeenCalled();
+    expect(vi.mocked(calls.post)).not.toHaveBeenCalled();
     expect(showError).not.toHaveBeenCalled();
   });
 
@@ -195,11 +157,10 @@ describe('AddUserModal.submitCreateUser', () => {
     await submitCreateUser({
       values: { username: 'odd', role: 5 },
       verify: requestVerification,
-      api: API,
     });
 
     expect(requestVerification).not.toHaveBeenCalled();
-    expect(API.post).toHaveBeenCalledWith(
+    expect(vi.mocked(calls.post)).toHaveBeenCalledWith(
       '/api/user/',
       expect.objectContaining({ role: 1 }),
       undefined,
@@ -209,7 +170,7 @@ describe('AddUserModal.submitCreateUser', () => {
 
 describe('EditUserModal.buildUpdateIntent / submitUpdateUser', () => {
   beforeEach(() => {
-    requestVerification.mockClear();
+    requestVerification.mockReset();
     API.put.mockClear();
   });
 
@@ -327,7 +288,6 @@ describe('EditUserModal.buildUpdateIntent / submitUpdateUser', () => {
       payload: { id: 7, username: 'bob', password: 'new-password-1' },
       verification: { scope: 'admin.user.update', context: { user_id: 7 } },
       verify: requestVerification,
-      api: API,
     });
 
     expect(ok).toBe(true);
@@ -335,7 +295,7 @@ describe('EditUserModal.buildUpdateIntent / submitUpdateUser', () => {
       scope: 'admin.user.update',
       context: { user_id: 7 },
     });
-    expect(API.put).toHaveBeenCalledWith(
+    expect(vi.mocked(calls.put)).toHaveBeenCalledWith(
       '/api/user/',
       expect.objectContaining({ id: 7 }),
       expect.objectContaining({
@@ -353,12 +313,12 @@ describe('EditUserModal.buildUpdateIntent / submitUpdateUser', () => {
       payload: { id: 7 },
       verification: { scope: 'admin.user.update', context: { user_id: 7 } },
       verify: requestVerification,
-      api: API,
+
       onError: showError,
     });
 
     expect(ok).toBe(false);
-    expect(API.put).not.toHaveBeenCalled();
+    expect(vi.mocked(calls.put)).not.toHaveBeenCalled();
     expect(showError).not.toHaveBeenCalled();
   });
 
@@ -370,11 +330,10 @@ describe('EditUserModal.buildUpdateIntent / submitUpdateUser', () => {
       payload: { id: 7, remark: 'x' },
       verification: null,
       verify: requestVerification,
-      api: API,
     });
 
     expect(requestVerification).not.toHaveBeenCalled();
-    expect(API.put).toHaveBeenCalledWith(
+    expect(vi.mocked(calls.put)).toHaveBeenCalledWith(
       '/api/user/',
       expect.objectContaining({ id: 7 }),
       undefined,
@@ -384,9 +343,8 @@ describe('EditUserModal.buildUpdateIntent / submitUpdateUser', () => {
 
 describe('UserBindingManagementModal.performUnbind', () => {
   beforeEach(() => {
-    requestVerification.mockClear();
+    requestVerification.mockReset();
     API.delete.mockClear();
-    showError.mockClear();
   });
 
   it('解绑内置账户：scope admin.user.binding.clear，context 带 binding_type，请求带 proof 头', async () => {
@@ -401,7 +359,7 @@ describe('UserBindingManagementModal.performUnbind', () => {
         context: { user_id: 6, binding_type: 'github' },
       },
       verify: requestVerification,
-      api: API,
+
       onSuccess,
       onError: showError,
     });
@@ -411,7 +369,7 @@ describe('UserBindingManagementModal.performUnbind', () => {
       scope: 'admin.user.binding.clear',
       context: { user_id: 6, binding_type: 'github' },
     });
-    expect(API.delete).toHaveBeenCalledWith(
+    expect(vi.mocked(calls.delete)).toHaveBeenCalledWith(
       '/api/user/6/bindings/github',
       expect.objectContaining({
         headers: { 'X-Security-Proof': 'proof-bind-1' },
@@ -432,7 +390,6 @@ describe('UserBindingManagementModal.performUnbind', () => {
         context: { user_id: 6, provider_id: 7 },
       },
       verify: requestVerification,
-      api: API,
     });
 
     expect(requestVerification).toHaveBeenCalledWith({
@@ -446,14 +403,17 @@ describe('UserBindingManagementModal.performUnbind', () => {
 
     const ok = await performUnbind({
       url: '/api/user/6/bindings/github',
-      verification: { scope: 'admin.user.binding.clear', context: { user_id: 6 } },
+      verification: {
+        scope: 'admin.user.binding.clear',
+        context: { user_id: 6 },
+      },
       verify: requestVerification,
-      api: API,
+
       onError: showError,
     });
 
     expect(ok).toBe(false);
-    expect(API.delete).not.toHaveBeenCalled();
+    expect(vi.mocked(calls.delete)).not.toHaveBeenCalled();
     expect(showError).not.toHaveBeenCalled();
   });
 
@@ -466,9 +426,12 @@ describe('UserBindingManagementModal.performUnbind', () => {
 
     const ok = await performUnbind({
       url: '/api/user/6/bindings/github',
-      verification: { scope: 'admin.user.binding.clear', context: { user_id: 6 } },
+      verification: {
+        scope: 'admin.user.binding.clear',
+        context: { user_id: 6 },
+      },
       verify: requestVerification,
-      api: API,
+
       onError,
     });
 

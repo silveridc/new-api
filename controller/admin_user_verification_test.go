@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -227,7 +228,7 @@ func TestCreateUserRejectsNonStandardRole(t *testing.T) {
 			response := adminUserRequest(http.MethodPost, "/api/user/", body, "", identity, test.operatorRole, nil, CreateUser)
 			var result securityEnrollmentResponse
 			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
-			assert.Equal(t, http.StatusOK, response.Code)
+			assert.Equal(t, http.StatusBadRequest, response.Code)
 			assert.False(t, result.Success)
 			assert.Empty(t, result.Code)
 			var count int64
@@ -386,4 +387,106 @@ func TestAdminUserVerificationPolicy(t *testing.T) {
 		require.NoError(t, model.DB.Model(&model.AuthFlow{}).Count(&flows).Error)
 		assert.Zero(t, flows)
 	})
+}
+
+func TestAdminAuthzMutationsRequireBoundSingleUseProof(t *testing.T) {
+	operator, identity, _ := setupAdminUserTest(t)
+	wasMaster := common.IsMasterNode
+	common.IsMasterNode = true
+	t.Cleanup(func() { common.IsMasterNode = wasMaster })
+	require.NoError(t, model.DB.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}, &model.SystemTask{}))
+	require.NoError(t, authz.Init(model.DB))
+
+	createBody := "{\"key\":\"billing-reader\",\"name\":\"Billing reader\",\"description\":\"\",\"grants\":{\"billing\":{\"read\":true}}}"
+	response := adminUserRequest(http.MethodPost, "/api/authz/roles", createBody, "", identity, common.RoleRootUser, nil, CreateAuthzRole)
+	assert.Equal(t, http.StatusForbidden, response.Code)
+	assert.Equal(t, "SECURITY_PROOF_REQUIRED", decodeSecurityEnrollmentResponse(t, response).Code)
+
+	createContext := service.AdminAuthzRoleContext{Action: "create", RoleKey: "billing-reader", Name: "Billing reader", Enabled: true, Permissions: []string{"billing:read"}}
+	createContextJSON, err := common.Marshal(createContext)
+	require.NoError(t, err)
+	proof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAdminAuthzRole, Context: createContextJSON}, service.VerificationMethodPassword)
+	mismatchedBody := "{\"key\":\"billing-reader\",\"name\":\"Billing reader\",\"description\":\"\",\"grants\":{\"billing\":{\"write\":true}}}"
+	response = adminUserRequest(http.MethodPost, "/api/authz/roles", mismatchedBody, proof, identity, common.RoleRootUser, nil, CreateAuthzRole)
+	assert.Equal(t, "SECURITY_PROOF_CONTEXT_MISMATCH", decodeSecurityEnrollmentResponse(t, response).Code)
+
+	response = adminUserRequest(http.MethodPost, "/api/authz/roles", createBody, proof, identity, common.RoleRootUser, nil, CreateAuthzRole)
+	assert.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	response = adminUserRequest(http.MethodPost, "/api/authz/roles", createBody, proof, identity, common.RoleRootUser, nil, CreateAuthzRole)
+	assert.Equal(t, "SECURITY_PROOF_CONSUMED", decodeSecurityEnrollmentResponse(t, response).Code)
+
+	target := &model.User{Username: "rbac-managed-admin", Password: operator.Password, Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "rbac-managed-admin"}
+	require.NoError(t, model.DB.Create(target).Error)
+	otherTarget := &model.User{Username: "rbac-other-admin", Password: operator.Password, Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "rbac-other-admin"}
+	require.NoError(t, model.DB.Create(otherTarget).Error)
+	assignmentBody := "{\"managed\":true,\"role_keys\":[\"billing-reader\"]}"
+	assignmentContext := service.AdminAuthzAssignmentContext{UserID: target.Id, Managed: true, RoleKeys: []string{"billing-reader"}}
+	assignmentContextJSON, err := common.Marshal(assignmentContext)
+	require.NoError(t, err)
+	assignmentProof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAdminAuthzAssignment, Context: assignmentContextJSON}, service.VerificationMethodPassword)
+
+	otherParams := gin.Params{{Key: "id", Value: fmt.Sprint(otherTarget.Id)}}
+	response = adminUserRequest(http.MethodPut, "/api/authz/users/:id/roles", assignmentBody, assignmentProof, identity, common.RoleRootUser, otherParams, SetAdminAuthzAssignment)
+	assert.Equal(t, "SECURITY_PROOF_CONTEXT_MISMATCH", decodeSecurityEnrollmentResponse(t, response).Code)
+	targetParams := gin.Params{{Key: "id", Value: fmt.Sprint(target.Id)}}
+	response = adminUserRequest(http.MethodPut, "/api/authz/users/:id/roles", assignmentBody, assignmentProof, identity, common.RoleRootUser, targetParams, SetAdminAuthzAssignment)
+	assert.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	response = adminUserRequest(http.MethodPut, "/api/authz/users/:id/roles", assignmentBody, assignmentProof, identity, common.RoleRootUser, targetParams, SetAdminAuthzAssignment)
+	assert.Equal(t, "SECURITY_PROOF_CONSUMED", decodeSecurityEnrollmentResponse(t, response).Code)
+
+	assignment, err := authz.GetUserRoleAssignment(model.DB, target.Id)
+	require.NoError(t, err)
+	assert.True(t, assignment.Managed)
+	assert.Equal(t, []string{"billing-reader"}, assignment.RoleKeys)
+
+	roleParams := gin.Params{{Key: "key", Value: "billing-reader"}}
+	for _, enabled := range []bool{false, true} {
+		updateBody := fmt.Sprintf(`{"name":"Billing reader","description":"","enabled":%t,"grants":{"billing":{"read":true}}}`, enabled)
+		updateContext := createContext
+		updateContext.Action, updateContext.Enabled = "update", enabled
+		updateContextJSON, err := common.Marshal(updateContext)
+		require.NoError(t, err)
+		updateProof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAdminAuthzRole, Context: updateContextJSON}, service.VerificationMethodPassword)
+		mismatchedUpdate := fmt.Sprintf(`{"name":"Billing reader","description":"","enabled":%t,"grants":{"billing":{"read":true}}}`, !enabled)
+		response = adminUserRequest(http.MethodPut, "/api/authz/roles/:key", mismatchedUpdate, updateProof, identity, common.RoleRootUser, roleParams, UpdateAuthzRole)
+		assert.Equal(t, "SECURITY_PROOF_CONTEXT_MISMATCH", decodeSecurityEnrollmentResponse(t, response).Code)
+		response = adminUserRequest(http.MethodPut, "/api/authz/roles/:key", updateBody, updateProof, identity, common.RoleRootUser, roleParams, UpdateAuthzRole)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		assert.Equal(t, enabled, authz.Can(target.Id, common.RoleAdminUser, authz.Permission{Resource: "billing", Action: authz.ActionRead}))
+		response = adminUserRequest(http.MethodPut, "/api/authz/roles/:key", updateBody, updateProof, identity, common.RoleRootUser, roleParams, UpdateAuthzRole)
+		assert.Equal(t, "SECURITY_PROOF_CONSUMED", decodeSecurityEnrollmentResponse(t, response).Code)
+	}
+
+	for range 2 {
+		require.NoError(t, model.DB.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}))
+		require.NoError(t, authz.Init(model.DB))
+		assert.True(t, authz.Can(target.Id, common.RoleAdminUser, authz.Permission{Resource: "billing", Action: authz.ActionRead}))
+		assert.False(t, authz.Can(target.Id, common.RoleAdminUser, authz.Permission{Resource: "billing", Action: authz.ActionWrite}))
+		storedAssignment, err := authz.GetUserRoleAssignment(model.DB, target.Id)
+		require.NoError(t, err)
+		assert.Equal(t, assignment, storedAssignment)
+	}
+
+	deleteContextJSON, err := common.Marshal(service.AdminAuthzRoleDeleteContext{Action: "delete", RoleKey: "billing-reader"})
+	require.NoError(t, err)
+	deleteProof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAdminAuthzRole, Context: deleteContextJSON}, service.VerificationMethodPassword)
+	response = adminUserRequest(http.MethodDelete, "/api/authz/roles/:key", "", deleteProof, identity, common.RoleRootUser, roleParams, DeleteAuthzRole)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.False(t, authz.Can(target.Id, common.RoleAdminUser, authz.Permission{Resource: "billing", Action: authz.ActionRead}))
+	assignment, err = authz.GetUserRoleAssignment(model.DB, target.Id)
+	require.NoError(t, err)
+	assert.True(t, assignment.Managed)
+	assert.Empty(t, assignment.RoleKeys)
+	response = adminUserRequest(http.MethodDelete, "/api/authz/roles/:key", "", deleteProof, identity, common.RoleRootUser, roleParams, DeleteAuthzRole)
+	assert.Equal(t, "SECURITY_PROOF_CONSUMED", decodeSecurityEnrollmentResponse(t, response).Code)
+
+	var events []model.AuditLog
+	require.NoError(t, model.LOG_DB.Where("action IN ?", []string{"authz.role.create", "authz.role.update", "authz.role.assign", "authz.role.delete"}).Order("id").Find(&events).Error)
+	require.Len(t, events, 5)
+	assert.Equal(t, []string{"authz.role.create", "authz.role.assign", "authz.role.update", "authz.role.update", "authz.role.delete"}, []string{events[0].Action, events[1].Action, events[2].Action, events[3].Action, events[4].Action})
+	encodedEvents, err := common.Marshal(events)
+	require.NoError(t, err)
+	for _, secret := range []string{proof, assignmentProof, deleteProof, "enrollment-password"} {
+		assert.NotContains(t, string(encodedEvents), secret)
+	}
 }

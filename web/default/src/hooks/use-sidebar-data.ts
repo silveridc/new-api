@@ -27,6 +27,7 @@ import {
   LayoutDashboard,
   ListTodo,
   MessageSquare,
+  MonitorCog,
   PlugZap,
   Radio,
   ServerCog,
@@ -136,27 +137,39 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           {
             title: t('Channels'),
             url: '/channels',
+            requiredPermission: ['channel', 'read'],
             icon: Radio,
           },
           {
             title: t('Models'),
             url: '/models/metadata',
+            requiredPermission: ['model', 'read'],
             icon: Box,
           },
           {
             title: t('Users'),
             url: '/users',
+            requiredPermission: ['user', 'read'],
             icon: Users,
           },
           {
             title: t('Redemption Codes'),
             url: '/redemption-codes',
+            requiredPermission: ['redemption', 'read'],
             icon: Ticket,
           },
           {
             title: t('Subscriptions'),
             url: '/subscriptions',
+            requiredPermission: ['billing', 'read'],
             icon: CreditCard,
+          },
+          {
+            title: t('UI & Deployment'),
+            url: '/ui-deployment',
+            requiredPermission: ['ui_deployment', 'read'],
+            icon: MonitorCog,
+            requiredRole: ROLE.ADMIN,
           },
           {
             title: t('System Info'),

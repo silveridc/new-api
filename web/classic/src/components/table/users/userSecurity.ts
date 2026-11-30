@@ -17,6 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type { AxiosRequestConfig } from 'axios';
+import type { VerificationOperation } from '../../../services/secureVerification';
+import type {
+  StandardUserRole,
+  UserManageAction,
+} from '../../../types/users-payments';
+import { isDomainRecord } from '../../../types/models-tokens';
+
 /**
  * 用户管理二次验证（proof token）契约层。
  * scope / context 结构与后端 service/security_verification.go 保持一致：
@@ -51,12 +59,12 @@ export const ADMIN_USER_MANAGE_ACTIONS = [
 export const ADMIN_STANDARD_ROLES = {
   COMMON: 1,
   ADMIN: 10,
-};
+} as const;
 
 /**
  * 归一化角色为标准值 1 / 10；非法取值返回 null
  */
-export function normalizeUserRole(role) {
+export function normalizeUserRole(role: unknown): StandardUserRole | null {
   const value = Number(role);
   if (value === ADMIN_STANDARD_ROLES.ADMIN) return ADMIN_STANDARD_ROLES.ADMIN;
   if (value === ADMIN_STANDARD_ROLES.COMMON) return ADMIN_STANDARD_ROLES.COMMON;
@@ -66,8 +74,8 @@ export function normalizeUserRole(role) {
 /**
  * 从验证结果中取出可用 proof token；取消 / 无效返回 null
  */
-export function resolveProofToken(proof) {
-  const token = proof && proof.proof_token;
+export function resolveProofToken(proof: unknown): string | null {
+  const token = isDomainRecord(proof) ? proof.proof_token : undefined;
   return typeof token === 'string' && token.length > 0 ? token : null;
 }
 
@@ -75,7 +83,9 @@ export function resolveProofToken(proof) {
  * proof 一次性使用：请求必须声明 singleUseAuthorization，
  * api.js 拦截器会先刷新访问令牌且 401 后绝不重放。
  */
-export function securityProofConfig(proof) {
+export function securityProofConfig(
+  proof: unknown,
+): AxiosRequestConfig<unknown, unknown> | undefined {
   const token = resolveProofToken(proof);
   if (!token) {
     return undefined;
@@ -86,42 +96,55 @@ export function securityProofConfig(proof) {
   };
 }
 
-export function adminCreateVerification(role) {
+export function adminCreateVerification(
+  role: StandardUserRole,
+): VerificationOperation {
   return {
     scope: ADMIN_USER_VERIFICATION_SCOPES.CREATE,
     context: { role },
   };
 }
 
-export function adminUpdateVerification(userId) {
+export function adminUpdateVerification(
+  userId: number | string,
+): VerificationOperation {
   return {
     scope: ADMIN_USER_VERIFICATION_SCOPES.UPDATE,
     context: { user_id: Number(userId) },
   };
 }
 
-export function adminDeleteVerification(userId) {
+export function adminDeleteVerification(
+  userId: number | string,
+): VerificationOperation {
   return {
     scope: ADMIN_USER_VERIFICATION_SCOPES.DELETE,
     context: { user_id: Number(userId) },
   };
 }
 
-export function adminManageVerification(userId, action) {
+export function adminManageVerification(
+  userId: number | string,
+  action: Exclude<UserManageAction, 'delete'>,
+): VerificationOperation {
   return {
     scope: ADMIN_USER_VERIFICATION_SCOPES.MANAGE,
     context: { user_id: Number(userId), action },
   };
 }
 
-export function adminPasskeyResetVerification(userId) {
+export function adminPasskeyResetVerification(
+  userId: number | string,
+): VerificationOperation {
   return {
     scope: ADMIN_USER_VERIFICATION_SCOPES.PASSKEY_RESET,
     context: { user_id: Number(userId) },
   };
 }
 
-export function adminTwoFADisableVerification(userId) {
+export function adminTwoFADisableVerification(
+  userId: number | string,
+): VerificationOperation {
   return {
     scope: ADMIN_USER_VERIFICATION_SCOPES.TWOFA_DISABLE,
     context: { user_id: Number(userId) },
@@ -131,8 +154,18 @@ export function adminTwoFADisableVerification(userId) {
 /**
  * 清除绑定：内置绑定用 binding_type，自定义 OAuth 用 provider_id（二选一）
  */
-export function adminBindingClearVerification(userId, { bindingType, providerId } = {}) {
-  const context = { user_id: Number(userId) };
+export function adminBindingClearVerification(
+  userId: number | string,
+  {
+    bindingType,
+    providerId,
+  }: { bindingType?: string; providerId?: number | string | null } = {},
+): VerificationOperation {
+  const context: {
+    user_id: number;
+    binding_type?: string;
+    provider_id?: number;
+  } = { user_id: Number(userId) };
   if (bindingType) {
     context.binding_type = String(bindingType);
   } else if (providerId !== undefined && providerId !== null) {

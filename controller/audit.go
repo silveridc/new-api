@@ -47,6 +47,10 @@ var auditContentTemplates = map[string]string{
 	"user.passkey_delete":       "Deleted a passkey",
 	"user.reset_passkey":        "Reset the user passkey",
 	"option.update":             "Updated system setting ${key}",
+	"authz.role.create":         "Created authorization role ${role_key} (${name})",
+	"authz.role.update":         "Updated authorization role ${role_key} (${name})",
+	"authz.role.delete":         "Deleted authorization role ${role_key}",
+	"authz.role.assign":         "Changed authorization roles for user ${target_user_id}",
 
 	"option.passkey_domains":           "Updated Passkey domains: removed ${domains}; affected ${known}; unknown ${unknown}",
 	"option.passkey_domains_confirmed": "Confirmed removal of Passkey domains: ${domains}; affected ${known}; unknown ${unknown}",
@@ -166,7 +170,7 @@ func recordManageAuditFor(c *gin.Context, targetUserId int, action string, param
 }
 
 // recordUserSecurityAudit 记录普通用户自己的安全敏感操作（如 passkey 绑定/解绑）。
-// 这类日志没有管理员操作者，不写 admin_info；同时不依赖 AdminAuth/RootAuth 的兜底。
+// 这类日志没有管理员操作者，不写 admin_info；同时避免 UserAuth 再补一条通用写操作审计。
 func recordUserSecurityAudit(c *gin.Context, userId int, action string, params map[string]any) {
 	if code := c.GetString("security_error_code"); code != "" {
 		if params == nil {
@@ -188,6 +192,7 @@ func recordUserSecurityAudit(c *gin.Context, userId int, action string, params m
 		}
 	}
 	model.RecordOperationAuditLog(userId, c.GetInt("role"), auditContentEN(action, params), c.ClientIP(), action, params, nil, auditInfo, c)
+	markAuditLogged(c)
 }
 
 func tokenAuditParams(c *gin.Context) model.AuditFields {

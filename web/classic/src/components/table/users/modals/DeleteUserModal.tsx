@@ -20,20 +20,24 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Modal } from '@douyinfe/semi-ui';
 
+import type { UsersData } from '../../../../hooks/users/useUsersData';
+import type { UserActionModalProps } from '../../../../types/users-payments';
+
 const DeleteUserModal = ({
   visible,
   onCancel,
-  onConfirm,
   user,
   users,
   activePage,
   refresh,
   manageUser,
   t,
-}) => {
+}: Omit<UserActionModalProps, 'onConfirm'> &
+  Pick<UsersData, 'users' | 'activePage' | 'refresh' | 'manageUser'>) => {
   const handleConfirm = async () => {
     // manageUser 内部先走 admin.user.delete 二次验证；取消或失败返回 false，
     // 此时保留弹窗、不发刷新请求
+    if (!user) return;
     const success = await manageUser(user.id, 'delete', user);
     if (!success) {
       return;
@@ -41,7 +45,7 @@ const DeleteUserModal = ({
     await refresh();
     setTimeout(() => {
       if (users.length === 0 && activePage > 1) {
-        refresh(activePage - 1);
+        void refresh(activePage - 1);
       }
     }, 100);
     onCancel(); // Close modal after success
@@ -53,7 +57,6 @@ const DeleteUserModal = ({
       visible={visible}
       onCancel={onCancel}
       onOk={handleConfirm}
-      type='danger'
     >
       {t('相当于删除用户，此修改将不可逆')}
     </Modal>

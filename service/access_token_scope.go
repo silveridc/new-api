@@ -73,33 +73,6 @@ var accessTokenStaticResources = []AccessTokenResource{
 		accessTokenView("View Passkey, two-factor, and sign-in binding status."),
 		accessTokenEdit("Includes changes that require security verification, such as password, two-factor settings, and account deletion."),
 	}},
-	{Resource: "user", LabelKey: "Users", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View users, their sign-in bindings, and permission settings."),
-		accessTokenEdit("Create, edit, disable, and delete users, and reset their security settings."),
-	}},
-	{Resource: "billing", LabelKey: "Billing management", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View all top-up records, subscription plans, and user subscriptions."),
-		accessTokenEdit("Complete top-up orders and manage subscription plans and user subscriptions."),
-	}},
-	{Resource: "model", LabelKey: "Models", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View models and vendors, and preview upstream sync."),
-		accessTokenEdit("Edit models and vendors, and sync them from upstream."),
-	}},
-	{Resource: "deployment", LabelKey: "Deployments", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View deployments and price estimates."),
-		accessTokenEdit("Create, edit, and delete deployments, and test connections."),
-	}},
-	{Resource: "log", LabelKey: "Logs", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View all users' usage logs, statistics, and tasks."),
-	}},
-	{Resource: "redemption", LabelKey: "Redemption codes", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View redemption codes."),
-		accessTokenEdit("Create, edit, and delete redemption codes."),
-	}},
-	{Resource: "group", LabelKey: "Groups", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View groups and prefill groups."),
-		accessTokenEdit("Create, edit, and delete prefill groups."),
-	}},
 	{Resource: "option", LabelKey: "System settings", group: AccessTokenGroupSystem, minRole: common.RoleRootUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View system settings, custom OAuth providers, and price sync sources."),
 		accessTokenEdit("Change system settings and custom OAuth providers, and sync prices."),
@@ -159,12 +132,18 @@ func AccessTokenCatalog(userID, role int) []AccessTokenCatalogGroup {
 func AccessTokenScopeDictionary() []AccessTokenResource {
 	definitions := authz.Catalog()
 	resources := make([]AccessTokenResource, 0, len(accessTokenStaticResources)+len(definitions))
+	seen := make(map[string]struct{}, len(accessTokenStaticResources)+len(definitions))
 	for _, resource := range accessTokenStaticResources {
 		resource.Actions = slices.Clone(resource.Actions)
 		resources = append(resources, resource)
+		seen[resource.Resource] = struct{}{}
 	}
 	for _, definition := range definitions {
+		if _, exists := seen[definition.Resource]; exists {
+			continue
+		}
 		resources = append(resources, AccessTokenResource{Resource: definition.Resource, LabelKey: definition.LabelKey, Actions: definition.Actions})
+		seen[definition.Resource] = struct{}{}
 	}
 	return resources
 }
@@ -218,6 +197,7 @@ func AccessTokenScopeGranted(scopes []string, scope string) bool {
 // obtain it; scopes missing from this table are denied too.
 var accessTokenVerificationScopes = map[string]string{
 	VerificationScopeChannelKeyRead:        AccessTokenScopeOf(authz.ChannelSecretView),
+	VerificationScopeAlipayConfigure:       "",
 	VerificationScopeAdminUserCreate:       "user:write",
 	VerificationScopeAdminUserUpdate:       "user:write",
 	VerificationScopeAdminUserDelete:       "user:write",
@@ -225,11 +205,14 @@ var accessTokenVerificationScopes = map[string]string{
 	VerificationScopeAdminUserPasskeyReset: "user:write",
 	VerificationScopeAdminUserTwoFADisable: "user:write",
 	VerificationScopeAdminUserBindingClear: "user:write",
+	VerificationScopeAdminAuthzRole:        "user:write",
+	VerificationScopeAdminAuthzAssignment:  "user:write",
 	VerificationScopePasskeyRegister:       "account_security:write",
 	VerificationScopePasskeyDelete:         "account_security:write",
 	VerificationScopeTwoFASetup:            "account_security:write",
 	VerificationScopeTwoFADisable:          "account_security:write",
 	VerificationScopeTwoFABackupCodes:      "account_security:write",
+	VerificationScopeTwoFALoginMethods:     "account_security:write",
 	VerificationScopePasswordSet:           "account_security:write",
 	VerificationScopePasswordChange:        "account_security:write",
 	VerificationScopeAccountBind:           "account_security:write",

@@ -55,8 +55,14 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/oauth/wechat/bind":         accessTokenScopeRule("account_security:write"),
 	"POST /api/oauth/telegram/bind/start": accessTokenSessionRule,
 	"GET /api/oauth/:provider":            accessTokenSessionRule,
+	"GET /api/oidc/authorize":             accessTokenSessionRule,
 	"GET /api/verify/methods":             accessTokenAnyRule,
 	"POST /api/verify":                    accessTokenAnyRule,
+
+	// router/api-router.go: /api/ui-deployment (administrator, browser session only)
+	"GET /api/ui-deployment":              accessTokenSessionRule,
+	"PUT /api/ui-deployment":              accessTokenSessionRule,
+	"GET /api/ui-deployment/nginx-config": accessTokenSessionRule,
 
 	// router/api-router.go: /api/user (self)
 	"GET /api/user/sessions":                       accessTokenSessionRule,
@@ -66,6 +72,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/self":                           accessTokenScopeRule("profile:read"),
 	"GET /api/user/models":                         accessTokenScopeRule("profile:read"),
 	"PUT /api/user/self":                           accessTokenScopeRule("profile:write"),
+	"PUT /api/user/self/avatar":                    accessTokenScopeRule("profile:write"),
+	"DELETE /api/user/self/avatar":                 accessTokenScopeRule("profile:write"),
 	"DELETE /api/user/self":                        accessTokenScopeRule("account_security:write"),
 	"GET /api/user/access_tokens":                  accessTokenSessionRule,
 	"GET /api/user/access_tokens/catalog":          accessTokenSessionRule,
@@ -85,6 +93,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/topup/self":                     accessTokenScopeRule("wallet:read"),
 	"POST /api/user/topup":                         accessTokenScopeRule("wallet:write"),
 	"POST /api/user/pay":                           accessTokenScopeRule("wallet:write"),
+	"POST /api/user/alipay/amount":                 accessTokenScopeRule("wallet:read"),
+	"POST /api/user/alipay/pay":                    accessTokenScopeRule("wallet:write"),
+	"POST /api/user/alipay/reconcile":              accessTokenScopeRule("wallet:write"),
 	"POST /api/user/amount":                        accessTokenScopeRule("wallet:read"),
 	"POST /api/user/stripe/pay":                    accessTokenScopeRule("wallet:write"),
 	"POST /api/user/stripe/amount":                 accessTokenScopeRule("wallet:read"),
@@ -100,6 +111,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/user/2fa/enable":                    accessTokenScopeRule("account_security:write"),
 	"POST /api/user/2fa/disable":                   accessTokenScopeRule("account_security:write"),
 	"POST /api/user/2fa/backup_codes":              accessTokenScopeRule("account_security:write"),
+	"PUT /api/user/2fa/login_methods":              accessTokenScopeRule("account_security:write"),
 	"GET /api/user/checkin":                        accessTokenScopeRule("wallet:read"),
 	"POST /api/user/checkin":                       accessTokenScopeRule("wallet:write"),
 	"GET /api/user/oauth/bindings":                 accessTokenScopeRule("account_security:read"),
@@ -119,8 +131,14 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/user/":                                   accessTokenScopeRule("user:write"),
 	"DELETE /api/user/:id":                             accessTokenScopeRule("user:write"),
 	"DELETE /api/user/:id/reset_passkey":               accessTokenScopeRule("user:write"),
+	"POST /api/user/:id/github-login/refresh":          accessTokenScopeRule("user:write"),
 	"GET /api/user/2fa/stats":                          accessTokenScopeRule("user:read"),
 	"DELETE /api/user/:id/2fa":                         accessTokenScopeRule("user:write"),
+	"GET /api/oidc/clients/":                           accessTokenSessionRule,
+	"POST /api/oidc/clients/":                          accessTokenSessionRule,
+	"PUT /api/oidc/clients/:id":                        accessTokenSessionRule,
+	"DELETE /api/oidc/clients/:id":                     accessTokenSessionRule,
+	"POST /api/oidc/clients/:id/secret":                accessTokenSessionRule,
 
 	// router/api-router.go: /api/subscription
 	"GET /api/subscription/plans":                                    accessTokenScopeRule("wallet:read"),
@@ -128,6 +146,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/subscription/self/preference":                          accessTokenScopeRule("wallet:write"),
 	"POST /api/subscription/balance/pay":                             accessTokenScopeRule("wallet:write"),
 	"POST /api/subscription/epay/pay":                                accessTokenScopeRule("wallet:write"),
+	"POST /api/subscription/alipay/pay":                              accessTokenScopeRule("wallet:write"),
 	"POST /api/subscription/stripe/pay":                              accessTokenScopeRule("wallet:write"),
 	"POST /api/subscription/creem/pay":                               accessTokenScopeRule("wallet:write"),
 	"POST /api/subscription/waffo-pancake/pay":                       accessTokenScopeRule("wallet:write"),
@@ -145,6 +164,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 
 	// router/api-router.go: /api/option
 	"GET /api/option/":                                           accessTokenScopeRule("option:read"),
+	"GET /api/option/alipay-official":                            accessTokenSessionRule,
+	"PUT /api/option/alipay-official":                            accessTokenSessionRule,
+	"POST /api/option/alipay-official/reconcile":                 accessTokenSessionRule,
 	"GET /api/option/request_policy":                             accessTokenScopeRule("option:read"),
 	"PATCH /api/option/request_policy":                           accessTokenScopeRule("option:write"),
 	"PUT /api/option/":                                           accessTokenScopeRule("option:write"),
@@ -213,7 +235,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/channel/:id/key": accessTokenScopeRule(service.AccessTokenScopeOf(authz.ChannelSecretView)),
 
 	// router/authz-router.go
-	"GET /api/authz/catalog": accessTokenScopeRule("user:read"),
+	"GET /api/authz/catalog":         accessTokenScopeRule("user:read"),
+	"GET /api/authz/roles":           accessTokenScopeRule("user:read"),
+	"POST /api/authz/roles":          accessTokenScopeRule("user:write"),
+	"PUT /api/authz/roles/:key":      accessTokenScopeRule("user:write"),
+	"DELETE /api/authz/roles/:key":   accessTokenScopeRule("user:write"),
+	"GET /api/authz/users/:id/roles": accessTokenScopeRule("user:read"),
+	"PUT /api/authz/users/:id/roles": accessTokenScopeRule("user:write"),
 
 	// router/api-router.go: /api/token
 	"GET /api/token/":            accessTokenScopeRule("api_key:read"),

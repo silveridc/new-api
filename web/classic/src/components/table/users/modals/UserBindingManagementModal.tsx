@@ -48,6 +48,57 @@ import {
 } from '@douyinfe/semi-icons';
 import { SiDiscord, SiTelegram, SiWechat, SiLinux } from 'react-icons/si';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { ApiClient } from '../../../../types/api';
+import type { VerificationOperation } from '../../../../services/secureVerification';
+import type { RequestVerificationHandler } from '../../../../helpers/secureApiCall';
+import type {
+  EditUserFormValues,
+  BindingField,
+  OAuthBindingDTO,
+  BuiltInBindingItem,
+  CustomBindingItem,
+} from '../../../../types/users-payments';
+import {
+  isUserDTO,
+  isOAuthBinding,
+  readDomainList,
+} from '../../../../types/users-payments';
+import {
+  readDomainResponse,
+  isDomainRecord,
+  domainErrorMessage,
+} from '../../../../types/models-tokens';
+interface BindingProvider {
+  id: number;
+  name: string;
+  icon?: string;
+}
+interface BindingStatus {
+  github_oauth?: boolean;
+  discord_oauth?: boolean;
+  oidc_enabled?: boolean;
+  wechat_login?: boolean;
+  telegram_oauth?: boolean;
+  linuxdo_oauth?: boolean;
+  custom_oauth_providers?: BindingProvider[];
+}
+interface UserBindingManagementModalProps {
+  visible: boolean;
+  onCancel: () => void;
+  userId?: number;
+  isMobile: boolean;
+  formApiRef: React.RefObject<FormApi<EditUserFormValues> | null>;
+}
+interface PerformUnbindOptions {
+  url: string;
+  verification: VerificationOperation;
+  verify?: RequestVerificationHandler;
+  api?: Pick<ApiClient, 'delete'>;
+  onSuccess?: () => void;
+  onError?: (message?: string) => void;
+}
+
 const { Text } = Typography;
 
 /**
@@ -62,21 +113,25 @@ export const performUnbind = async ({
   api = API,
   onSuccess,
   onError,
-}) => {
+}: PerformUnbindOptions) => {
   const proof = await verify(verification);
   if (!resolveProofToken(proof)) {
     return false; // 用户取消：安静返回，不发请求也不报错
   }
   try {
     const res = await api.delete(url, securityProofConfig(proof));
-    if (!res.data?.success) {
-      onError?.(res.data?.message);
+    const body = readDomainResponse(res.data);
+    if (!body.success) {
+      onError?.(body.message);
       return false;
     }
     onSuccess?.();
     return true;
   } catch (error) {
-    onError?.(error.response?.data?.message || error.message);
+    onError?.(
+      domainErrorMessage(error) ||
+        (error instanceof Error ? error.message : undefined),
+    );
     return false;
   }
 };
@@ -87,15 +142,21 @@ const UserBindingManagementModal = ({
   userId,
   isMobile,
   formApiRef,
-}) => {
+}: UserBindingManagementModalProps) => {
   const { t } = useTranslation();
   const [bindingLoading, setBindingLoading] = React.useState(false);
   const [showBoundOnly, setShowBoundOnly] = React.useState(true);
-  const [statusInfo, setStatusInfo] = React.useState({});
-  const [customOAuthBindings, setCustomOAuthBindings] = React.useState([]);
-  const [builtInBindings, setBuiltInBindings] = React.useState({});
+  const [statusInfo, setStatusInfo] = React.useState<BindingStatus>({});
+  const [customOAuthBindings, setCustomOAuthBindings] = React.useState<
+    OAuthBindingDTO[]
+  >([]);
+  const [builtInBindings, setBuiltInBindings] = React.useState<
+    Partial<Record<BindingField, string>>
+  >({});
   const [githubLogin, setGithubLogin] = React.useState('');
-  const [bindingActionLoading, setBindingActionLoading] = React.useState({});
+  const [bindingActionLoading, setBindingActionLoading] = React.useState<
+    Record<string, boolean>
+  >({});
 
   const loadBindingData = React.useCallback(async () => {
     if (!userId) return;
@@ -108,29 +169,48 @@ const UserBindingManagementModal = ({
         API.get(`/api/user/${userId}`),
       ]);
 
-      if (statusRes.data?.success) {
-        setStatusInfo(statusRes.data.data || {});
-      } else {
-        showError(statusRes.data?.message || t('操作失败'));
-      }
-
-      if (customBindingRes.data?.success) {
-        setCustomOAuthBindings(customBindingRes.data.data || []);
-      } else {
-        showError(customBindingRes.data?.message || t('操作失败'));
-      }
-
-      if (userRes.data?.success) {
-        const userData = userRes.data.data || {};
+      const statusBody = readDomainResponse(statusRes.data);
+      const customBody = readDomainResponse(customBindingRes.data);
+      const userBody = readDomainResponse(userRes.data);
+      if (statusBody.success && isDomainRecord(statusBody.data)) {
+        const data = statusBody.data;
+        const next: BindingStatus = {};
+        for (const key of [
+          'github_oauth',
+          'discord_oauth',
+          'oidc_enabled',
+          'wechat_login',
+          'telegram_oauth',
+          'linuxdo_oauth',
+        ] as const) {
+          if (typeof data[key] === 'boolean') next[key] = data[key];
+        }
+        next.custom_oauth_providers = readDomainList(
+          data.custom_oauth_providers,
+          (provider): provider is BindingProvider =>
+            isDomainRecord(provider) &&
+            typeof provider.id === 'number' &&
+            typeof provider.name === 'string' &&
+            (provider.icon === undefined || typeof provider.icon === 'string'),
+        );
+        setStatusInfo(next);
+      } else showError(statusBody.message || t('操作失败'));
+      if (customBody.success)
+        setCustomOAuthBindings(readDomainList(customBody.data, isOAuthBinding));
+      else showError(customBody.message || t('操作失败'));
+      if (userBody.success && isUserDTO(userBody.data)) {
+        const userData = userBody.data;
         setGithubLogin(userData.github_login || '');
         if (userData.github_id && !userData.github_login) {
-          // Older bindings stored only the numeric ID; resolve the login once
-          // for audit display. A failed lookup keeps the numeric ID.
-          API.post(`/api/user/${userId}/github-login/refresh`)
+          void API.post(`/api/user/${userId}/github-login/refresh`)
             .then((res) => {
-              if (res.data?.success && res.data.data?.github_login) {
-                setGithubLogin(res.data.data.github_login);
-              }
+              const body = readDomainResponse(res.data);
+              if (
+                body.success &&
+                isDomainRecord(body.data) &&
+                typeof body.data.github_login === 'string'
+              )
+                setGithubLogin(body.data.github_login);
             })
             .catch(() => {});
         }
@@ -143,12 +223,11 @@ const UserBindingManagementModal = ({
           telegram_id: userData.telegram_id || '',
           linux_do_id: userData.linux_do_id || '',
         });
-      } else {
-        showError(userRes.data?.message || t('操作失败'));
-      }
+      } else showError(userBody.message || t('操作失败'));
     } catch (error) {
       showError(
-        error.response?.data?.message || error.message || t('操作失败'),
+        domainErrorMessage(error) ||
+          (error instanceof Error ? error.message : t('操作失败')),
       );
     } finally {
       setBindingLoading(false);
@@ -159,14 +238,14 @@ const UserBindingManagementModal = ({
     if (!visible) return;
     setShowBoundOnly(true);
     setBindingActionLoading({});
-    loadBindingData();
+    void loadBindingData();
   }, [visible, loadBindingData]);
 
-  const setBindingLoadingState = (key, value) => {
+  const setBindingLoadingState = (key: string, value: boolean) => {
     setBindingActionLoading((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleUnbindBuiltInAccount = (bindingItem) => {
+  const handleUnbindBuiltInAccount = (bindingItem: BuiltInBindingItem) => {
     if (!userId) return;
 
     Modal.confirm({
@@ -200,7 +279,7 @@ const UserBindingManagementModal = ({
     });
   };
 
-  const handleUnbindCustomOAuthAccount = (provider) => {
+  const handleUnbindCustomOAuthAccount = (provider: BindingProvider) => {
     if (!userId) return;
 
     Modal.confirm({
@@ -235,10 +314,10 @@ const UserBindingManagementModal = ({
   };
 
   const currentValues = formApiRef.current?.getValues?.() || {};
-  const getBuiltInBindingValue = (field) =>
+  const getBuiltInBindingValue = (field: BindingField) =>
     builtInBindings[field] || currentValues[field] || '';
 
-  const builtInBindingItems = [
+  const builtInBindingItems: Omit<BuiltInBindingItem, 'type'>[] = [
     {
       key: 'email',
       field: 'email',
@@ -346,26 +425,29 @@ const UserBindingManagementModal = ({
     }
   });
 
-  const customBindingItems = Array.from(customProviderMap.values()).map(
-    (provider) => {
-      const binding = customBindingMap.get(Number(provider.id));
-      return {
-        key: `custom-${provider.id}`,
-        providerId: provider.id,
-        name: provider.name,
-        enabled: true,
-        value: binding?.provider_user_id || '',
-        icon: getOAuthProviderIcon(
-          provider.icon || binding?.provider_icon || '',
-          20,
-        ),
-      };
-    },
-  );
+  const customBindingItems: Omit<CustomBindingItem, 'type'>[] = Array.from(
+    customProviderMap.values(),
+  ).map((provider) => {
+    const binding = customBindingMap.get(Number(provider.id));
+    return {
+      key: `custom-${provider.id}`,
+      providerId: provider.id,
+      name: provider.name,
+      enabled: true,
+      value: binding?.provider_user_id || '',
+      icon: getOAuthProviderIcon(
+        provider.icon || binding?.provider_icon || '',
+        20,
+      ),
+    };
+  });
 
-  const allBindingItems = [
-    ...builtInBindingItems.map((item) => ({ ...item, type: 'builtin' })),
-    ...customBindingItems.map((item) => ({ ...item, type: 'custom' })),
+  const allBindingItems: (BuiltInBindingItem | CustomBindingItem)[] = [
+    ...builtInBindingItems.map((item) => ({
+      ...item,
+      type: 'builtin' as const,
+    })),
+    ...customBindingItems.map((item) => ({ ...item, type: 'custom' as const })),
   ];
 
   const boundCount = allBindingItems.filter((item) =>
@@ -405,7 +487,7 @@ const UserBindingManagementModal = ({
           </div>
 
           {visibleBindingItems.length === 0 ? (
-            <Card className='!rounded-xl border-dashed'>
+            <Card className='!rounded-2xl border-solid'>
               <Text type='tertiary'>{t('暂无已绑定项')}</Text>
             </Card>
           ) : (

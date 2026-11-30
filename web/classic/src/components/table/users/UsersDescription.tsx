@@ -22,9 +22,15 @@ import { Typography } from '@douyinfe/semi-ui';
 import { IconUserAdd } from '@douyinfe/semi-icons';
 import CompactModeToggle from '../../common/ui/CompactModeToggle';
 
+import type { UsersData } from '../../../hooks/users/useUsersData';
+
 const { Text } = Typography;
 
-const UsersDescription = ({ compactMode, setCompactMode, t }) => {
+const UsersDescription = ({
+  compactMode,
+  setCompactMode,
+  t,
+}: Pick<UsersData, 'compactMode' | 'setCompactMode' | 't'>) => {
   return (
     <div className='flex flex-col md:flex-row justify-between items-start md:items-center gap-2 w-full'>
       <div className='flex items-center text-blue-500'>

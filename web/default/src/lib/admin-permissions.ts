@@ -60,8 +60,10 @@ export interface PermissionResourceDef {
 export interface PermissionRoleDef {
   key: string
   name: string
+  description?: string
   built_in: boolean
   superuser: boolean
+  enabled?: boolean
   grants: AdminPermissionMatrix
 }
 
@@ -80,7 +82,7 @@ export function hasPermission(
   resource: string,
   action: string
 ): boolean {
-  if (!user) return false
+  if (!user || user.role < ROLE.ADMIN) return false
   if (user.role === ROLE.SUPER_ADMIN) return true
   return user.permissions?.admin_permissions?.[resource]?.[action] === true
 }

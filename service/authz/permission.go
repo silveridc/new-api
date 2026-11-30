@@ -12,8 +12,9 @@ type Permission struct {
 type PermissionsMap map[string]map[string]bool
 
 const (
-	EffectAllow = "allow"
-	EffectDeny  = "deny"
+	EffectAllow       = "allow"
+	EffectDeny        = "deny"
+	managedRoleMarker = "__rbac__"
 )
 
 // UserSubject is the casbin subject string for a single user.

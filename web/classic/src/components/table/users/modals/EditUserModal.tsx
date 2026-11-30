@@ -25,7 +25,6 @@ import {
   showSuccess,
   renderQuota,
   getCurrencyConfig,
-  isRoot,
   requestVerification,
 } from '../../../../helpers';
 import {
@@ -33,7 +32,11 @@ import {
   displayAmountToQuota,
 } from '../../../../helpers/quota';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
-import { normalizeAdminPermissions, permissionMatrixToScopes } from '@/lib/admin-permissions';
+import { useAdminCapabilities } from '../../../../hooks/common/useAdminCapabilities';
+import {
+  normalizeAdminPermissions,
+  permissionMatrixToScopes,
+} from '@/lib/admin-permissions';
 import PermissionMatrix from '../../../common/ui/PermissionMatrix';
 import {
   adminUpdateVerification,
@@ -67,6 +70,51 @@ import {
 } from '@douyinfe/semi-icons';
 import UserBindingManagementModal from './UserBindingManagementModal';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  PermissionCatalog,
+  AdminPermissionMatrix,
+} from '../../../../lib/admin-permissions';
+import type { ApiClient } from '../../../../types/api';
+import type {
+  EditingUser,
+  EditUserFormValues,
+  UpdateUserDTO,
+  GroupOption,
+} from '../../../../types/users-payments';
+import {
+  isUserDTO,
+  isPermissionCatalog,
+  readStringList,
+} from '../../../../types/users-payments';
+import type { VerificationOperation } from '../../../../services/secureVerification';
+import type { RequestVerificationHandler } from '../../../../helpers/secureApiCall';
+import { readDomainResponse } from '../../../../types/models-tokens';
+interface UpdateIntentOptions {
+  values: EditUserFormValues;
+  userId?: number | string;
+  canEditPermissions: boolean;
+  targetIsAdmin: boolean;
+  catalog: PermissionCatalog;
+  loadedPermissions: AdminPermissionMatrix | null;
+  currentPermissions: AdminPermissionMatrix;
+}
+interface SubmitUpdateUserOptions {
+  url: string;
+  payload: UpdateUserDTO;
+  verification: VerificationOperation | null;
+  verify?: RequestVerificationHandler;
+  api?: Pick<ApiClient, 'put'>;
+  onSuccess?: () => void;
+  onError?: (message: string) => void;
+}
+interface EditUserModalProps {
+  editingUser: EditingUser;
+  visible: boolean;
+  handleClose: () => void;
+  refresh: () => void | Promise<void>;
+}
+
 const { Text, Title } = Typography;
 
 /**
@@ -83,14 +131,14 @@ export const buildUpdateIntent = ({
   catalog,
   loadedPermissions,
   currentPermissions,
-}) => {
+}: UpdateIntentOptions) => {
   const payload = { ...values };
   delete payload.quota;
   delete payload.quota_amount;
   // 表单残留的矩阵值一律剔除，仅在真实变化时回填
   delete payload.admin_permissions;
   if (userId) {
-    payload.id = parseInt(userId, 10);
+    payload.id = parseInt(String(userId), 10);
   }
   let permissionsChanged = false;
   const matrixEditable =
@@ -100,10 +148,7 @@ export const buildUpdateIntent = ({
     (catalog?.resources?.length || 0) > 0;
   if (matrixEditable) {
     const next = normalizeAdminPermissions(currentPermissions || {}, catalog);
-    const before = normalizeAdminPermissions(
-      loadedPermissions || {},
-      catalog,
-    );
+    const before = normalizeAdminPermissions(loadedPermissions || {}, catalog);
     permissionsChanged =
       JSON.stringify(permissionMatrixToScopes(next)) !==
       JSON.stringify(permissionMatrixToScopes(before));
@@ -116,7 +161,9 @@ export const buildUpdateIntent = ({
   return {
     payload,
     permissionsChanged,
-    verification: needsProof ? adminUpdateVerification(parseInt(userId, 10)) : null,
+    verification: needsProof
+      ? adminUpdateVerification(parseInt(String(userId), 10))
+      : null,
   };
 };
 
@@ -132,7 +179,7 @@ export const submitUpdateUser = async ({
   api = API,
   onSuccess,
   onError,
-}) => {
+}: SubmitUpdateUserOptions) => {
   let config;
   if (verification) {
     const proof = await verify(verification);
@@ -143,7 +190,7 @@ export const submitUpdateUser = async ({
   }
   try {
     const res = await api.put(url, payload, config);
-    const { success, message } = res.data;
+    const { success, message } = readDomainResponse(res.data);
     if (success) {
       onSuccess?.();
       return true;
@@ -151,41 +198,50 @@ export const submitUpdateUser = async ({
     onError?.(message);
     return false;
   } catch (error) {
-    onError?.(error.message);
+    onError?.(error instanceof Error ? error.message : '请求失败');
     return false;
   }
 };
 
-const EditUserModal = (props) => {
+const EditUserModal = (props: EditUserModalProps) => {
   const { t } = useTranslation();
+  const { can, isRoot } = useAdminCapabilities();
+  const canWrite = !props.editingUser.id || can('user', 'write');
   const userId = props.editingUser.id;
   const [loading, setLoading] = useState(true);
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
-  const [adjustQuotaLocal, setAdjustQuotaLocal] = useState('');
-  const [adjustAmountLocal, setAdjustAmountLocal] = useState('');
+  const [adjustQuotaLocal, setAdjustQuotaLocal] = useState<number | string>('');
+  const [adjustAmountLocal, setAdjustAmountLocal] = useState<number | string>(
+    '',
+  );
   const [adjustMode, setAdjustMode] = useState('add');
   const [adjustLoading, setAdjustLoading] = useState(false);
   const isMobile = useIsMobile();
-  const [groupOptions, setGroupOptions] = useState([]);
+  const [groupOptions, setGroupOptions] = useState<GroupOption[]>([]);
   const [bindingModalVisible, setBindingModalVisible] = useState(false);
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<EditUserFormValues> | null>(null);
   const [showAdjustQuotaRaw, setShowAdjustQuotaRaw] = useState(false);
   const [showQuotaInput, setShowQuotaInput] = useState(false);
-  const [inputs, setInputs] = useState(null);
+  const [inputs, setInputs] = useState<
+    (EditUserFormValues & { role?: number }) | null
+  >(null);
 
   const isEdit = Boolean(userId);
 
   // 管理员权限矩阵：仅 root 可配置管理员目标的 admin_permissions
-  const canEditPermissions = isRoot();
-  const targetIsAdmin = Number(inputs?.role) >= 10;
-  const [permissionCatalog, setPermissionCatalog] = useState({
-    resources: [],
-    roles: [],
-  });
-  const [adminPermissions, setAdminPermissions] = useState({});
-  const loadedPermissionsRef = useRef(null);
+  const canEditPermissions = isRoot;
+  const targetIsAdmin = inputs?.role === 10;
+  const [permissionCatalog, setPermissionCatalog] = useState<PermissionCatalog>(
+    {
+      resources: [],
+      roles: [],
+    },
+  );
+  const [adminPermissions, setAdminPermissions] =
+    useState<AdminPermissionMatrix>({});
+  const loadedPermissionsRef = useRef<AdminPermissionMatrix | null>(null);
 
-  const getInitValues = () => ({
+  const getInitValues = (): EditUserFormValues => ({
     username: '',
     display_name: '',
     password: '',
@@ -203,11 +259,17 @@ const EditUserModal = (props) => {
   });
 
   const fetchGroups = async () => {
+    if (!can('group', 'read')) return;
     try {
-      let res = await API.get(`/api/group/`);
-      setGroupOptions(res.data.data.map((g) => ({ label: g, value: g })));
+      const res = await API.get(`/api/group/`);
+      setGroupOptions(
+        readStringList(readDomainResponse(res.data).data).map((g) => ({
+          label: g,
+          value: g,
+        })),
+      );
     } catch (e) {
-      showError(e.message);
+      showError(e instanceof Error ? e.message : e);
     }
   };
 
@@ -217,15 +279,18 @@ const EditUserModal = (props) => {
     setLoading(true);
     const url = userId ? `/api/user/${userId}` : `/api/user/self`;
     const res = await API.get(url);
-    const { success, message, data } = res.data;
-    if (success) {
-      data.password = '';
-      data.quota_amount = Number(
-        quotaToDisplayAmount(data.quota || 0).toFixed(6),
-      );
+    const { success, message, data: payload } = readDomainResponse(res.data);
+    if (success && !isUserDTO(payload)) throw new Error('Invalid user');
+    const data = isUserDTO(payload) ? payload : undefined;
+    if (data) {
+      const formData: EditUserFormValues = {
+        ...data,
+        password: '',
+        quota_amount: Number(quotaToDisplayAmount(data.quota || 0).toFixed(6)),
+      };
       loadedPermissionsRef.current = data.admin_permissions || null;
       setAdminPermissions(data.admin_permissions || {});
-      setInputs({ ...getInitValues(), ...data });
+      setInputs({ ...getInitValues(), ...formData, role: data.role });
     } else {
       showError(message);
     }
@@ -239,12 +304,11 @@ const EditUserModal = (props) => {
     }
     try {
       const res = await API.get('/api/authz/catalog');
-      const data = res.data?.data || {};
-      setPermissionCatalog({
-        resources: data.resources || [],
-        roles: data.roles || [],
-      });
-    } catch (error) {
+      const data = readDomainResponse(res.data).data;
+      if (!isPermissionCatalog(data))
+        throw new Error('Invalid permission catalog');
+      setPermissionCatalog(data);
+    } catch (_error) {
       // 目录不可用时隐藏矩阵，不发送 admin_permissions
       setPermissionCatalog({ resources: [], roles: [] });
     }
@@ -257,9 +321,9 @@ const EditUserModal = (props) => {
   }, [inputs]);
 
   useEffect(() => {
-    loadUser();
-    if (userId) fetchGroups();
-    fetchPermissionCatalog();
+    void loadUser();
+    if (userId) void fetchGroups();
+    void fetchPermissionCatalog();
     setBindingModalVisible(false);
   }, [props.editingUser.id]);
 
@@ -272,7 +336,8 @@ const EditUserModal = (props) => {
   };
 
   /* ----------------------- submit ----------------------- */
-  const submit = async (values) => {
+  const submit = async (values: EditUserFormValues) => {
+    if (!canWrite) return;
     setLoading(true);
     try {
       const intent = buildUpdateIntent({
@@ -290,7 +355,7 @@ const EditUserModal = (props) => {
         verification: intent.verification,
         onSuccess: () => {
           showSuccess(t('用户信息更新成功！'));
-          props.refresh();
+          void props.refresh();
           props.handleClose();
         },
         onError: (message) => showError(message),
@@ -302,45 +367,54 @@ const EditUserModal = (props) => {
 
   /* --------------------- atomic quota adjust -------------------- */
   const adjustQuota = async () => {
-    const quotaVal = parseInt(adjustQuotaLocal) || 0;
+    if (!canWrite) return;
+    const quotaVal = parseInt(String(adjustQuotaLocal)) || 0;
     if (quotaVal <= 0 && adjustMode !== 'override') return;
-    if (adjustMode === 'override' && (adjustQuotaLocal === '' || adjustQuotaLocal == null)) return;
+    if (
+      adjustMode === 'override' &&
+      (adjustQuotaLocal === '' || adjustQuotaLocal == null)
+    )
+      return;
     setAdjustLoading(true);
     try {
       const res = await API.post('/api/user/manage', {
-        id: parseInt(userId),
+        id: parseInt(String(userId)),
         action: 'add_quota',
         mode: adjustMode,
         value: adjustMode === 'override' ? quotaVal : Math.abs(quotaVal),
       });
-      const { success, message } = res.data;
+      const { success, message } = readDomainResponse(res.data);
       if (success) {
         showSuccess(t('调整额度成功'));
         setAdjustModalOpen(false);
         setAdjustQuotaLocal('');
         setAdjustAmountLocal('');
         const userRes = await API.get(`/api/user/${userId}`);
-        if (userRes.data.success) {
-          const data = userRes.data.data;
-          data.password = '';
-          data.quota_amount = Number(
-            quotaToDisplayAmount(data.quota || 0).toFixed(6),
-          );
-          setInputs({ ...getInitValues(), ...data });
+        const userBody = readDomainResponse(userRes.data);
+        if (userBody.success && isUserDTO(userBody.data)) {
+          const data = userBody.data;
+          setInputs({
+            ...getInitValues(),
+            ...data,
+            password: '',
+            quota_amount: Number(
+              quotaToDisplayAmount(data.quota || 0).toFixed(6),
+            ),
+          });
         }
-        props.refresh();
+        void props.refresh();
       } else {
         showError(message);
       }
     } catch (e) {
-      showError(e.message);
+      showError(e instanceof Error ? e.message : e);
     }
     setAdjustLoading(false);
   };
 
   const getPreviewText = () => {
     const current = formApiRef.current?.getValue('quota') || 0;
-    const val = parseInt(adjustQuotaLocal) || 0;
+    const val = parseInt(String(adjustQuotaLocal)) || 0;
     let result;
     switch (adjustMode) {
       case 'add':
@@ -381,6 +455,7 @@ const EditUserModal = (props) => {
                 theme='solid'
                 onClick={() => formApiRef.current?.submitForm()}
                 icon={<IconSave />}
+                disabled={!canWrite}
                 loading={loading}
               >
                 {t('提交')}
@@ -400,12 +475,15 @@ const EditUserModal = (props) => {
         onCancel={handleCancel}
       >
         <Spin spinning={loading}>
-          <Form
+          <Form<EditUserFormValues>
+            disabled={!canWrite || loading}
             initValues={getInitValues()}
             getFormApi={(api) => (formApiRef.current = api)}
-            onSubmit={submit}
+            onSubmit={(values) => {
+              void submit(values);
+            }}
           >
-            {({ values }) => (
+            {({ values: _values }) => (
               <div className='p-2 space-y-3'>
                 {/* 基本信息 */}
                 <Card className='!rounded-2xl shadow-sm border-0'>
@@ -415,7 +493,7 @@ const EditUserModal = (props) => {
                       color='blue'
                       className='mr-2 shadow-md'
                     >
-                      <IconUser size={16} />
+                      <IconUser size='default' />
                     </Avatar>
                     <div>
                       <Text className='text-lg font-medium'>
@@ -477,7 +555,7 @@ const EditUserModal = (props) => {
                         color='green'
                         className='mr-2 shadow-md'
                       >
-                        <IconUserGroup size={16} />
+                        <IconUserGroup size='default' />
                       </Avatar>
                       <div>
                         <Text className='text-lg font-medium'>
@@ -493,11 +571,10 @@ const EditUserModal = (props) => {
                       <Col span={24}>
                         <Form.Select
                           field='group'
+                          disabled={!can('group', 'read')}
                           label={t('分组')}
                           placeholder={t('请选择分组')}
                           optionList={groupOptions}
-                          allowAdditions
-                          search
                           rules={[{ required: true, message: t('请选择分组') }]}
                         />
                       </Col>
@@ -518,6 +595,7 @@ const EditUserModal = (props) => {
                         <Form.Slot label={t('调整额度')}>
                           <Button
                             icon={<IconEdit />}
+                            disabled={!canWrite}
                             onClick={() => setAdjustModalOpen(true)}
                           >
                             {t('调整额度')}
@@ -535,7 +613,10 @@ const EditUserModal = (props) => {
                             ? `▾ ${t('收起原生额度输入')}`
                             : `▸ ${t('使用原生额度输入')}`}
                         </div>
-                        <div style={{ display: showQuotaInput ? 'block' : 'none' }} className='mt-2'>
+                        <div
+                          style={{ display: showQuotaInput ? 'block' : 'none' }}
+                          className='mt-2'
+                        >
                           <Form.InputNumber
                             field='quota'
                             label={t('额度')}
@@ -550,36 +631,49 @@ const EditUserModal = (props) => {
                 )}
 
                 {/* 管理员权限矩阵：仅 root 编辑管理员时可见 */}
-                {userId && canEditPermissions && targetIsAdmin &&
+                {userId &&
+                  canEditPermissions &&
+                  targetIsAdmin &&
                   permissionCatalog.resources.length > 0 && (
-                  <Card className='!rounded-2xl shadow-sm border-0'>
-                    <div className='flex items-center mb-2'>
-                      <Avatar
-                        size='small'
-                        color='pink'
-                        className='mr-2 shadow-md'
-                      >
-                        <IconUserGroup size={16} />
-                      </Avatar>
-                      <div>
-                        <Text className='text-lg font-medium'>
-                          {t('管理员权限')}
-                        </Text>
-                        <div className='text-xs text-gray-600'>
-                          {t('按资源与动作配置该管理员的管理权限')}
+                    <Card className='!rounded-2xl shadow-sm border-0'>
+                      <div className='flex items-center mb-2'>
+                        <Avatar
+                          size='small'
+                          color='pink'
+                          className='mr-2 shadow-md'
+                        >
+                          <IconUserGroup size='default' />
+                        </Avatar>
+                        <div>
+                          <Text className='text-lg font-medium'>
+                            {t('管理员权限')}
+                          </Text>
+                          <div className='text-xs text-gray-600'>
+                            {t('按资源与动作配置该管理员的管理权限')}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <PermissionMatrix
-                      resources={permissionCatalog.resources}
-                      value={normalizeAdminPermissions(
-                        adminPermissions,
-                        permissionCatalog,
-                      )}
-                      onChange={setAdminPermissions}
-                    />
-                  </Card>
-                )}
+                      <PermissionMatrix
+                        resources={permissionCatalog.resources.map(
+                          (resource) => ({
+                            ...resource,
+                            actions: resource.actions.filter(
+                              (action) =>
+                                !(
+                                  resource.resource === 'channel' &&
+                                  action.action === 'secret_view'
+                                ),
+                            ),
+                          }),
+                        )}
+                        value={normalizeAdminPermissions(
+                          adminPermissions,
+                          permissionCatalog,
+                        )}
+                        onChange={setAdminPermissions}
+                      />
+                    </Card>
+                  )}
 
                 {/* 绑定信息入口 */}
                 {userId && (
@@ -591,7 +685,7 @@ const EditUserModal = (props) => {
                           color='purple'
                           className='mr-2 shadow-md'
                         >
-                          <IconLink size={16} />
+                          <IconLink size='default' />
                         </Avatar>
                         <div className='min-w-0'>
                           <Text className='text-lg font-medium'>
@@ -638,7 +732,7 @@ const EditUserModal = (props) => {
           setAdjustMode('add');
         }}
         confirmLoading={adjustLoading}
-        closable={null}
+        closable={false}
         title={
           <div className='flex items-center'>
             <IconEdit className='mr-2' />
@@ -659,7 +753,9 @@ const EditUserModal = (props) => {
             type='button'
             value={adjustMode}
             onChange={(e) => {
-              setAdjustMode(e.target.value);
+              const mode: unknown = e.target.value;
+              if (mode === 'add' || mode === 'subtract' || mode === 'override')
+                setAdjustMode(mode);
               setAdjustQuotaLocal('');
               setAdjustAmountLocal('');
             }}
@@ -689,7 +785,7 @@ const EditUserModal = (props) => {
                   ? ''
                   : adjustMode === 'override'
                     ? displayAmountToQuota(amount)
-                    : displayAmountToQuota(Math.abs(amount)),
+                    : displayAmountToQuota(Math.abs(Number(amount))),
               );
             }}
             style={{ width: '100%' }}
@@ -705,7 +801,10 @@ const EditUserModal = (props) => {
             ? `▾ ${t('收起原生额度输入')}`
             : `▸ ${t('使用原生额度输入')}`}
         </div>
-        <div style={{ display: showAdjustQuotaRaw ? 'block' : 'none' }} className='mt-2'>
+        <div
+          style={{ display: showAdjustQuotaRaw ? 'block' : 'none' }}
+          className='mt-2'
+        >
           <div className='mb-1'>
             <Text size='small'>{t('额度')}</Text>
           </div>
@@ -721,7 +820,11 @@ const EditUserModal = (props) => {
                   ? ''
                   : adjustMode === 'override'
                     ? Number(quotaToDisplayAmount(quota).toFixed(6))
-                    : Number(quotaToDisplayAmount(Math.abs(quota)).toFixed(6)),
+                    : Number(
+                        quotaToDisplayAmount(Math.abs(Number(quota))).toFixed(
+                          6,
+                        ),
+                      ),
               );
             }}
             style={{ width: '100%' }}

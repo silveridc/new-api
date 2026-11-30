@@ -28,8 +28,15 @@ import DeleteUserModal from './modals/DeleteUserModal';
 import ResetPasskeyModal from './modals/ResetPasskeyModal';
 import ResetTwoFAModal from './modals/ResetTwoFAModal';
 import UserSubscriptionsModal from './modals/UserSubscriptionsModal';
+import UserRolesModal from './modals/UserRolesModal';
+import { useAdminCapabilities } from '../../../hooks/common/useAdminCapabilities';
 
-const UsersTable = (usersData) => {
+import type { UsersData } from '../../../hooks/users/useUsersData';
+import type { UserRow } from '../../../types/users-payments';
+
+const UsersTable = (usersData: UsersData) => {
+  const { can, isRoot, user: viewer } = useAdminCapabilities();
+  const [roleUser, setRoleUser] = useState<UserRow | null>(null);
   const {
     users,
     loading,
@@ -54,63 +61,71 @@ const UsersTable = (usersData) => {
   const [showDemoteModal, setShowDemoteModal] = useState(false);
   const [showEnableDisableModal, setShowEnableDisableModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [modalUser, setModalUser] = useState(null);
-  const [enableDisableAction, setEnableDisableAction] = useState('');
+  const [modalUser, setModalUser] = useState<UserRow | null>(null);
+  const [enableDisableAction, setEnableDisableAction] = useState<
+    'enable' | 'disable'
+  >('enable');
   const [showResetPasskeyModal, setShowResetPasskeyModal] = useState(false);
   const [showResetTwoFAModal, setShowResetTwoFAModal] = useState(false);
   const [showUserSubscriptionsModal, setShowUserSubscriptionsModal] =
     useState(false);
 
   // Modal handlers
-  const showPromoteUserModal = (user) => {
+  const showPromoteUserModal = (user: UserRow) => {
     setModalUser(user);
     setShowPromoteModal(true);
   };
 
-  const showDemoteUserModal = (user) => {
+  const showDemoteUserModal = (user: UserRow) => {
     setModalUser(user);
     setShowDemoteModal(true);
   };
 
-  const showEnableDisableUserModal = (user, action) => {
+  const showEnableDisableUserModal = (
+    user: UserRow,
+    action: 'enable' | 'disable',
+  ) => {
     setModalUser(user);
     setEnableDisableAction(action);
     setShowEnableDisableModal(true);
   };
 
-  const showDeleteUserModal = (user) => {
+  const showDeleteUserModal = (user: UserRow) => {
     setModalUser(user);
     setShowDeleteModal(true);
   };
 
-  const showResetPasskeyUserModal = (user) => {
+  const showResetPasskeyUserModal = (user: UserRow) => {
     setModalUser(user);
     setShowResetPasskeyModal(true);
   };
 
-  const showResetTwoFAUserModal = (user) => {
+  const showResetTwoFAUserModal = (user: UserRow) => {
     setModalUser(user);
     setShowResetTwoFAModal(true);
   };
 
-  const showUserSubscriptionsUserModal = (user) => {
+  const showUserSubscriptionsUserModal = (user: UserRow) => {
     setModalUser(user);
     setShowUserSubscriptionsModal(true);
   };
 
   // Modal confirm handlers
   const handlePromoteConfirm = () => {
-    manageUser(modalUser.id, 'promote', modalUser);
+    if (!modalUser) return;
+    void manageUser(modalUser.id, 'promote', modalUser);
     setShowPromoteModal(false);
   };
 
   const handleDemoteConfirm = () => {
-    manageUser(modalUser.id, 'demote', modalUser);
+    if (!modalUser) return;
+    void manageUser(modalUser.id, 'demote', modalUser);
     setShowDemoteModal(false);
   };
 
   const handleEnableDisableConfirm = () => {
-    manageUser(modalUser.id, enableDisableAction, modalUser);
+    if (!modalUser) return;
+    void manageUser(modalUser.id, enableDisableAction, modalUser);
     setShowEnableDisableModal(false);
   };
 
@@ -127,6 +142,11 @@ const UsersTable = (usersData) => {
   // Get all columns
   const columns = useMemo(() => {
     return getUsersColumns({
+      canWrite: can('user', 'write'),
+      canManageBilling: can('billing', 'write'),
+      isRoot,
+      viewerId: Number(viewer?.id),
+      showRolesModal: setRoleUser,
       t,
       setEditingUser,
       setShowEditUser,
@@ -139,6 +159,9 @@ const UsersTable = (usersData) => {
       showUserSubscriptionsModal: showUserSubscriptionsUserModal,
     });
   }, [
+    can,
+    isRoot,
+    viewer?.id,
     t,
     setEditingUser,
     setShowEditUser,
@@ -156,7 +179,7 @@ const UsersTable = (usersData) => {
     return compactMode
       ? columns.map((col) => {
           if (col.dataIndex === 'operate') {
-            const { fixed, ...rest } = col;
+            const { fixed: _fixed, ...rest } = col;
             return rest;
           }
           return col;
@@ -166,6 +189,13 @@ const UsersTable = (usersData) => {
 
   return (
     <>
+      <UserRolesModal
+        user={roleUser}
+        onClose={() => setRoleUser(null)}
+        onChanged={() => {
+          void refresh();
+        }}
+      />
       <CardTable
         columns={tableColumns}
         dataSource={users}
@@ -176,7 +206,9 @@ const UsersTable = (usersData) => {
           total: userCount,
           pageSizeOpts: [10, 20, 50, 100],
           showSizeChanger: true,
-          onPageSizeChange: handlePageSizeChange,
+          onPageSizeChange: (size) => {
+            void handlePageSizeChange(size);
+          },
           onPageChange: handlePageChange,
         }}
         hidePagination={true}

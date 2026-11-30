@@ -39,14 +39,39 @@ import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 import CardTable from '../../../common/ui/CardTable';
 import ResetQuotaModal from '../../../table/subscriptions/modals/ResetQuotaModal';
 
+import type { TFunction } from 'i18next';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type {
+  SubscriptionPlanRow,
+  UserSubscriptionRow,
+  UserSubscriptionDTO,
+  UserDTO,
+} from '../../../../types/users-payments';
+import {
+  isSubscriptionPlanRow,
+  isUserSubscriptionRow,
+  readDomainList,
+} from '../../../../types/users-payments';
+import {
+  readDomainResponse,
+  isDomainRecord,
+} from '../../../../types/models-tokens';
+interface UserSubscriptionsModalProps {
+  visible: boolean;
+  onCancel: () => void;
+  user: Pick<UserDTO, 'id' | 'username'> | null;
+  t: TFunction;
+  onSuccess?: () => void | Promise<void>;
+}
+
 const { Text } = Typography;
 
-function formatTs(ts) {
+function formatTs(ts: number | undefined) {
   if (!ts) return '-';
   return new Date(ts * 1000).toLocaleString();
 }
 
-function renderStatusTag(sub, t) {
+function renderStatusTag(sub: UserSubscriptionDTO | undefined, t: TFunction) {
   const now = Date.now() / 1000;
   const end = sub?.end_time || 0;
   const status = sub?.status || '';
@@ -74,22 +99,30 @@ function renderStatusTag(sub, t) {
   );
 }
 
-const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
+const UserSubscriptionsModal = ({
+  visible,
+  onCancel,
+  user,
+  t,
+  onSuccess,
+}: UserSubscriptionsModalProps) => {
   const isMobile = useIsMobile();
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [plansLoading, setPlansLoading] = useState(false);
 
-  const [plans, setPlans] = useState([]);
-  const [selectedPlanId, setSelectedPlanId] = useState(null);
+  const [plans, setPlans] = useState<SubscriptionPlanRow[]>([]);
+  const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
 
-  const [subs, setSubs] = useState([]);
+  const [subs, setSubs] = useState<UserSubscriptionRow[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [resetTarget, setResetTarget] = useState(null);
+  const [resetTarget, setResetTarget] = useState<UserSubscriptionDTO | null>(
+    null,
+  );
   const pageSize = 10;
 
   const planTitleMap = useMemo(() => {
-    const map = new Map();
+    const map = new Map<number, string>();
     (plans || []).forEach((p) => {
       const id = p?.plan?.id;
       const title = p?.plan?.title;
@@ -118,12 +151,13 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
     setPlansLoading(true);
     try {
       const res = await API.get('/api/subscription/admin/plans');
-      if (res.data?.success) {
-        setPlans(res.data.data || []);
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        setPlans(readDomainList(body.data, isSubscriptionPlanRow));
       } else {
-        showError(res.data?.message || t('加载失败'));
+        showError(body.message || t('加载失败'));
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
     } finally {
       setPlansLoading(false);
@@ -137,14 +171,15 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
       const res = await API.get(
         `/api/subscription/admin/users/${user.id}/subscriptions`,
       );
-      if (res.data?.success) {
-        const next = res.data.data || [];
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const next = readDomainList(body.data, isUserSubscriptionRow);
         setSubs(next);
         setCurrentPage(1);
       } else {
-        showError(res.data?.message || t('加载失败'));
+        showError(body.message || t('加载失败'));
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
     } finally {
       setLoading(false);
@@ -159,11 +194,11 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
     }
     setSelectedPlanId(null);
     setCurrentPage(1);
-    loadPlans();
-    loadUserSubscriptions();
+    void loadPlans();
+    void loadUserSubscriptions();
   }, [visible]);
 
-  const handlePageChange = (page) => {
+  const handlePageChange = (page: number) => {
     setCurrentPage(page);
   };
 
@@ -184,16 +219,20 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
           plan_id: selectedPlanId,
         },
       );
-      if (res.data?.success) {
-        const msg = res.data?.data?.message;
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const msg =
+          isDomainRecord(body.data) && typeof body.data.message === 'string'
+            ? body.data.message
+            : '';
         showSuccess(msg ? msg : t('新增成功'));
         setSelectedPlanId(null);
         await loadUserSubscriptions();
-        onSuccess?.();
+        void onSuccess?.();
       } else {
-        showError(res.data?.message || t('新增失败'));
+        showError(body.message || t('新增失败'));
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
     } finally {
       setCreating(false);
@@ -202,32 +241,41 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
 
   // 契约：POST /api/subscription/admin/users/:id/subscriptions/reset（controller/subscription.go:454-485），
   // 这里 plan_id 必填（与套餐维度的批量重置不同，那个只认 URL 上的 :id）。
-  const resetSubscriptionQuota = async (sub, advanceResetTime) => {
+  const resetSubscriptionQuota = async (
+    sub: UserSubscriptionDTO | null,
+    advanceResetTime: boolean,
+  ) => {
     if (!user?.id || !sub?.plan_id) return false;
     try {
       const res = await API.post(
         `/api/subscription/admin/users/${user.id}/subscriptions/reset`,
         { plan_id: sub.plan_id, advance_reset_time: !!advanceResetTime },
       );
-      if (res.data?.success) {
+      const body = readDomainResponse(res.data);
+      if (body.success) {
         showSuccess(
           t('已重置 {{num}} 个生效中的订阅', {
-            num: Number(res.data?.data?.reset_count || 0),
+            num: Number(
+              (isDomainRecord(body.data) &&
+              typeof body.data.reset_count === 'number'
+                ? body.data.reset_count
+                : 0) || 0,
+            ),
           }),
         );
         await loadUserSubscriptions();
-        onSuccess?.();
+        void onSuccess?.();
         return true;
       }
-      showError(res.data?.message || t('操作失败'));
+      showError(body.message || t('操作失败'));
       return false;
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
       return false;
     }
   };
 
-  const invalidateSubscription = (subId) => {
+  const invalidateSubscription = (subId: number) => {
     Modal.confirm({
       title: t('确认作废'),
       content: t('作废后该订阅将立即失效，历史记录不受影响。是否继续？'),
@@ -237,22 +285,26 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
           const res = await API.post(
             `/api/subscription/admin/user_subscriptions/${subId}/invalidate`,
           );
-          if (res.data?.success) {
-            const msg = res.data?.data?.message;
+          const body = readDomainResponse(res.data);
+          if (body.success) {
+            const msg =
+              isDomainRecord(body.data) && typeof body.data.message === 'string'
+                ? body.data.message
+                : '';
             showSuccess(msg ? msg : t('已作废'));
             await loadUserSubscriptions();
-            onSuccess?.();
+            void onSuccess?.();
           } else {
-            showError(res.data?.message || t('操作失败'));
+            showError(body.message || t('操作失败'));
           }
-        } catch (e) {
+        } catch (_e) {
           showError(t('请求失败'));
         }
       },
     });
   };
 
-  const deleteSubscription = (subId) => {
+  const deleteSubscription = (subId: number) => {
     Modal.confirm({
       title: t('确认删除'),
       content: t('删除会彻底移除该订阅记录（含权益明细）。是否继续？'),
@@ -263,26 +315,30 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
           const res = await API.delete(
             `/api/subscription/admin/user_subscriptions/${subId}`,
           );
-          if (res.data?.success) {
-            const msg = res.data?.data?.message;
+          const body = readDomainResponse(res.data);
+          if (body.success) {
+            const msg =
+              isDomainRecord(body.data) && typeof body.data.message === 'string'
+                ? body.data.message
+                : '';
             showSuccess(msg ? msg : t('已删除'));
             await loadUserSubscriptions();
-            onSuccess?.();
+            void onSuccess?.();
           } else {
-            showError(res.data?.message || t('删除失败'));
+            showError(body.message || t('删除失败'));
           }
-        } catch (e) {
+        } catch (_e) {
           showError(t('请求失败'));
         }
       },
     });
   };
 
-  const columns = useMemo(() => {
+  const columns = useMemo<SemiColumnProps<UserSubscriptionRow>[]>(() => {
     return [
       {
         title: 'ID',
-        dataIndex: ['subscription', 'id'],
+        dataIndex: 'subscription.id',
         key: 'id',
         width: 70,
       },
@@ -294,7 +350,7 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
           const sub = record?.subscription;
           const planId = sub?.plan_id;
           const title =
-            planTitleMap.get(planId) || (planId ? `#${planId}` : '-');
+            planTitleMap.get(planId ?? 0) || (planId ? `#${planId}` : '-');
           return (
             <div className='min-w-0'>
               <div className='font-medium truncate'>{title}</div>
@@ -420,7 +476,9 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
               placeholder={t('选择订阅套餐')}
               optionList={planOptions}
               value={selectedPlanId}
-              onChange={setSelectedPlanId}
+              onChange={(value) =>
+                setSelectedPlanId(typeof value === 'number' ? value : null)
+              }
               loading={plansLoading}
               filter
               style={{ minWidth: isMobile ? undefined : 300, flex: 1 }}
@@ -430,7 +488,9 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
               theme='solid'
               icon={<IconPlusCircle />}
               loading={creating}
-              onClick={createSubscription}
+              onClick={() => {
+                void createSubscription();
+              }}
             >
               {t('新增订阅')}
             </Button>
@@ -441,7 +501,7 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
         <CardTable
           columns={columns}
           dataSource={pagedSubs}
-          rowKey={(row) => row?.subscription?.id}
+          rowKey={(row) => String(row?.subscription.id ?? '')}
           loading={loading}
           scroll={{ x: 'max-content' }}
           hidePagination={false}
@@ -473,7 +533,7 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
         visible={!!resetTarget}
         description={t('确定重置该用户在套餐 {{plan}} 下的生效订阅吗？', {
           plan:
-            planTitleMap.get(resetTarget?.plan_id) ||
+            planTitleMap.get(resetTarget?.plan_id ?? 0) ||
             (resetTarget?.plan_id ? `#${resetTarget.plan_id}` : '-'),
         })}
         onCancel={() => setResetTarget(null)}

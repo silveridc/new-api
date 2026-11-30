@@ -2,20 +2,22 @@ package authz
 
 import "slices"
 
-import "github.com/casbin/casbin/v2"
+import (
+	"github.com/QuantumNous/new-api/common"
+	"github.com/casbin/casbin/v2"
+)
 
 // Can reports whether the subject may perform the permission. A superuser role
-// short-circuits to allow. Otherwise a per-user override wins, then the union of
-// the subject's role baselines applies.
+// short-circuits to allow. Otherwise a per-user override wins, then assigned
+// role baselines are combined with deny taking precedence.
 func Can(userID int, systemRole int, permission Permission) bool {
-	roles := resolveSubjectRoles(userID, systemRole)
-	if len(roles) == 0 {
+	if !isKnownPermission(permission) {
 		return false
 	}
-	if slices.ContainsFunc(roles, isSuperuserRole) {
+	if systemRole >= common.RoleRootUser {
 		return true
 	}
-	if !isKnownPermission(permission) {
+	if systemRole < common.RoleAdminUser || isRootOnlyPermission(permission) {
 		return false
 	}
 
@@ -26,12 +28,11 @@ func Can(userID int, systemRole int, permission Permission) bool {
 	if effect, ok := explicitSubjectEffect(e, UserSubject(userID), permission); ok {
 		return effect == EffectAllow
 	}
-	for _, role := range roles {
-		if roleBaselineAllows(e, role, permission) {
-			return true
-		}
+	roles := resolveSubjectRoles(userID, systemRole)
+	if slices.ContainsFunc(roles, isSuperuserRole) {
+		return true
 	}
-	return false
+	return rolesBaselineAllow(e, roles, permission)
 }
 
 // Capabilities returns the full resource/action matrix the subject is allowed.
@@ -50,9 +51,24 @@ func Capabilities(userID int, systemRole int) PermissionsMap {
 	return result
 }
 
-func roleBaselineAllows(e *casbin.SyncedEnforcer, roleKey string, permission Permission) bool {
-	effect, ok := explicitSubjectEffect(e, RoleSubject(roleKey), permission)
-	return ok && effect == EffectAllow
+func rolesBaselineAllow(e *casbin.SyncedEnforcer, roles []string, permission Permission) bool {
+	hasAllow := false
+	for _, role := range roles {
+		if isSuperuserRole(role) {
+			return true
+		}
+		effect, ok := explicitSubjectEffect(e, RoleSubject(role), permission)
+		if !ok {
+			continue
+		}
+		if effect == EffectDeny {
+			return false
+		}
+		if effect == EffectAllow {
+			hasAllow = true
+		}
+	}
+	return hasAllow
 }
 
 func explicitSubjectEffect(e *casbin.SyncedEnforcer, subject string, permission Permission) (string, bool) {

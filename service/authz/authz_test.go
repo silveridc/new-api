@@ -23,7 +23,7 @@ func newAuthzTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}))
+	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}, &model.User{}, &model.SystemTask{}))
 	return db
 }
 
@@ -146,19 +146,15 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 
 	assert.True(t, Can(42, common.RoleAdminUser, ChannelSensitiveWrite))
 	assert.False(t, Can(42, common.RoleAdminUser, ChannelWrite))
-	assert.Equal(t, PermissionsMap{
-		ResourceChannel: {
-			ActionRead:           true,
-			ActionOperate:        true,
-			ActionWrite:          false,
-			ActionSensitiveWrite: true,
-			ActionSecretView:     false,
-		},
-		ResourceTaskPlugin: {
-			ActionBind: false,
-		},
-		ResourceAudit: {ActionRead: false},
-	}, ExplicitUserPermissions(42))
+	effective := ExplicitUserPermissions(42)
+	assert.Equal(t, map[string]bool{
+		ActionRead: true, ActionOperate: true, ActionWrite: false,
+		ActionSensitiveWrite: true, ActionSecretView: false,
+	}, effective[ResourceChannel])
+	assert.True(t, effective["user"][ActionRead])
+	assert.True(t, effective["billing"][ActionWrite])
+	assert.False(t, effective[ResourceTaskPlugin][ActionBind])
+	assert.False(t, effective[ResourceAudit][ActionRead])
 	assert.Equal(t, PermissionsMap{
 		ResourceChannel: {
 			ActionSensitiveWrite: true,
@@ -178,19 +174,15 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 		ActionSecretView:     false,
 	}}))
 	assert.False(t, Can(42, common.RoleAdminUser, ChannelSensitiveWrite))
-	assert.Equal(t, PermissionsMap{
-		ResourceChannel: {
-			ActionRead:           true,
-			ActionOperate:        true,
-			ActionWrite:          true,
-			ActionSensitiveWrite: false,
-			ActionSecretView:     false,
-		},
-		ResourceTaskPlugin: {
-			ActionBind: false,
-		},
-		ResourceAudit: {ActionRead: false},
-	}, ExplicitUserPermissions(42))
+	effective = ExplicitUserPermissions(42)
+	assert.Equal(t, map[string]bool{
+		ActionRead: true, ActionOperate: true, ActionWrite: true,
+		ActionSensitiveWrite: false, ActionSecretView: false,
+	}, effective[ResourceChannel])
+	assert.True(t, effective["user"][ActionRead])
+	assert.True(t, effective["billing"][ActionWrite])
+	assert.False(t, effective[ResourceTaskPlugin][ActionBind])
+	assert.False(t, effective[ResourceAudit][ActionRead])
 	assert.Empty(t, ExplicitUserOverrides(42))
 }
 
@@ -319,4 +311,108 @@ func TestTaskPluginBindIsRootOnlyUntilGranted(t *testing.T) {
 	_, err = enforcer.RemovePolicy(RoleSubject(BuiltInRoleAdmin), ResourceTaskPlugin, ActionBind, EffectAllow)
 	require.NoError(t, err)
 	assert.False(t, Can(2, common.RoleAdminUser, TaskPluginBind))
+}
+
+func TestManagedRoleAssignmentAndDeletionStayRestricted(t *testing.T) {
+	db := newAuthzTestDB(t)
+	require.NoError(t, Init(db))
+	admin := model.User{Username: "rbac-admin", Password: "password-hash", Role: common.RoleAdminUser}
+	require.NoError(t, db.Create(&admin).Error)
+	grants := PermissionsMap{ResourceChannel: {ActionSensitiveWrite: true}}
+	require.NoError(t, CreateRole(db, RoleInput{Key: "channel-ops", Name: "Channel operators", Grants: grants}))
+	require.NoError(t, SetUserRoleAssignment(db, admin.Id, RoleAssignment{Managed: true, RoleKeys: []string{"channel-ops"}}))
+
+	assert.True(t, Can(admin.Id, common.RoleAdminUser, ChannelSensitiveWrite))
+	assert.False(t, Can(admin.Id, common.RoleAdminUser, ChannelRead))
+	assert.False(t, Can(admin.Id, common.RoleAdminUser, Permission{Resource: "billing", Action: ActionRead}))
+
+	require.NoError(t, UpdateRole(db, RoleInput{Key: "channel-ops", Name: "Channel operators", Enabled: false, Grants: grants}))
+	assert.False(t, Can(admin.Id, common.RoleAdminUser, ChannelSensitiveWrite))
+	require.NoError(t, UpdateRole(db, RoleInput{Key: "channel-ops", Name: "Channel operators", Enabled: true, Grants: grants}))
+	assert.True(t, Can(admin.Id, common.RoleAdminUser, ChannelSensitiveWrite))
+
+	require.NoError(t, SetUserRoleAssignment(db, admin.Id, RoleAssignment{Managed: true, RoleKeys: []string{}}))
+	assert.False(t, Can(admin.Id, common.RoleAdminUser, ChannelRead))
+	require.NoError(t, DeleteRole(db, "channel-ops"))
+	assignment, err := GetUserRoleAssignment(db, admin.Id)
+	require.NoError(t, err)
+	assert.True(t, assignment.Managed, "deleting the last assigned role must not restore the legacy admin baseline")
+	assert.Empty(t, assignment.RoleKeys)
+	assert.False(t, Can(admin.Id, common.RoleAdminUser, ChannelRead))
+
+	require.NoError(t, SetUserRoleAssignment(db, admin.Id, RoleAssignment{Managed: false, RoleKeys: []string{}}))
+	assert.True(t, Can(admin.Id, common.RoleAdminUser, ChannelRead), "removing managed mode restores legacy admin behavior")
+}
+
+func TestUserOverridesAreRelativeToAssignedRoles(t *testing.T) {
+	db := newAuthzTestDB(t)
+	require.NoError(t, Init(db))
+	admin := model.User{Username: "rbac-override-admin", Password: "password-hash", Role: common.RoleAdminUser}
+	require.NoError(t, db.Create(&admin).Error)
+	grants := PermissionsMap{ResourceChannel: {ActionSensitiveWrite: true}}
+	require.NoError(t, CreateRole(db, RoleInput{Key: "override-role", Name: "Override role", Grants: grants}))
+	require.NoError(t, SetUserRoleAssignment(db, admin.Id, RoleAssignment{Managed: true, RoleKeys: []string{"override-role"}}))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return SetUserPermissionsInTx(tx, admin.Id, PermissionsMap{ResourceChannel: {
+			ActionRead:           true,
+			ActionSensitiveWrite: false,
+		}})
+	}))
+	require.NoError(t, ReloadPolicy())
+
+	assert.True(t, Can(admin.Id, common.RoleAdminUser, ChannelRead), "explicit allow must override the restricted role even when the legacy admin baseline already allowed it")
+	assert.False(t, Can(admin.Id, common.RoleAdminUser, ChannelSensitiveWrite), "explicit deny must override a custom role grant even when legacy admin denied it")
+	assert.Equal(t, PermissionsMap{ResourceChannel: {ActionRead: true, ActionSensitiveWrite: false}}, ExplicitUserOverrides(admin.Id))
+}
+
+func TestRoleDeniesAndRootOnlyPermissionsCannotBeBypassed(t *testing.T) {
+	db := newAuthzTestDB(t)
+	require.NoError(t, Init(db))
+	admin := model.User{Username: "rbac-boundary-admin", Password: "password-hash", Role: common.RoleAdminUser, AffCode: "rbac-boundary-admin-aff"}
+	require.NoError(t, db.Create(&admin).Error)
+	commonUser := model.User{Username: "rbac-boundary-user", Password: "password-hash", Role: common.RoleCommonUser, AffCode: "rbac-boundary-user-aff"}
+	require.NoError(t, db.Create(&commonUser).Error)
+	require.ErrorIs(t, CreateRole(db, RoleInput{Key: "secret-role", Name: "Secret role", Grants: PermissionsMap{ResourceChannel: {ActionSecretView: true}}}), ErrRolePermission)
+
+	allowGrants := PermissionsMap{ResourceChannel: {ActionRead: true}}
+	require.NoError(t, CreateRole(db, RoleInput{Key: "read-role", Name: "Read role", Grants: allowGrants}))
+	require.NoError(t, CreateRole(db, RoleInput{Key: "legacy-scope-role", Name: "Scoped role", Grants: PermissionsMap{}}))
+	require.NoError(t, db.Create(&[]model.CasbinRule{
+		{Ptype: "p", V0: RoleSubject("legacy-scope-role"), V1: ResourceChannel, V2: ActionRead, V3: EffectAllow, V4: "own"},
+		{Ptype: "p", V0: RoleSubject("read-role"), V1: ResourceChannel, V2: ActionOperate, V3: EffectAllow, V4: "all"},
+	}).Error)
+	require.NoError(t, SetUserRoleAssignment(db, admin.Id, RoleAssignment{Managed: true, RoleKeys: []string{"read-role", "legacy-scope-role"}}))
+	assert.False(t, Can(admin.Id, common.RoleAdminUser, ChannelRead), "a legacy scoped deny must not be bypassed by another assigned role")
+	assert.True(t, Can(admin.Id, common.RoleAdminUser, ChannelOperate))
+	roles, err := ListRoles(db)
+	require.NoError(t, err)
+	listedGrants := make(map[string]PermissionsMap, len(roles))
+	for _, role := range roles {
+		listedGrants[role.Key] = role.Grants
+	}
+	assert.True(t, listedGrants["read-role"][ResourceChannel][ActionOperate], "the catalog must match enforcement for legacy all-scope grants")
+	assert.False(t, listedGrants["legacy-scope-role"][ResourceChannel][ActionRead])
+	require.NoError(t, db.Create(&model.CasbinRule{Ptype: "g", V0: UserSubject(commonUser.Id), V1: RoleSubject("read-role")}).Error)
+	require.NoError(t, ReloadPolicy())
+	assert.False(t, Can(commonUser.Id, common.RoleCommonUser, ChannelRead), "a Casbin role assignment must not elevate a regular user")
+	assert.False(t, Can(admin.Id, common.RoleAdminUser, ChannelSecretView), "RootOnly stays denied even if a stored policy is malicious")
+	assert.True(t, Can(admin.Id, common.RoleRootUser, ChannelSecretView))
+	require.ErrorIs(t, SetUserRoleAssignment(db, commonUser.Id, RoleAssignment{Managed: true, RoleKeys: []string{"read-role"}}), ErrRoleTargetNotAdmin)
+}
+
+func TestClearUserAuthorizationRemovesRoleAssignments(t *testing.T) {
+	db := newAuthzTestDB(t)
+	require.NoError(t, Init(db))
+	admin := model.User{Username: "rbac-clear-admin", Password: "password-hash", Role: common.RoleAdminUser}
+	require.NoError(t, db.Create(&admin).Error)
+	require.NoError(t, CreateRole(db, RoleInput{Key: "clear-role", Name: "Clear role", Grants: PermissionsMap{ResourceChannel: {ActionRead: true}}}))
+	require.NoError(t, SetUserRoleAssignment(db, admin.Id, RoleAssignment{Managed: true, RoleKeys: []string{"clear-role"}}))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return ClearUserAuthorizationInTx(tx, admin.Id) }))
+	require.NoError(t, ReloadPolicy())
+
+	assignment, err := GetUserRoleAssignment(db, admin.Id)
+	require.NoError(t, err)
+	assert.False(t, assignment.Managed)
+	assert.Empty(t, assignment.RoleKeys)
+	assert.False(t, Can(admin.Id, common.RoleCommonUser, ChannelRead))
 }

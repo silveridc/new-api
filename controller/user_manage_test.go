@@ -341,6 +341,11 @@ func TestManageUserQuotaFailuresDoNotRecordTopup(t *testing.T) {
 				}))
 			}
 			recorder := performManageUserRequest(t, fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":%q,"value":%d}`, user.Id, tc.mode, tc.value))
+			status := http.StatusBadRequest
+			if tc.failUpdate {
+				status = http.StatusInternalServerError
+			}
+			assert.Equal(t, status, recorder.Code)
 			assert.Contains(t, recorder.Body.String(), `"success":false`)
 			require.NoError(t, db.First(&user, user.Id).Error)
 			assert.Equal(t, 1000, user.Quota)
@@ -443,6 +448,15 @@ func TestManageUserQuotaTargetsAndWalletBounds(t *testing.T) {
 			c.Set("role", role)
 			ManageUser(c)
 			require.Contains(t, recorder.Body.String(), `"success":false`)
+			statuses := map[string]int{
+				"invalid_parameters":   http.StatusBadRequest,
+				"target_not_found":     http.StatusNotFound,
+				"permission_denied":    http.StatusForbidden,
+				"database_error":       http.StatusInternalServerError,
+				"quota_limit_exceeded": http.StatusBadRequest,
+			}
+			assert.Equal(t, statuses[tc.reason], recorder.Code)
+			assert.NotContains(t, recorder.Body.String(), "private database error")
 			if tc.failRead {
 				require.NoError(t, db.Callback().Query().Remove("test:quota_read_error"))
 			}
@@ -467,9 +481,10 @@ func TestManageUserQuotaTargetsAndWalletBounds(t *testing.T) {
 
 func TestManageUserQuotaMiddlewareKeepsOneOperationPerRequest(t *testing.T) {
 	db := setupManageUserTestDB(t)
-	pat := "quota-middleware-test-token"
-	operator := model.User{Id: 9999, Username: "root-operator", Role: common.RoleRootUser, Status: common.UserStatusEnabled, AuthVersion: 1, AccessToken: &pat, Quota: 1000}
+	operator := model.User{Id: 9999, Username: "root-operator", Role: common.RoleRootUser, Status: common.UserStatusEnabled, AuthVersion: 1, Quota: 1000}
 	require.NoError(t, db.Create(&operator).Error)
+	require.NoError(t, authz.Init(db))
+	pat, _ := createScopedAccessToken(t, operator.Id, 0, "user:write")
 	router := gin.New()
 	router.Use(middleware.RequestId(), middleware.AccessTokenAudit())
 	router.POST("/api/user/manage", middleware.AdminAuth(), ManageUser)
@@ -487,7 +502,11 @@ func TestManageUserQuotaMiddlewareKeepsOneOperationPerRequest(t *testing.T) {
 		request.Header.Set("Authorization", "Bearer "+pat)
 		request.Header.Set("Content-Type", "application/json")
 		router.ServeHTTP(recorder, request)
-		assert.Equal(t, http.StatusOK, recorder.Code)
+		status := http.StatusBadRequest
+		if tc.success {
+			status = http.StatusOK
+		}
+		assert.Equal(t, status, recorder.Code)
 		assert.Contains(t, recorder.Body.String(), fmt.Sprintf(`"success":%t`, tc.success))
 		requestID := recorder.Header().Get(common.RequestIdKey)
 		require.NotEmpty(t, requestID)
@@ -721,6 +740,53 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 			assert.Contains(t, recorder.Body.String(), fmt.Sprintf(`"success":%t`, tc.wantSuccess))
 			require.NoError(t, db.First(&user, user.Id).Error)
 			assert.Equal(t, tc.want, user.GetSetting())
+		})
+	}
+}
+
+func TestAdminUserHTTPStatusCases(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, path, body, id string
+		handler                      gin.HandlerFunc
+		operatorRole, status         int
+	}{
+		{name: "get_invalid_id", method: "GET", id: "invalid", handler: GetUser, status: http.StatusBadRequest},
+		{name: "get_missing", method: "GET", id: "999", handler: GetUser, status: http.StatusNotFound},
+		{name: "get_peer", method: "GET", id: "1", handler: GetUser, operatorRole: common.RoleAdminUser, status: http.StatusForbidden},
+		{name: "update_invalid", method: "PUT", body: `{"id":-1,"username":"reader"}`, handler: UpdateUser, status: http.StatusBadRequest},
+		{name: "update_missing", method: "PUT", body: `{"id":999,"username":"reader"}`, handler: UpdateUser, status: http.StatusNotFound},
+		{name: "update_peer", method: "PUT", body: `{"id":1,"username":"reader"}`, handler: UpdateUser, operatorRole: common.RoleAdminUser, status: http.StatusForbidden},
+		{name: "create_invalid", method: "POST", body: `{"username":`, handler: CreateUser, status: http.StatusBadRequest},
+		{name: "create_root", method: "POST", body: `{"username":"another-root","password":"password123","role":100}`, handler: CreateUser, status: http.StatusForbidden},
+		{name: "manage_invalid_id", method: "POST", body: `{"id":0,"action":"enable"}`, handler: ManageUser, status: http.StatusBadRequest},
+		{name: "manage_missing", method: "POST", body: `{"id":999,"action":"enable"}`, handler: ManageUser, status: http.StatusNotFound},
+		{name: "manage_conflict", method: "POST", body: `{"id":1,"action":"promote"}`, handler: ManageUser, status: http.StatusConflict},
+		{name: "delete_invalid_id", method: "DELETE", id: "0", handler: DeleteUser, status: http.StatusBadRequest},
+		{name: "delete_missing", method: "DELETE", id: "999", handler: DeleteUser, status: http.StatusNotFound},
+		{name: "delete_peer", method: "DELETE", id: "1", handler: DeleteUser, operatorRole: common.RoleAdminUser, status: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupManageUserTestDB(t)
+			require.NoError(t, db.Create(&model.User{Id: 1, Username: "reader", Role: common.RoleAdminUser, Status: common.UserStatusEnabled}).Error)
+			response := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(response)
+			c.Request = httptest.NewRequest(tc.method, "/api/user/"+tc.id, strings.NewReader(tc.body))
+			c.Params = gin.Params{{Key: "id", Value: tc.id}}
+			role := tc.operatorRole
+			if role == 0 {
+				role = common.RoleRootUser
+			}
+			c.Set("id", 9999)
+			c.Set("role", role)
+			tc.handler(c)
+			assert.Equal(t, tc.status, response.Code)
+			var body struct {
+				Success    bool   `json:"success"`
+				MessageKey string `json:"message_key"`
+			}
+			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
+			assert.False(t, body.Success)
+			assert.NotEmpty(t, body.MessageKey)
 		})
 	}
 }

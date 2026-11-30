@@ -49,7 +49,7 @@ func validUserInfo(username string, role int) bool {
 	return true
 }
 
-func authHelper(c *gin.Context, minRole int) {
+func authHelper(c *gin.Context, minRole int, requireAdminPermission bool) {
 	if _, started := c.Get(accessTokenAuditContextKey); !started {
 		defer finishAccessTokenAudit(c)
 	}
@@ -80,6 +80,13 @@ func authHelper(c *gin.Context, minRole int) {
 	setDashboardAuthContext(c, user, identity, useAccessToken)
 	if lookup != nil {
 		setAccessTokenContext(c, lookup)
+	}
+	if requireAdminPermission && user.Role < common.RoleRootUser {
+		permission, ok := adminPermissionForRoute(c)
+		if !ok || !authz.Can(user.Id, user.Role, permission) {
+			abortWithWebMessage(c, http.StatusForbidden, "AUTH_INSUFFICIENT_PRIVILEGE", common.NewMessage("Unauthorized, insufficient privileges"))
+			return
+		}
 	}
 
 	// 已登录写操作审计兜底：内聚在鉴权链路里，保证任何经过鉴权的写接口
@@ -129,19 +136,49 @@ func TryUserAuth() func(c *gin.Context) {
 
 func UserAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
-		authHelper(c, common.RoleCommonUser)
+		authHelper(c, common.RoleCommonUser, false)
 	}
 }
 
 func AdminAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
-		authHelper(c, common.RoleAdminUser)
+		authHelper(c, common.RoleAdminUser, true)
 	}
 }
 
 func RootAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
-		authHelper(c, common.RoleRootUser)
+		authHelper(c, common.RoleRootUser, false)
+	}
+}
+
+func adminPermissionForRoute(c *gin.Context) (authz.Permission, bool) {
+	rule, ok := AccessTokenRouteRule(c.Request.Method + " " + c.FullPath())
+	if !ok {
+		return authz.Permission{}, false
+	}
+	if rule.Kind() == "scope" {
+		resource, action, ok := strings.Cut(rule.Scope(), ":")
+		if !ok || resource == "" || action == "" {
+			return authz.Permission{}, false
+		}
+		return authz.Permission{Resource: resource, Action: action}, true
+	}
+	switch {
+	case strings.HasPrefix(c.FullPath(), "/api/ui-deployment"):
+		action := authz.ActionRead
+		if c.Request.Method != http.MethodGet {
+			action = authz.ActionWrite
+		}
+		return authz.Permission{Resource: "ui_deployment", Action: action}, true
+	case strings.HasPrefix(c.FullPath(), "/api/oidc/clients"):
+		action := authz.ActionRead
+		if c.Request.Method != http.MethodGet {
+			action = authz.ActionWrite
+		}
+		return authz.Permission{Resource: "oidc", Action: action}, true
+	default:
+		return authz.Permission{}, false
 	}
 }
 
