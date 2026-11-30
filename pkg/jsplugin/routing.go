@@ -454,6 +454,7 @@ var (
 // decided at admission.
 var reservedRouteNamespaces = []string{
 	"/assets",
+	"/static",
 	"/setup",
 	"/v1/tasks",
 	"/console",
@@ -493,6 +494,7 @@ var reservedRouteNamespaces = []string{
 	"/subscriptions",
 	"/system-info",
 	"/task-plugins",
+	"/ui-deployment",
 	"/usage-logs",
 	"/users",
 	"/wallet",

@@ -72,6 +72,7 @@ func TestAccessAndPanicLogsFollowLogRotation(t *testing.T) {
 	})
 
 	logger.SetupLogger()
+	t.Cleanup(func() { require.NoError(t, logger.CloseLogger()) })
 	router := gin.New()
 	router.Use(PanicRecover())
 	SetUpLogger(router)

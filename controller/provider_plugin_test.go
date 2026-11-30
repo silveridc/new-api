@@ -222,8 +222,13 @@ func TestSubmittedCredentialsAreRejected(t *testing.T) {
 
 func TestChannelKeyShowsCredentialSummaries(t *testing.T) {
 	setupProviderPluginControllerTest(t, "ctl-reveal")
-	line := pluginCredentialLine(t, "ctl-reveal", "secret-token")
-	channel := insertPluginChannel(t, "ctl-reveal", "https://vendor.example", "sk-static\n"+line, true)
+	line, err := (jsplugin.Credential{
+		Plugin: "ctl-reveal", Data: json.RawMessage(`{"token":"secret-token"}`),
+		Headers:   map[string]string{"Authorization": "Bearer secret-token"},
+		AccountID: "acct-reveal", Label: "user@example.com",
+	}).Line()
+	require.NoError(t, err)
+	channel := insertPluginChannel(t, "ctl-reveal", "https://vendor.example", "short\nsk-static-channel-secret\n"+line, true)
 
 	response, raw := callChannelAPI(t, GetChannelKey, http.MethodPost, "/api/channel/key", "", idParam(channel.Id))
 
@@ -235,16 +240,37 @@ func TestChannelKeyShowsCredentialSummaries(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(response.Data, &data))
 	lines := strings.Split(data.Key, "\n")
-	require.Len(t, lines, 2)
-	assert.Equal(t, "sk-static", lines[0])
+	require.Len(t, lines, 3)
+	assert.Equal(t, "short", lines[0])
+	assert.Equal(t, "sk-static-channel-secret", lines[1])
 	var summary map[string]any
-	require.NoError(t, json.Unmarshal([]byte(lines[1]), &summary))
-	assert.Equal(t, map[string]any{"type": "plugin_credential", "plugin": "ctl-reveal", "account_id": "acct-secret-token", "label": "secret-token@example.com", "expires_at": float64(0), "needs_login": false}, summary)
+	require.NoError(t, json.Unmarshal([]byte(lines[2]), &summary))
+	assert.Equal(t, map[string]any{"type": "plugin_credential", "plugin": "ctl-reveal", "account_id": "acct-reveal", "label": "user@example.com", "expires_at": float64(0), "needs_login": false}, summary)
 
-	response, raw = callChannelAPI(t, ManageMultiKeys, http.MethodPost, "/api/channel/multi_key/manage", fmt.Sprintf(`{"channel_id":%d,"action":"get_key_status"}`, channel.Id))
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Set("id", 2)
+	c.Set("role", common.RoleAdminUser)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/channel/multi_key/manage", strings.NewReader(fmt.Sprintf(`{"channel_id":%d,"action":"get_key_status"}`, channel.Id)))
+	c.Request.Header.Set("Content-Type", "application/json")
+	ManageMultiKeys(c)
+	raw = recorder.Body.String()
+	assert.Equal(t, http.StatusOK, recorder.Code, raw)
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	require.True(t, response.Success, raw)
-	assert.Contains(t, raw, `"key_preview":"secret-token@example.com"`)
-	assert.NotContains(t, raw, "Bearer secret-token")
+	var statuses struct {
+		Keys []KeyStatus `json:"keys"`
+	}
+	require.NoError(t, json.Unmarshal(response.Data, &statuses))
+	require.Len(t, statuses.Keys, 3)
+	assert.Equal(t, "********", statuses.Keys[0].KeyPreview)
+	assert.Equal(t, "********", statuses.Keys[1].KeyPreview)
+	assert.Equal(t, "user@example.com", statuses.Keys[2].KeyPreview)
+	assert.NotContains(t, raw, "short")
+	assert.NotContains(t, raw, "sk-static-channel-secret")
+	assert.NotContains(t, raw, "secret-token")
+	assert.NotContains(t, raw, "Bearer")
 }
 
 func TestCopyChannelDropsCredentials(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -76,16 +77,18 @@ func TestDeleteRedemptionBatch(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, logSQL.Close()) })
 			previousDB, previousLogDB := model.DB, model.LOG_DB
 			previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
-			previousRedis := common.RedisEnabled
+			previousRedis, previousMaster := common.RedisEnabled, common.IsMasterNode
 			model.DB, model.LOG_DB = db, logDB
 			common.SetDatabaseTypes(dbType, dbType)
 			common.RedisEnabled = false
+			common.IsMasterNode = true
 			t.Cleanup(func() {
 				model.DB, model.LOG_DB = previousDB, previousLogDB
 				common.SetDatabaseTypes(previousMain, previousLog)
 				common.RedisEnabled = previousRedis
+				common.IsMasterNode = previousMaster
 			})
-			for _, table := range []any{&model.User{}, &model.Redemption{}} {
+			for _, table := range []any{&model.User{}, &model.UserSession{}, &model.Redemption{}, &model.CasbinRule{}, &model.AuthzRole{}} {
 				require.False(t, db.Migrator().HasTable(table), "use an empty test database")
 				require.NoError(t, db.AutoMigrate(table))
 				t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(table)) })
@@ -93,9 +96,10 @@ func TestDeleteRedemptionBatch(t *testing.T) {
 			require.False(t, logDB.Migrator().HasTable(&model.AuditLog{}), "use an empty test log database")
 			require.NoError(t, logDB.AutoMigrate(&model.AuditLog{}))
 			t.Cleanup(func() { require.NoError(t, logDB.Migrator().DropTable(&model.AuditLog{})) })
-			token := "redemption-audit-test-token"
-			admin := model.User{Username: "redemption-audit-admin", Password: "unused", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AccessToken: &token}
+			require.NoError(t, authz.Init(db))
+			admin := model.User{Username: "redemption-audit-admin", Password: "unused", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1}
 			require.NoError(t, db.Create(&admin).Error)
+			_, token := createAccessTokenTestSession(t, admin.Id, "redemption-audit-session")
 			codes := make([]model.Redemption, 16)
 			for index := range codes {
 				codes[index] = model.Redemption{Name: "selected", Key: fmt.Sprintf("%032d", index+1), Quota: 100, Status: common.RedemptionCodeStatusEnabled}
@@ -149,7 +153,7 @@ func TestDeleteRedemptionBatch(t *testing.T) {
 				request := httptest.NewRequest(http.MethodPost, "/api/redemption/batch", bytes.NewReader(payload))
 				request.Header.Set("Authorization", "Bearer "+token)
 				router.ServeHTTP(response, request)
-				assert.Equal(t, http.StatusOK, response.Code)
+				assert.Equal(t, http.StatusOK, response.Code, response.Body.String())
 				var result struct {
 					Success bool  `json:"success"`
 					Data    int64 `json:"data"`

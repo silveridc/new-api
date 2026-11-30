@@ -402,10 +402,13 @@ func markPluginRouteHit(c *gin.Context) {
 func pluginRouteRecovery() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
-			if recover() == nil {
+			recovered := recover()
+			if recovered == nil {
 				return
 			}
-			common.SysError(common.LogText("panic recovered in plugin route"))
+			common.CapturePanic(c.Request.Context(), recovered, "plugin_route")
+			// The panic event is captured above; this only keeps the local line.
+			common.SysLog(common.LogText("panic recovered in plugin route"))
 			if pinnedValue, exists := c.Get(jsplugin.ContextKeyPinnedRoute); exists {
 				if pinned, ok := pinnedValue.(jsplugin.PinnedRoute); ok && pinned.Plugin != nil && pinned.Generation != nil {
 					logger.LogDebug(

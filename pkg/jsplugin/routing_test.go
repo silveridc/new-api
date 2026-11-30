@@ -811,6 +811,16 @@ func TestDeclarativeRouteValidationProtectsNamespacesAndCanonicalSyntax(t *testi
 			expectedError: "reserved namespace /assets",
 		},
 		{
+			name:          "root static assets",
+			route:         Route{Method: "GET", Path: "/static/js/index.js", Type: RouteTypeQuery, Render: "native"},
+			expectedError: "reserved namespace /static",
+		},
+		{
+			name:          "UI deployment page",
+			route:         Route{Method: "GET", Path: "/ui-deployment", Type: RouteTypeQuery, Render: "native"},
+			expectedError: "reserved namespace /ui-deployment",
+		},
+		{
 			name:          "generic task management",
 			route:         Route{Method: "GET", Path: "/v1/tasks/:task_id", Type: RouteTypeQuery, Render: "native"},
 			expectedError: "reserved namespace /v1/tasks",
@@ -1095,7 +1105,7 @@ func TestReservedNamespaceChecksUseSegmentBoundaries(t *testing.T) {
 // TypeSafe 1.2.0 declares /v1/systemone and /typesafe/v1/systemone; the
 // declaration serves it and the copy is not added again.
 func TestPluginKeyAndKeyAddressesAreValidated(t *testing.T) {
-	for _, key := range []string{"api", "v1", "assets", "console"} {
+	for _, key := range []string{"api", "v1", "assets", "static", "console", "ui-deployment"} {
 		meta := Meta{APIVersion: 1, Key: key, Name: "Key", Version: "1.0.0", Author: AuthorMeta{Name: "Test"}, Models: []string{"model"}, FetchMode: "per_task"}
 		require.ErrorContains(t, ValidateV1Meta(meta), "is a reserved path segment", key)
 	}
@@ -1246,7 +1256,7 @@ func routingProtocolExport(name string) string {
 // Every console page is a reserved namespace, so a plugin route cannot
 // answer a reload or a direct visit of the page.
 func TestReservedRouteNamespacesCoverConsolePages(t *testing.T) {
-	entries, err := os.ReadDir("../../web/src/routes/_authenticated")
+	entries, err := os.ReadDir("../../web/default/src/routes/_authenticated")
 	if errors.Is(err, fs.ErrNotExist) {
 		t.Skip("the web sources are not in this tree")
 	}

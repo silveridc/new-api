@@ -2059,7 +2059,8 @@ export function outbound(ctx, req) {
 	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeError).Order("id DESC").First(&errorLog).Error)
 	assert.Zero(t, errorLog.ChannelId)
 	assert.Equal(t, relayTestModel, errorLog.ModelName)
-	assert.Contains(t, errorLog.Content, "Not at the door (code: blocked.door)")
+	assert.Equal(t, "Bad Request (HTTP 400)", errorLog.Content)
+	assert.NotContains(t, errorLog.Content, "Not at the door")
 	assert.JSONEq(t, `[{"plugin":"rp-relay","name":{"en":"Redact"},"stage":"ingress","rejected":{"code":"blocked.door"}}]`,
 		gjson.Get(errorLog.Other, "request_plugins").Raw)
 	assert.Equal(t, "reject", gjson.Get(errorLog.Other, `admin_info.request_plugins.0.action`).Str)

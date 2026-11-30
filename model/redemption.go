@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"strconv"
 
@@ -34,6 +35,7 @@ func GetAllRedemptions(startIdx int, num int) (redemptions []*Redemption, total 
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			common.CapturePanic(context.Background(), r, "db_transaction")
 		}
 	}()
 
@@ -67,6 +69,7 @@ func SearchRedemptions(keyword string, status string, startIdx int, num int) (re
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			common.CapturePanic(context.Background(), r, "db_transaction")
 		}
 	}()
 

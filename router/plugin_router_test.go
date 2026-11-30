@@ -230,25 +230,30 @@ func TestPluginRouteCanCutOffItsClientStream(t *testing.T) {
 
 func TestWebCacheHeadersDoNotLeakOntoPluginRoutes(t *testing.T) {
 	plugin := compileRouterPlugin(t, "cache-owner", "1.0.0", `[
-		{method: "GET", path: "/vendor/status/:task_id", type: "query", render: "native"}
+		{method: "GET", path: "/vendor/status/:task_id", type: "query", render: "native"},
+		{method: "GET", path: "/api/vendor/status/:task_id", type: "query", render: "native"}
 	]`)
 	outer, registry := newPluginRouterTest(t, []*jsplugin.LoadedPlugin{plugin}, testPluginRouteHandlers(
 		func(c *gin.Context, _ *jsplugin.RoutingGeneration, _ jsplugin.RouteBinding) {
 			c.JSON(http.StatusOK, gin.H{"status": "queued"})
 		},
 	))
-	outer.NoRoute(
-		(&pluginRouteDispatcher{registry: registry}).dispatch,
-		middleware.Cache(),
-		func(c *gin.Context) { c.String(http.StatusOK, "fallback") },
-	)
+	SetWebRouter(outer, rootFrontendAssets(), (&pluginRouteDispatcher{registry: registry}).dispatch)
 
-	pluginResponse := performPluginRequest(outer, http.MethodGet, "/vendor/status/task-1")
-	assert.Empty(t, pluginResponse.Header().Get("Cache-Control"))
-	assert.Empty(t, pluginResponse.Header().Get("Cache-Version"))
+	for _, path := range []string{"/vendor/status/task-1", "/api/vendor/status/task-1"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Accept-Encoding", "gzip")
+		response := httptest.NewRecorder()
+		outer.ServeHTTP(response, request)
+		require.Equal(t, http.StatusOK, response.Code, path)
+		assert.JSONEq(t, `{"status":"queued"}`, response.Body.String())
+		assert.Empty(t, response.Header().Get("Cache-Control"))
+		assert.Empty(t, response.Header().Get("Cache-Version"))
+		assert.Empty(t, response.Header().Get("Content-Encoding"))
+	}
 
 	fallbackResponse := performPluginRequest(outer, http.MethodGet, "/unknown")
-	assert.Equal(t, "max-age=604800", fallbackResponse.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-store", fallbackResponse.Header().Get("Cache-Control"))
 	assert.NotEmpty(t, fallbackResponse.Header().Get("Cache-Version"))
 }
 
@@ -1128,36 +1133,63 @@ func TestWebFallbackDoesNotCacheMissingAPIOrAssets(t *testing.T) {
 	page := performPluginRequest(outer, http.MethodGet, "/security")
 	assert.Equal(t, http.StatusOK, page.Code)
 	assert.Equal(t, "dashboard", page.Body.String())
-	assert.Equal(t, "no-cache", page.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-store", page.Header().Get("Cache-Control"))
 }
 
-// 两套界面共存：/next 走新版入口页，其余路径与接口保持原样。
-// 入口页不能交给 http.FileServer，否则 /next 与 /next/ 互指成重定向死循环。
-func TestWebRouterServesBothFrontends(t *testing.T) {
+func TestWebRouterServesSelectedFrontendAtRoot(t *testing.T) {
+	previousDefault, previousAvailable := common.DefaultUiVariant, common.NextUIAvailable
+	t.Cleanup(func() {
+		common.DefaultUiVariant, common.NextUIAvailable = previousDefault, previousAvailable
+	})
+	common.NextUIAvailable = true
+
 	outer := gin.New()
-	SetWebRouter(outer, WebAssets{IndexPage: []byte("classic"), NextIndexPage: []byte("next-ui")}, func(c *gin.Context) { c.Next() })
-	for _, tc := range []struct{ path, index string }{
-		{path: "/next", index: "next-ui"},
-		{path: "/next/keys", index: "next-ui"},
-		{path: "/next/system-settings/billing/model-pricing", index: "next-ui"},
-		{path: "/keys", index: "classic"},
-		{path: "/next/../keys", index: "classic"}, // 入口页按归一后的路径判断
+	assets := rootFrontendAssets()
+	assets.IndexPage, assets.NextIndexPage = []byte("classic"), []byte("next-ui")
+	SetWebRouter(outer, assets, func(c *gin.Context) { c.Next() })
+	for _, variant := range []string{"classic", "next"} {
+		common.DefaultUiVariant = variant
+		for _, path := range []string{"/", "/?aff=code", "/keys", "/console/channel", "/system-settings/billing/model-pricing", "/index.html"} {
+			t.Run(variant+path, func(t *testing.T) {
+				response := performPluginRequest(outer, http.MethodGet, path)
+				require.Equal(t, http.StatusOK, response.Code)
+				want := "classic"
+				if variant == "next" {
+					want = "next-ui"
+				}
+				assert.Equal(t, want, response.Body.String())
+				assert.Empty(t, response.Header().Get("Location"))
+				assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+			})
+		}
+	}
+}
+
+func TestWebRouterMigratesOnlyKnownNextPages(t *testing.T) {
+	outer := gin.New()
+	SetWebRouter(outer, WebAssets{IndexPage: []byte("classic")}, func(c *gin.Context) { c.Next() })
+	for _, tc := range []struct{ path, location string }{
+		{path: "/next", location: "/"},
+		{path: "/next/", location: "/"},
+		{path: "/next/keys?tab=mine&return=https%3A%2F%2Fevil.example", location: "/keys?tab=mine&return=https%3A%2F%2Fevil.example"},
+		{path: "/next/dashboard/overview?group=default", location: "/dashboard/overview?group=default"},
+		{path: "/next/system-settings/billing/model-pricing", location: "/system-settings/billing/model-pricing"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			response := performPluginRequest(outer, http.MethodGet, tc.path)
-			require.Equal(t, http.StatusOK, response.Code)
-			assert.Equal(t, tc.index, response.Body.String())
-			assert.Equal(t, "no-cache", response.Header().Get("Cache-Control"))
+			require.Equal(t, http.StatusFound, response.Code)
+			assert.Equal(t, tc.location, response.Header().Get("Location"))
+			assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
 		})
 	}
 
-	// 新版界面未构建时，/next 沿用根界面兜底页。
-	notBuilt := gin.New()
-	SetWebRouter(notBuilt, WebAssets{IndexPage: []byte("classic")}, func(c *gin.Context) { c.Next() })
-	for _, path := range []string{"/next", "/next/keys"} {
-		response := performPluginRequest(notBuilt, http.MethodGet, path)
-		require.Equal(t, http.StatusOK, response.Code, path)
-		assert.Equal(t, "classic", response.Body.String(), path)
+	for _, path := range []string{"/next/assets/app.abc123def0.js", "/next/static/js/app.abc123def0.js", "/next/index.html", "/next/unknown", "/next//evil.example", "/next/https://evil.example", "/next/../keys"} {
+		t.Run(path, func(t *testing.T) {
+			response := performPluginRequest(outer, http.MethodGet, path)
+			assert.Equal(t, http.StatusNotFound, response.Code)
+			assert.Empty(t, response.Header().Get("Location"))
+			assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
+		})
 	}
 }
 
