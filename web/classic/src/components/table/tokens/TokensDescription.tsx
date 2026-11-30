@@ -22,9 +22,15 @@ import { Typography } from '@douyinfe/semi-ui';
 import { Key } from 'lucide-react';
 import CompactModeToggle from '../../common/ui/CompactModeToggle';
 
+import type { TokensData } from '../../../hooks/tokens/useTokensData';
+
 const { Text } = Typography;
 
-const TokensDescription = ({ compactMode, setCompactMode, t }) => {
+const TokensDescription = ({
+  compactMode,
+  setCompactMode,
+  t,
+}: Pick<TokensData, 'compactMode' | 'setCompactMode' | 't'>) => {
   return (
     <div className='flex flex-col md:flex-row justify-between items-start md:items-center gap-2 w-full'>
       <div className='flex items-center text-blue-500'>

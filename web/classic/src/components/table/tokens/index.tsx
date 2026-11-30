@@ -18,14 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  Notification,
-  Button,
-  Space,
-  Toast,
-  Typography,
-  Select,
-} from '@douyinfe/semi-ui';
+import { Notification, Button, Space, Toast, Select } from '@douyinfe/semi-ui';
 import {
   API,
   showError,
@@ -43,24 +36,39 @@ import { useTokensData } from '../../../hooks/tokens/useTokensData';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 import { createCardProPagination } from '../../../helpers/utils';
 
+import type { TokensData } from '../../../hooks/tokens/useTokensData';
+import type { TokenModelOption } from '../../../types/models-tokens';
+import {
+  readDomainResponse,
+  isDomainRecord,
+} from '../../../types/models-tokens';
+import { readStringList } from '../../../types/users-payments';
+
 function TokensPage() {
   // Define the function first, then pass it into the hook to avoid TDZ errors
-  const openFluentNotificationRef = useRef(null);
-  const openCCSwitchModalRef = useRef(null);
+  const openFluentNotificationRef = useRef<((key: string) => void) | null>(
+    null,
+  );
+  const openCCSwitchModalRef = useRef<((key: string) => void) | null>(null);
   const tokensData = useTokensData(
     (key) => openFluentNotificationRef.current?.(key),
     (key) => openCCSwitchModalRef.current?.(key),
   );
   const isMobile = useIsMobile();
-  const latestRef = useRef({
-    tokens: [],
-    selectedKeys: [],
-    t: (k) => k,
+  const latestRef = useRef<
+    Pick<TokensData, 'tokens' | 'selectedKeys' | 't' | 'fetchTokenKey'> & {
+      selectedModel: string;
+      prefillKey: string;
+    }
+  >({
+    tokens: tokensData.tokens,
+    selectedKeys: tokensData.selectedKeys,
+    t: tokensData.t,
     selectedModel: '',
     prefillKey: '',
-    fetchTokenKey: async () => '',
+    fetchTokenKey: tokensData.fetchTokenKey,
   });
-  const [modelOptions, setModelOptions] = useState([]);
+  const [modelOptions, setModelOptions] = useState<TokenModelOption[]>([]);
   const [selectedModel, setSelectedModel] = useState('');
   const [fluentNoticeOpen, setFluentNoticeOpen] = useState(false);
   const [prefillKey, setPrefillKey] = useState('');
@@ -89,10 +97,10 @@ function TokensPage() {
   const loadModels = async () => {
     try {
       const res = await API.get('/api/user/models');
-      const { success, message, data } = res.data || {};
+      const { success, message, data } = readDomainResponse(res.data);
       if (success) {
         const categories = getModelCategories(tokensData.t);
-        const options = (data || []).map((model) => {
+        const options = readStringList(data).map((model) => {
           let icon = null;
           for (const [key, category] of Object.entries(categories)) {
             if (key !== 'all' && category.filter({ model_name: model })) {
@@ -115,16 +123,16 @@ function TokensPage() {
         showError(tokensData.t(message));
       }
     } catch (e) {
-      showError(e.message || 'Failed to load models');
+      showError(e instanceof Error ? e.message : 'Failed to load models');
     }
   };
 
-  function openFluentNotification(key) {
+  function openFluentNotification(key = '') {
     const { t } = latestRef.current;
     const SUPPRESS_KEY = 'fluent_notify_suppressed';
     if (modelOptions.length === 0) {
       // fire-and-forget; a later effect will refresh the notice content
-      loadModels();
+      void loadModels();
     }
     if (!key && localStorage.getItem(SUPPRESS_KEY) === '1') return;
     const container = document.getElementById('fluent-new-api-container');
@@ -148,11 +156,17 @@ function TokensPage() {
             <Select
               placeholder={t('请选择模型')}
               optionList={modelOptions}
-              onChange={setSelectedModel}
-              filter={selectFilter}
+              onChange={(value) =>
+                setSelectedModel(typeof value === 'string' ? value : '')
+              }
+              filter={(input, option) =>
+                selectFilter(input, {
+                  value: option.value,
+                  label: typeof option.label === 'string' ? option.label : '',
+                })
+              }
               style={{ width: 320 }}
               showClear
-              searchable
               emptyContent={t('暂无数据')}
             />
           </div>
@@ -160,7 +174,9 @@ function TokensPage() {
             <Button
               theme='solid'
               type='primary'
-              onClick={handlePrefillToFluent}
+              onClick={() => {
+                void handlePrefillToFluent();
+              }}
             >
               {t('一键填充到 FluentRead')}
             </Button>
@@ -191,9 +207,9 @@ function TokensPage() {
   // assign after definition so hook callback can call it safely
   openFluentNotificationRef.current = openFluentNotification;
 
-  function openCCSwitchModal(key) {
+  function openCCSwitchModal(key: string) {
     if (modelOptions.length === 0) {
-      loadModels();
+      void loadModels();
     }
     setCCSwitchKey(key || '');
     setCCSwitchVisible(true);
@@ -221,12 +237,13 @@ function TokensPage() {
       return;
     }
 
-    let status = localStorage.getItem('status');
+    const storedStatus = localStorage.getItem('status');
     let serverAddress = '';
-    if (status) {
+    if (storedStatus) {
       try {
-        status = JSON.parse(status);
-        serverAddress = status.server_address || '';
+        const status: unknown = JSON.parse(storedStatus);
+        if (isDomainRecord(status) && typeof status.server_address === 'string')
+          serverAddress = status.server_address;
       } catch (_) {}
     }
     if (!serverAddress) serverAddress = window.location.origin;
@@ -304,8 +321,8 @@ function TokensPage() {
       );
     }
 
-    const isOrContainsTarget = (node) => {
-      if (!(node && node.nodeType === 1)) return false;
+    const isOrContainsTarget = (node: Node) => {
+      if (!(node instanceof Element)) return false;
       if (node.id === 'fluent-new-api-container') return true;
       return (
         typeof node.querySelector === 'function' &&
@@ -428,7 +445,9 @@ function TokensPage() {
           pageSize: tokensData.pageSize,
           total: tokensData.tokenCount,
           onPageChange: tokensData.handlePageChange,
-          onPageSizeChange: tokensData.handlePageSizeChange,
+          onPageSizeChange: (size) => {
+            void tokensData.handlePageSizeChange(size);
+          },
           isMobile: isMobile,
           t: tokensData.t,
         })}

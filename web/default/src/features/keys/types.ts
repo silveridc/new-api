@@ -85,6 +85,9 @@ export interface SearchApiKeysParams {
 }
 
 export interface ApiKeyFormData {
+  key_format?: string
+  key_length?: number
+  key_charset?: 'alphanumeric' | 'hex'
   name: string
   remain_quota: number
   expired_time: number

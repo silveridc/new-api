@@ -20,12 +20,18 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Modal } from '@douyinfe/semi-ui';
 
+import type { TokensData } from '../../../../hooks/tokens/useTokensData';
+
 const DeleteTokensModal = ({
   visible,
   onCancel,
   onConfirm,
   selectedKeys,
   t,
+}: Pick<TokensData, 'selectedKeys' | 't'> & {
+  visible: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
 }) => {
   return (
     <Modal
@@ -33,7 +39,6 @@ const DeleteTokensModal = ({
       visible={visible}
       onCancel={onCancel}
       onOk={onConfirm}
-      type='warning'
     >
       <div>
         {t('确定要删除所选的 {{count}} 个令牌吗？', {

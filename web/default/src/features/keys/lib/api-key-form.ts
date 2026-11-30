@@ -35,6 +35,15 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
   return z
     .object({
       name: z.string().min(1, t('Please enter a name')),
+      key_format: z.string().optional(),
+      key_length: z
+        .number({
+          error: t('Total key length must be an integer between 35 and 128'),
+        })
+        .int(t('Total key length must be an integer between 35 and 128'))
+        .min(35, t('Total key length must be an integer between 35 and 128'))
+        .max(128, t('Total key length must be an integer between 35 and 128')),
+      key_charset: z.enum(['alphanumeric', 'hex']).optional(),
       remain_quota_dollars: z.number().optional(),
       expired_time: z.date().nullable(),
       unlimited_quota: z.boolean(),
@@ -48,6 +57,26 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
       tokenCount: z.number().min(1).optional(),
     })
     .superRefine((data, ctx) => {
+      const format = data.key_format ?? 'sk-{random}'
+      const literal = format.replace('{random}', '')
+      if (
+        !/^sk-[A-Za-z0-9_-]*[{]random[}][A-Za-z0-9_-]*$/.test(format) ||
+        format.length > 128
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['key_format'],
+          message: t(
+            'Use sk- followed by letters, digits, hyphens or underscores and exactly one {random} placeholder'
+          ),
+        })
+      } else if ((data.key_length ?? 51) - literal.length < 32) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['key_length'],
+          message: t('The key must contain at least 32 random characters'),
+        })
+      }
       if (data.group === 'auto') {
         if (
           data.auto_groups_mode === 'custom' &&
@@ -106,6 +135,9 @@ export type ApiKeyFormValues = z.infer<ReturnType<typeof getApiKeyFormSchema>>
 
 export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
   name: '',
+  key_format: 'sk-{random}',
+  key_length: 51,
+  key_charset: 'alphanumeric',
   remain_quota_dollars: 10,
   expired_time: null,
   unlimited_quota: true,
@@ -139,9 +171,17 @@ export function getApiKeyFormDefaultValues(
  * Transform form data to API payload
  */
 export function transformFormDataToPayload(
-  data: ApiKeyFormValues
+  data: ApiKeyFormValues,
+  includeKeyOptions = true
 ): ApiKeyFormData {
   return {
+    ...(includeKeyOptions
+      ? {
+          key_format: data.key_format ?? 'sk-{random}',
+          key_length: data.key_length ?? 51,
+          key_charset: data.key_charset ?? 'alphanumeric',
+        }
+      : {}),
     name: data.name,
     remain_quota: data.unlimited_quota
       ? 0
@@ -180,6 +220,7 @@ export function transformApiKeyToFormDefaults(
 
   return {
     name: apiKey.name,
+    key_length: 51,
     remain_quota_dollars: apiKey.unlimited_quota
       ? 0
       : quotaUnitsToDollars(apiKey.remain_quota),

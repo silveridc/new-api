@@ -45,7 +45,6 @@ import {
   Form,
   Col,
   Row,
-  InputNumber,
 } from '@douyinfe/semi-ui';
 import {
   IconCreditCard,
@@ -64,25 +63,47 @@ import {
   DEFAULT_MAX_TOKEN_AUTO_GROUPS,
 } from '../../../../services/tokenAutoGroups';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  EditingToken,
+  TokenFormValues,
+  TokenMutationDTO,
+  TokenGroupOption,
+  TokenModelOption,
+  TokenAutoGroupValue,
+} from '../../../../types/models-tokens';
+import {
+  readDomainResponse,
+  isTokenDTO,
+  readTokenGroups,
+} from '../../../../types/models-tokens';
+import { readStringList } from '../../../../types/users-payments';
+interface EditTokenModalProps {
+  editingToken: EditingToken;
+  visiable: boolean;
+  handleClose: () => void;
+  refresh: () => void | Promise<void>;
+}
+
 const { Text, Title } = Typography;
 
-const EditTokenModal = (props) => {
+const EditTokenModal = (props: EditTokenModalProps) => {
   const { t } = useTranslation();
-  const [statusState, statusDispatch] = useContext(StatusContext);
+  const [statusState, _statusDispatch] = useContext(StatusContext);
   const [loading, setLoading] = useState(false);
   const isMobile = useIsMobile();
-  const formApiRef = useRef(null);
-  const [models, setModels] = useState([]);
-  const [groups, setGroups] = useState([]);
+  const formApiRef = useRef<FormApi<TokenFormValues> | null>(null);
+  const [models, setModels] = useState<TokenModelOption[]>([]);
+  const [groups, setGroups] = useState<TokenGroupOption[]>([]);
   // 令牌 Auto 分组：全局顺序（名称）、单令牌上限，以及本令牌的编辑态
   // （mode: inherit 继承全局 / custom 自定义链；groups 为自定义时的有序分组）。
   // 用组件态而非表单字段承载——Semi setValues(isOverride=false) 不会把
   // 未注册为 Form.Field 的键写进 formState，故这两项不走表单。
-  const [autoGroupOrder, setAutoGroupOrder] = useState([]);
+  const [autoGroupOrder, setAutoGroupOrder] = useState<string[]>([]);
   const [autoGroupMaxCount, setAutoGroupMaxCount] = useState(
     DEFAULT_MAX_TOKEN_AUTO_GROUPS,
   );
-  const [autoGroupsForm, setAutoGroupsForm] = useState({
+  const [autoGroupsForm, setAutoGroupsForm] = useState<TokenAutoGroupValue>({
     mode: 'inherit',
     groups: [],
   });
@@ -96,8 +117,11 @@ const EditTokenModal = (props) => {
   const [showQuotaInput, setShowQuotaInput] = useState(false);
   const isEdit = props.editingToken.id !== undefined;
 
-  const getInitValues = () => ({
+  const getInitValues = (): TokenFormValues => ({
     name: '',
+    key_format: 'sk-{random}',
+    key_length: 51,
+    key_charset: 'alphanumeric',
     remain_quota: 0,
     remain_amount: 0,
     expired_time: -1,
@@ -114,8 +138,13 @@ const EditTokenModal = (props) => {
     props.handleClose();
   };
 
-  const setExpiredTime = (month, day, hour, minute) => {
-    let now = new Date();
+  const setExpiredTime = (
+    month: number,
+    day: number,
+    hour: number,
+    minute: number,
+  ) => {
+    const now = new Date();
     let timestamp = now.getTime() / 1000;
     let seconds = month * 30 * 24 * 60 * 60;
     seconds += day * 24 * 60 * 60;
@@ -131,11 +160,11 @@ const EditTokenModal = (props) => {
   };
 
   const loadModels = async () => {
-    let res = await API.get(`/api/user/models`);
-    const { success, message, data } = res.data;
+    const res = await API.get(`/api/user/models`);
+    const { success, message, data } = readDomainResponse(res.data);
     if (success) {
       const categories = getModelCategories(t);
-      let localModelOptions = data.map((model) => {
+      const localModelOptions = readStringList(data).map((model) => {
         let icon = null;
         for (const [key, category] of Object.entries(categories)) {
           if (key !== 'all' && category.filter({ model_name: model })) {
@@ -160,17 +189,19 @@ const EditTokenModal = (props) => {
   };
 
   const loadGroups = async () => {
-    let res = await API.get(`/api/user/self/groups`);
-    const { success, message, data } = res.data;
+    const res = await API.get(`/api/user/self/groups`);
+    const { success, message, data } = readDomainResponse(res.data);
     if (success) {
-      let localGroupOptions = Object.entries(data).map(([group, info]) => ({
-        label: info.desc,
-        value: group,
-        ratio: info.ratio,
-      }));
+      const localGroupOptions = Object.entries(readTokenGroups(data)).map(
+        ([group, info]) => ({
+          label: info.desc,
+          value: group,
+          ratio: info.ratio,
+        }),
+      );
       if (statusState?.status?.default_use_auto_group) {
         if (localGroupOptions.some((group) => group.value === 'auto')) {
-          localGroupOptions.sort((a, b) => (a.value === 'auto' ? -1 : 1));
+          localGroupOptions.sort((a, _b) => (a.value === 'auto' ? -1 : 1));
         }
       }
       setGroups(localGroupOptions);
@@ -195,20 +226,20 @@ const EditTokenModal = (props) => {
 
   const loadToken = async () => {
     setLoading(true);
-    let res = await API.get(`/api/token/${props.editingToken.id}`);
-    const { success, message, data } = res.data;
+    const res = await API.get(`/api/token/${props.editingToken.id}`);
+    const { success, message, data } = readDomainResponse(res.data);
     if (success) {
-      if (data.expired_time !== -1) {
-        data.expired_time = timestamp2string(data.expired_time);
-      }
-      if (data.model_limits !== '') {
-        data.model_limits = data.model_limits.split(',');
-      } else {
-        data.model_limits = [];
-      }
-      data.remain_amount = Number(
-        quotaToDisplayAmount(data.remain_quota || 0).toFixed(6),
-      );
+      if (!isTokenDTO(data)) throw new Error('Invalid token');
+      const formData: TokenFormValues = {
+        ...getInitValues(),
+        ...data,
+        expired_time:
+          data.expired_time === -1 ? -1 : timestamp2string(data.expired_time),
+        model_limits: data.model_limits ? data.model_limits.split(',') : [],
+        remain_amount: Number(
+          quotaToDisplayAmount(data.remain_quota || 0).toFixed(6),
+        ),
+      };
       // 由后端 auto_groups 推导本令牌的 Auto 分组编辑态（组件态，非表单字段）。
       // groups 未加载完时 availableNames 为空，deriveTokenAutoGroupsForm 会跳过
       // 可选性过滤、不误删，避免与 loadGroups 的加载竞态。
@@ -225,7 +256,7 @@ const EditTokenModal = (props) => {
         groups: derived.auto_groups,
       });
       if (formApiRef.current) {
-        formApiRef.current.setValues({ ...getInitValues(), ...data });
+        formApiRef.current.setValues(formData);
       }
     } else {
       showError(message);
@@ -239,15 +270,15 @@ const EditTokenModal = (props) => {
         formApiRef.current.setValues(getInitValues());
       }
     }
-    loadModels();
-    loadGroups();
-    loadAutoGroups();
+    void loadModels();
+    void loadGroups();
+    void loadAutoGroups();
   }, [props.editingToken.id]);
 
   useEffect(() => {
     if (props.visiable) {
       if (isEdit) {
-        loadToken();
+        void loadToken();
       } else {
         setAutoGroupsForm({ mode: 'inherit', groups: [] });
         formApiRef.current?.setValues(getInitValues());
@@ -270,9 +301,8 @@ const EditTokenModal = (props) => {
     return result;
   };
 
-  const submit = async (values) => {
+  const submit = async (values: TokenFormValues) => {
     setLoading(true);
-    // 自定义 Auto 分组却一个都没选：等价于“什么都不做”，提示用户显式选择或恢复全局
     if (
       values.group === 'auto' &&
       autoGroupsForm.mode === 'custom' &&
@@ -282,94 +312,81 @@ const EditTokenModal = (props) => {
       setLoading(false);
       return;
     }
-    if (isEdit) {
-      let { tokenCount: _tc, ...localInputs } = values;
-      // auto_groups 由组件态派生（group 非 auto 或继承模式时为 []，即清除/继承）
-      localInputs.auto_groups = buildTokenAutoGroupsPayload({
-        group: values.group,
-        auto_groups_mode: autoGroupsForm.mode,
-        auto_groups: autoGroupsForm.groups,
-      });
-      localInputs.remain_quota = localInputs.unlimited_quota
-        ? 0
-        : displayAmountToQuota(localInputs.remain_amount);
-      if (!localInputs.unlimited_quota && localInputs.remain_quota <= 0) {
-        showError(t('请输入金额'));
+    const {
+      tokenCount,
+      expired_time,
+      model_limits,
+      key_format,
+      key_length,
+      key_charset,
+      ...formValues
+    } = values;
+    const remainQuota = values.unlimited_quota
+      ? 0
+      : displayAmountToQuota(values.remain_amount);
+    if (!values.unlimited_quota && remainQuota <= 0) {
+      showError(t('请输入金额'));
+      setLoading(false);
+      return;
+    }
+    let expiredTime = -1;
+    if (expired_time !== -1) {
+      const time =
+        expired_time instanceof Date
+          ? expired_time.getTime()
+          : Date.parse(String(expired_time));
+      if (isNaN(time)) {
+        showError(t('过期时间格式错误！'));
         setLoading(false);
         return;
       }
-      if (localInputs.expired_time !== -1) {
-        let time = Date.parse(localInputs.expired_time);
-        if (isNaN(time)) {
-          showError(t('过期时间格式错误！'));
-          setLoading(false);
-          return;
-        }
-        localInputs.expired_time = Math.ceil(time / 1000);
-      }
-      localInputs.model_limits = localInputs.model_limits.join(',');
-      localInputs.model_limits_enabled = localInputs.model_limits.length > 0;
-      let res = await API.put(`/api/token/`, {
-        ...localInputs,
-        id: parseInt(props.editingToken.id),
+      expiredTime = Math.ceil(time / 1000);
+    }
+    const payload: TokenMutationDTO = {
+      ...formValues,
+      ...(!isEdit ? { key_format, key_length, key_charset } : {}),
+      auto_groups: buildTokenAutoGroupsPayload({
+        group: values.group,
+        auto_groups_mode: autoGroupsForm.mode,
+        auto_groups: autoGroupsForm.groups,
+      }),
+      remain_quota: remainQuota,
+      expired_time: expiredTime,
+      model_limits: model_limits.join(','),
+      model_limits_enabled: model_limits.join(',').length > 0,
+    };
+    if (isEdit) {
+      const res = await API.put('/api/token/', {
+        ...payload,
+        id: Number(props.editingToken.id),
       });
-      const { success, message } = res.data;
+      const { success, message } = readDomainResponse(res.data);
       if (success) {
         showSuccess(t('令牌更新成功！'));
-        props.refresh();
+        void props.refresh();
         props.handleClose();
-      } else {
-        showError(t(message));
-      }
+      } else showError(t(message));
     } else {
-      const count = parseInt(values.tokenCount, 10) || 1;
+      const count = parseInt(String(tokenCount), 10) || 1;
       let successCount = 0;
       for (let i = 0; i < count; i++) {
-        let { tokenCount: _tc, ...localInputs } = values;
-        localInputs.auto_groups = buildTokenAutoGroupsPayload({
-          group: values.group,
-          auto_groups_mode: autoGroupsForm.mode,
-          auto_groups: autoGroupsForm.groups,
-        });
         const baseName =
           values.name.trim() === '' ? 'default' : values.name.trim();
-        if (i !== 0 || values.name.trim() === '') {
-          localInputs.name = `${baseName}-${generateRandomSuffix()}`;
-        } else {
-          localInputs.name = baseName;
-        }
-        localInputs.remain_quota = localInputs.unlimited_quota
-          ? 0
-          : displayAmountToQuota(localInputs.remain_amount);
-        if (!localInputs.unlimited_quota && localInputs.remain_quota <= 0) {
-          showError(t('请输入金额'));
-          setLoading(false);
-          break;
-        }
-
-        if (localInputs.expired_time !== -1) {
-          let time = Date.parse(localInputs.expired_time);
-          if (isNaN(time)) {
-            showError(t('过期时间格式错误！'));
-            setLoading(false);
-            break;
-          }
-          localInputs.expired_time = Math.ceil(time / 1000);
-        }
-        localInputs.model_limits = localInputs.model_limits.join(',');
-        localInputs.model_limits_enabled = localInputs.model_limits.length > 0;
-        let res = await API.post(`/api/token/`, localInputs);
-        const { success, message } = res.data;
-        if (success) {
-          successCount++;
-        } else {
+        const name =
+          i !== 0 || values.name.trim() === ''
+            ? `${baseName}-${generateRandomSuffix()}`
+            : baseName;
+        const res = await API.post('/api/token/', { ...payload, name });
+        const { success, message } = readDomainResponse(res.data);
+        if (success) successCount++;
+        else {
           showError(t(message));
           break;
         }
       }
       if (successCount > 0) {
         showSuccess(t('令牌创建成功，请在列表页面点击复制获取令牌！'));
-        props.refresh();
+        void props.refresh();
         props.handleClose();
       }
     }
@@ -427,11 +444,13 @@ const EditTokenModal = (props) => {
       onCancel={() => handleCancel()}
     >
       <Spin spinning={loading}>
-        <Form
+        <Form<TokenFormValues>
           key={isEdit ? 'edit' : 'new'}
           initValues={getInitValues()}
           getFormApi={(api) => (formApiRef.current = api)}
-          onSubmit={submit}
+          onSubmit={(values) => {
+            void submit(values);
+          }}
         >
           {({ values }) => (
             <div className='p-2'>
@@ -439,7 +458,7 @@ const EditTokenModal = (props) => {
               <Card className='!rounded-2xl shadow-sm border-0'>
                 <div className='flex items-center mb-2'>
                   <Avatar size='small' color='blue' className='mr-2 shadow-md'>
-                    <IconKey size={16} />
+                    <IconKey size='default' />
                   </Avatar>
                   <div>
                     <Text className='text-lg font-medium'>{t('基本信息')}</Text>
@@ -458,6 +477,85 @@ const EditTokenModal = (props) => {
                       showClear
                     />
                   </Col>
+                  {!isEdit && (
+                    <>
+                      <Col span={24}>
+                        <Form.Input
+                          field='key_format'
+                          label={t('Key format')}
+                          maxLength={128}
+                          spellCheck={false}
+                          autoCapitalize='none'
+                          extraText={t(
+                            'Use {random} for the securely generated part, for example sk-team-{random}-prod',
+                          )}
+                          rules={[
+                            {
+                              required: true,
+                              pattern:
+                                /^sk-[A-Za-z0-9_-]*[{]random[}][A-Za-z0-9_-]*$/,
+                              message: t(
+                                'Use sk- followed by letters, digits, hyphens or underscores and exactly one {random} placeholder',
+                              ),
+                            },
+                          ]}
+                        />
+                      </Col>
+                      <Col span={24}>
+                        <Form.InputNumber
+                          field='key_length'
+                          label={t('Total key length')}
+                          min={35}
+                          max={128}
+                          step={1}
+                          style={{ width: '100%' }}
+                          extraText={t(
+                            'Length includes sk- and fixed text. At least 32 characters must be random.',
+                          )}
+                          rules={[
+                            {
+                              validator: (_rule, value: number) =>
+                                Number.isInteger(value) &&
+                                value >= 35 &&
+                                value <= 128,
+                              message: t(
+                                'Total key length must be an integer between 35 and 128',
+                              ),
+                            },
+                            {
+                              validator: (_rule, value: number) =>
+                                value -
+                                  (values.key_format ?? 'sk-{random}').replace(
+                                    '{random}',
+                                    '',
+                                  ).length >=
+                                32,
+                              message: t(
+                                'The key must contain at least 32 random characters',
+                              ),
+                            },
+                          ]}
+                        />
+                      </Col>
+                      <Col span={24}>
+                        <Form.Select
+                          field='key_charset'
+                          label={t('Random character set')}
+                          style={{ width: '100%' }}
+                          optionList={[
+                            {
+                              value: 'alphanumeric',
+                              label: t('Letters and digits'),
+                            },
+                            {
+                              value: 'hex',
+                              label: t('Hexadecimal (0-9, a-f)'),
+                            },
+                          ]}
+                        />
+                      </Col>
+                    </>
+                  )}
                   <Col span={24}>
                     {groups.length > 0 ? (
                       <Form.Select
@@ -469,7 +567,8 @@ const EditTokenModal = (props) => {
                         filter={(input, option) => {
                           const q = input.toLowerCase();
                           return (
-                            option.value?.toLowerCase().includes(q) ||
+                            (typeof option.value === 'string' &&
+                              option.value.toLowerCase().includes(q)) ||
                             (typeof option.label === 'string' &&
                               option.label.toLowerCase().includes(q))
                           );
@@ -479,6 +578,7 @@ const EditTokenModal = (props) => {
                       />
                     ) : (
                       <Form.Select
+                        field='group'
                         placeholder={t('管理员未设置用户可选分组')}
                         disabled
                         label={t('令牌分组')}
@@ -532,17 +632,27 @@ const EditTokenModal = (props) => {
                       rules={[
                         { required: true, message: t('请选择过期时间') },
                         {
-                          validator: (rule, value) => {
+                          asyncValidator: (_rule, value: unknown) => {
                             // 允许 -1 表示永不过期，也允许空值在必填校验时被拦截
                             if (value === -1 || !value)
                               return Promise.resolve();
-                            const time = Date.parse(value);
+                            const time =
+                              value instanceof Date
+                                ? value.getTime()
+                                : Date.parse(
+                                    typeof value === 'string' ||
+                                      typeof value === 'number'
+                                      ? String(value)
+                                      : '',
+                                  );
                             if (isNaN(time)) {
-                              return Promise.reject(t('过期时间格式错误！'));
+                              return Promise.reject(
+                                new Error(t('过期时间格式错误！')),
+                              );
                             }
                             if (time <= Date.now()) {
                               return Promise.reject(
-                                t('过期时间不能早于当前时间！'),
+                                new Error(t('过期时间不能早于当前时间！')),
                               );
                             }
                             return Promise.resolve();
@@ -608,7 +718,7 @@ const EditTokenModal = (props) => {
               <Card className='!rounded-2xl shadow-sm border-0'>
                 <div className='flex items-center mb-2'>
                   <Avatar size='small' color='green' className='mr-2 shadow-md'>
-                    <IconCreditCard size={16} />
+                    <IconCreditCard size='default' />
                   </Avatar>
                   <div>
                     <Text className='text-lg font-medium'>{t('额度设置')}</Text>
@@ -700,7 +810,7 @@ const EditTokenModal = (props) => {
                     color='purple'
                     className='mr-2 shadow-md'
                   >
-                    <IconLink size={16} />
+                    <IconLink size='default' />
                   </Avatar>
                   <div>
                     <Text className='text-lg font-medium'>{t('访问限制')}</Text>
@@ -720,7 +830,15 @@ const EditTokenModal = (props) => {
                       multiple
                       optionList={models}
                       extraText={t('非必要，不建议启用模型限制')}
-                      filter={selectFilter}
+                      filter={(input, option) =>
+                        selectFilter(input, {
+                          value: option.value,
+                          label:
+                            typeof option.label === 'string'
+                              ? option.label
+                              : '',
+                        })
+                      }
                       autoClearSearchValue={false}
                       searchPosition='dropdown'
                       showClear

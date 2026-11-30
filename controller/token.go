@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -34,6 +35,9 @@ func (input *tokenAutoGroupsInput) UnmarshalJSON(data []byte) error {
 
 type tokenRequest struct {
 	model.Token
+	KeyFormat  string               `json:"key_format"`
+	KeyLength  *int                 `json:"key_length"`
+	KeyCharset string               `json:"key_charset"`
 	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
 	// 指针区分“未传”和显式 false：新建时未传即开启，更新时未传则保留原值。
 	AllowUserQuotaQuery *bool `json:"allow_user_quota_query"`
@@ -341,10 +345,19 @@ func AddToken(c *gin.Context) {
 		token.CrossGroupRetry = false
 		_ = token.SetAutoGroups(nil)
 	}
-	key, err := common.GenerateKey()
+	keyLength := 51
+	if request.KeyLength != nil {
+		keyLength = *request.KeyLength
+	}
+	key, err := common.GenerateTokenKey(request.KeyFormat, keyLength, request.KeyCharset)
 	if err != nil {
-		common.ApiErrorT(c, "Failed to generate token")
-		common.SysLog(common.LogText("failed to generate token key: %s", err.Error()))
+		var validationError *common.Message
+		if errors.As(err, &validationError) {
+			common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		} else {
+			common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to generate token"))
+			common.SysLog(common.LogText("failed to generate token key: %s", err.Error()))
+		}
 		return
 	}
 	cleanToken := model.Token{

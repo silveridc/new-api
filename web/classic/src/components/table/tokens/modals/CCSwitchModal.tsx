@@ -29,6 +29,9 @@ import {
 import { useTranslation } from 'react-i18next';
 import { selectFilter } from '../../../../helpers';
 
+import type { TokenModelOption } from '../../../../types/models-tokens';
+import { isDomainRecord } from '../../../../types/models-tokens';
+type SwitchApp = 'claude' | 'codex' | 'gemini';
 const APP_CONFIGS = {
   claude: {
     label: 'Claude',
@@ -56,14 +59,24 @@ function getServerAddress() {
   try {
     const raw = localStorage.getItem('status');
     if (raw) {
-      const status = JSON.parse(raw);
-      if (status.server_address) return status.server_address;
+      const status: unknown = JSON.parse(raw);
+      if (
+        isDomainRecord(status) &&
+        typeof status.server_address === 'string' &&
+        status.server_address
+      )
+        return status.server_address;
     }
   } catch (_) {}
   return window.location.origin;
 }
 
-function buildCCSwitchURL(app, name, models, apiKey) {
+function buildCCSwitchURL(
+  app: SwitchApp,
+  name: string,
+  models: Record<string, string>,
+  apiKey: string,
+) {
   const serverAddress = getServerAddress();
   const endpoint = app === 'codex' ? serverAddress + '/v1' : serverAddress;
   const params = new URLSearchParams();
@@ -85,11 +98,16 @@ export default function CCSwitchModal({
   onClose,
   tokenKey,
   modelOptions,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  tokenKey: string;
+  modelOptions: TokenModelOption[];
 }) {
   const { t } = useTranslation();
-  const [app, setApp] = useState('claude');
+  const [app, setApp] = useState<SwitchApp>('claude');
   const [name, setName] = useState(APP_CONFIGS.claude.defaultName);
-  const [models, setModels] = useState({});
+  const [models, setModels] = useState<Record<string, string>>({});
 
   const currentConfig = APP_CONFIGS[app];
 
@@ -101,14 +119,18 @@ export default function CCSwitchModal({
     }
   }, [visible]);
 
-  const handleAppChange = (val) => {
+  const handleAppChange = (val: unknown) => {
+    if (val !== 'claude' && val !== 'codex' && val !== 'gemini') return;
     setApp(val);
     setName(APP_CONFIGS[val].defaultName);
     setModels({});
   };
 
-  const handleModelChange = (field, value) => {
-    setModels((prev) => ({ ...prev, [field]: value }));
+  const handleModelChange = (field: string, value: unknown) => {
+    setModels((prev) => ({
+      ...prev,
+      [field]: typeof value === 'string' ? value : '',
+    }));
   };
 
   const handleSubmit = () => {
@@ -180,10 +202,14 @@ export default function CCSwitchModal({
               optionList={modelOptions}
               value={models[field.key] || undefined}
               onChange={(val) => handleModelChange(field.key, val)}
-              filter={selectFilter}
+              filter={(input, option) =>
+                selectFilter(input, {
+                  value: option.value,
+                  label: typeof option.label === 'string' ? option.label : '',
+                })
+              }
               style={{ width: '100%' }}
               showClear
-              searchable
               emptyContent={t('暂无数据')}
             />
           </div>

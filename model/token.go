@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 type Token struct {
@@ -291,7 +292,9 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 		// Don't return error - fall through to DB
 	}
 	token = &Token{}
-	if err = DB.Where(commonKeyCol+" = ?", key).First(token).Error; err != nil {
+	// Lookup predicates contain usable credentials. Suppress SQL tracing for
+	// this query, including expected misses while resolving channel suffixes.
+	if err = DB.Session(&gorm.Session{Logger: gormlogger.Discard}).Where(commonKeyCol+" = ?", key).First(token).Error; err != nil {
 		return nil, err
 	}
 	if common.RedisEnabled {
@@ -306,7 +309,7 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 
 func (token *Token) Insert() error {
 	var err error
-	err = DB.Create(token).Error
+	err = DB.Session(&gorm.Session{Logger: gormlogger.Discard}).Create(token).Error
 	return err
 }
 

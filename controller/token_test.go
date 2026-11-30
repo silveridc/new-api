@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +18,11 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -27,6 +31,7 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 type tokenAPIResponse struct {
@@ -589,6 +594,204 @@ func TestGetTokenKeyRequiresOwnershipAndReturnsFullKey(t *testing.T) {
 	}
 }
 
+func TestTokenCustomKeyGeneration(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options map[string]any
+		length  int
+		prefix  string
+		suffix  string
+		invalid bool
+	}{
+		{name: "legacy defaults", length: 51, prefix: "sk-"},
+		{name: "custom template", options: map[string]any{"key_format": "sk-team-{random}-prod", "key_length": 64}, length: 64, prefix: "sk-team-", suffix: "-prod"},
+		{name: "hexadecimal", options: map[string]any{"key_charset": "hex", "key_length": 35}, length: 35, prefix: "sk-"},
+		{name: "maximum length", options: map[string]any{"key_length": 128}, length: 128, prefix: "sk-"},
+		{name: "missing placeholder", options: map[string]any{"key_format": "sk-fixed"}, invalid: true},
+		{name: "multiple placeholders", options: map[string]any{"key_format": "sk-{random}_{random}"}, invalid: true},
+		{name: "wrong prefix", options: map[string]any{"key_format": "nap_{random}"}, invalid: true},
+		{name: "invalid character", options: map[string]any{"key_format": "sk-team/{random}"}, invalid: true},
+		{name: "too short", options: map[string]any{"key_length": 34}, invalid: true},
+		{name: "explicit zero", options: map[string]any{"key_length": 0}, invalid: true},
+		{name: "too long", options: map[string]any{"key_length": 129}, invalid: true},
+		{name: "insufficient random characters", options: map[string]any{"key_format": "sk-project-{random}", "key_length": 35}, invalid: true},
+		{name: "unknown charset", options: map[string]any{"key_charset": "digits"}, invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupTokenControllerTestDB(t)
+			body := map[string]any{"name": "custom-key", "expired_time": -1, "unlimited_quota": true}
+			var queryLogs bytes.Buffer
+			db.Logger = gormlogger.New(log.New(&queryLogs, "", 0), gormlogger.Config{LogLevel: gormlogger.Info})
+			maps.Copy(body, tc.options)
+			ctx, recorder := newAuthenticatedContext(t, http.MethodPost, "/api/token/", body, 1)
+			AddToken(ctx)
+			response := decodeAPIResponse(t, recorder)
+			if tc.invalid {
+				assert.Equal(t, http.StatusBadRequest, recorder.Code)
+				assert.False(t, response.Success)
+				var count int64
+				require.NoError(t, db.Model(&model.Token{}).Count(&count).Error)
+				assert.Zero(t, count)
+				return
+			}
+			require.True(t, response.Success, response.Message)
+			var token model.Token
+			require.NoError(t, db.First(&token).Error)
+			fullKey := "sk-" + token.Key
+			assert.NotContains(t, queryLogs.String(), token.Key, "token creation must not write usable keys to SQL logs")
+			assert.Len(t, fullKey, tc.length)
+			assert.True(t, strings.HasPrefix(fullKey, tc.prefix), fullKey)
+			assert.True(t, strings.HasSuffix(fullKey, tc.suffix), fullKey)
+			randomPart := strings.TrimSuffix(strings.TrimPrefix(fullKey, tc.prefix), tc.suffix)
+			pattern := `^[A-Za-z0-9]+$`
+			if tc.options["key_charset"] == "hex" {
+				pattern = `^[0-9a-f]+$`
+			}
+			assert.Regexp(t, pattern, randomPart)
+			assert.NotContains(t, recorder.Body.String(), token.Key)
+		})
+	}
+}
+
+func TestCustomTokenKeysAuthenticateWithoutBypassingChannelRestrictions(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	db := setupTokenControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.User{}))
+	t.Setenv("LOG_SQL_DSN", "")
+	require.NoError(t, model.InitLogDB())
+	user := &model.User{Username: "custom-key-owner", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "custom-key-owner"}
+	require.NoError(t, db.Create(user).Error)
+	token := seedToken(t, db, user.Id, "custom", "team-"+strings.Repeat("a", 32)+"-7")
+	router := gin.New()
+	protected := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"token_id": c.GetInt("token_id")}) }
+	router.GET("/v1/models", middleware.TokenAuth(), protected)
+	router.GET("/v1/messages", middleware.TokenAuth(), protected)
+	router.GET("/v1beta/models", middleware.TokenAuth(), protected)
+	router.GET("/v1/responses", middleware.TokenAuth(), protected)
+	router.GET("/mj/test", middleware.TokenAuth(), protected)
+	router.GET("/api/usage/token/", middleware.TokenAuthReadOnly(), protected)
+	for _, path := range []string{"/v1/models", "/api/usage/token/"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Authorization", "Bearer sk-"+token.Key)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		assert.JSONEq(t, fmt.Sprintf(`{"token_id":%d}`, token.Id), response.Body.String())
+	}
+	request := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	request.Header.Set("Authorization", "Bearer sk-"+token.Key+"-7")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
+	for _, protocol := range []struct{ path, header, prefix string }{
+		{"/v1/messages", "x-api-key", ""},
+		{"/v1beta/models", "x-goog-api-key", ""},
+		{"/v1/responses", "Sec-WebSocket-Protocol", "openai-insecure-api-key."},
+		{"/mj/test", "mj-api-secret", ""},
+	} {
+		request := httptest.NewRequest(http.MethodGet, protocol.path, nil)
+		request.Header.Set(protocol.header, protocol.prefix+"sk-"+token.Key)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		assert.Equal(t, http.StatusOK, response.Code, protocol.header, response.Body.String())
+	}
+	admin := &model.User{Username: "custom-key-admin", Password: "placeholder", Role: common.RoleRootUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "custom-key-admin"}
+	require.NoError(t, db.Create(admin).Error)
+	adminToken := seedToken(t, db, admin.Id, "admin-custom", "team-"+strings.Repeat("b", 32)+"-prod")
+	router.GET("/pinned", middleware.TokenAuth(), func(c *gin.Context) {
+		pins := service.GetChannelConstraints(c).Pins
+		require.Len(t, pins, 1)
+		assert.Equal(t, 7, pins[0].ChannelId)
+		assert.Equal(t, adminToken.Key, c.GetString("token_key"))
+		c.Status(http.StatusNoContent)
+	})
+	request = httptest.NewRequest(http.MethodGet, "/pinned", nil)
+	request.Header.Set("Authorization", "Bearer sk-"+adminToken.Key+"-7")
+	response = httptest.NewRecorder()
+	var queryLogs bytes.Buffer
+	db.Logger = gormlogger.New(log.New(&queryLogs, "", 0), gormlogger.Config{LogLevel: gormlogger.Info})
+	router.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	assert.NotContains(t, queryLogs.String(), adminToken.Key, "credential lookups must not write usable keys to SQL logs")
+}
+
+func TestCustomTokenExactMatchDoesNotFallBackToPrefix(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	for _, status := range []int{common.TokenStatusDisabled, common.TokenStatusExpired, common.TokenStatusExhausted} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			db := setupTokenControllerTestDB(t)
+			require.NoError(t, db.AutoMigrate(&model.User{}))
+			t.Setenv("LOG_SQL_DSN", "")
+			require.NoError(t, model.InitLogDB())
+			user := &model.User{Username: "exact-key-owner", Password: "placeholder", Role: common.RoleRootUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "exact-key-owner"}
+			require.NoError(t, db.Create(user).Error)
+			base := seedToken(t, db, user.Id, "base", strings.Repeat("a", 32))
+			custom := seedToken(t, db, user.Id, "custom", base.Key+"-7")
+			require.NoError(t, db.Model(custom).Update("status", status).Error)
+			router := gin.New()
+			router.GET("/v1/models", middleware.TokenAuth(), func(c *gin.Context) { c.Status(http.StatusOK) })
+			router.GET("/api/usage/token/", middleware.TokenAuthReadOnly(), func(c *gin.Context) {
+				c.JSON(http.StatusOK, gin.H{"token_id": c.GetInt("token_id")})
+			})
+			for _, path := range []string{"/v1/models", "/api/usage/token/"} {
+				request := httptest.NewRequest(http.MethodGet, path, nil)
+				request.Header.Set("Authorization", "Bearer sk-"+custom.Key)
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				if path == "/api/usage/token/" && status != common.TokenStatusDisabled {
+					require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+					assert.JSONEq(t, fmt.Sprintf(`{"token_id":%d}`, custom.Id), response.Body.String())
+				} else {
+					assert.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func TestCustomTokenPrefixSurvivesRealtimeAccounting(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.User{}))
+	t.Setenv("LOG_SQL_DSN", "")
+	require.NoError(t, model.InitLogDB())
+	oldBatch := common.BatchUpdateEnabled
+	common.BatchUpdateEnabled = false
+	t.Cleanup(func() { common.BatchUpdateEnabled = oldBatch })
+	user := &model.User{Username: "realtime-key-owner", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "realtime-key-owner", Quota: 100000}
+	require.NoError(t, db.Create(user).Error)
+	token := seedToken(t, db, user.Id, "nested-prefix", "sk-"+strings.Repeat("r", 32))
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/realtime", nil)
+	info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, TokenUnlimited: true, UserGroup: "default", UsingGroup: "default", OriginModelName: "gpt-4o-realtime-preview", ChannelMeta: &relaycommon.ChannelMeta{}}
+	usage := &dto.RealtimeUsage{}
+	usage.InputTokenDetails.TextTokens = 4
+	charged, err := service.PreWssConsumeQuota(ctx, info, usage)
+	require.NoError(t, err)
+	require.Positive(t, charged)
+	var savedToken model.Token
+	var savedUser model.User
+	require.NoError(t, db.First(&savedToken, token.Id).Error)
+	require.NoError(t, db.First(&savedUser, user.Id).Error)
+	assert.Equal(t, token.RemainQuota-charged, savedToken.RemainQuota)
+	assert.Equal(t, charged, savedToken.UsedQuota)
+	assert.Equal(t, user.Quota-charged, savedUser.Quota)
+}
+
+func TestUpdateTokenDoesNotRegenerateCustomKey(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	token := seedToken(t, db, 1, "custom", "team-"+strings.Repeat("a", 32)+"-prod")
+	ctx, response := newAuthenticatedContext(t, http.MethodPut, "/api/token/", map[string]any{
+		"id": token.Id, "name": "renamed", "unlimited_quota": true, "expired_time": -1,
+		"key_format": "sk-another-{random}", "key_length": 80, "key_charset": "hex",
+	}, 1)
+	UpdateToken(ctx)
+	require.True(t, decodeAPIResponse(t, response).Success, response.Body.String())
+	var saved model.Token
+	require.NoError(t, db.First(&saved, token.Id).Error)
+	assert.Equal(t, token.Key, saved.Key)
+	assert.NotContains(t, response.Body.String(), saved.Key)
+}
+
 func TestTokenAllowUserQuotaQueryOnCreateAndUpdate(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -736,7 +939,8 @@ func TestAPITokenAuditDatabaseMatrix(t *testing.T) {
 				db, _ := newAuditTestDatabase(t, database.name, dsn)
 				model.DB = db
 				common.SetDatabaseTypes(database.typ, database.typ)
-				require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Token{}))
+				require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Token{}, &model.Option{}))
+				require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
 				// Initialize production column quoting as well as the existing audit table.
 				require.NoError(t, model.InitLogDB())
 				if separateLog {

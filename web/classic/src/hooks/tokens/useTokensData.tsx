@@ -36,13 +36,36 @@ import {
   encodeChannelConnectionString,
 } from '../../helpers/token';
 
-export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  OnRow,
+  RowSelectionProps,
+} from '@douyinfe/semi-ui/lib/es/table/interface';
+import type {
+  TokenRow,
+  EditingToken,
+  TokensFilterValues,
+  TokenAction,
+  TokenCopyType,
+  TokenPage,
+} from '../../types/models-tokens';
+import {
+  readDomainResponse,
+  readTokenPage,
+  readTokenGroups,
+  isDomainRecord,
+} from '../../types/models-tokens';
+
+export const useTokensData = (
+  openFluentNotification: (key: string) => void,
+  openCCSwitchModal: (key: string) => void,
+) => {
   const { t } = useTranslation();
 
   // Basic state
-  const [tokens, setTokens] = useState([]);
+  const [tokens, setTokens] = useState<TokenRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [groupRatios, setGroupRatios] = useState({});
+  const [groupRatios, setGroupRatios] = useState<Record<string, number>>({});
   const [activePage, setActivePage] = useState(1);
   const [tokenCount, setTokenCount] = useState(0);
   const [pageSize, setPageSize] = useState(ITEMS_PER_PAGE);
@@ -50,31 +73,39 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   const [searchMode, setSearchMode] = useState(false); // 是否处于搜索结果视图
 
   // Selection state
-  const [selectedKeys, setSelectedKeys] = useState([]);
+  const [selectedKeys, setSelectedKeys] = useState<TokenRow[]>([]);
 
   // Edit state
   const [showEdit, setShowEdit] = useState(false);
-  const [editingToken, setEditingToken] = useState({
+  const [editingToken, setEditingToken] = useState<EditingToken>({
     id: undefined,
   });
 
   // UI state
   const [compactMode, setCompactMode] = useTableCompactMode('tokens');
-  const [showKeys, setShowKeys] = useState({});
-  const [resolvedTokenKeys, setResolvedTokenKeys] = useState({});
-  const [loadingTokenKeys, setLoadingTokenKeys] = useState({});
-  const keyRequestsRef = useRef({});
+  const [showKeys, setShowKeys] = useState<Record<number, boolean>>({});
+  const [resolvedTokenKeys, setResolvedTokenKeys] = useState<
+    Record<number, string>
+  >({});
+  const [loadingTokenKeys, setLoadingTokenKeys] = useState<
+    Record<number, boolean>
+  >({});
+  const keyRequestsRef = useRef<Record<number, Promise<string> | undefined>>(
+    {},
+  );
 
   // Form state
-  const [formApi, setFormApi] = useState(null);
-  const formInitValues = {
+  const [formApi, setFormApi] = useState<FormApi<TokensFilterValues> | null>(
+    null,
+  );
+  const formInitValues: TokensFilterValues = {
     searchKeyword: '',
     searchToken: '',
   };
 
   // Get form values helper function
   const getFormValues = () => {
-    const formValues = formApi ? formApi.getValues() : {};
+    const formValues = formApi ? formApi.getValues() : formInitValues;
     return {
       searchKeyword: formValues.searchKeyword || '',
       searchToken: formValues.searchToken || '',
@@ -92,7 +123,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   // Sync page data from API response
-  const syncPageData = (payload) => {
+  const syncPageData = (payload: TokenPage) => {
     setTokens(payload.items || []);
     setTokenCount(payload.total || 0);
     setActivePage(payload.page || 1);
@@ -105,9 +136,9 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     setLoading(true);
     setSearchMode(false);
     const res = await API.get(`/api/token/?p=${page}&size=${size}`);
-    const { success, message, data } = res.data;
+    const { success, message, data } = readDomainResponse(res.data);
     if (success) {
-      syncPageData(data);
+      syncPageData(readTokenPage(data));
     } else {
       showError(message);
     }
@@ -121,7 +152,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   // Copy text function
-  const copyText = async (text) => {
+  const copyText = async (text: string) => {
     if (await copy(text)) {
       showSuccess(t('已复制到剪贴板！'));
     } else {
@@ -133,7 +164,10 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     }
   };
 
-  const fetchTokenKey = async (tokenOrId, options = {}) => {
+  const fetchTokenKey = async (
+    tokenOrId: Pick<TokenRow, 'id'> | number | string,
+    options: { suppressError?: boolean } = {},
+  ): Promise<string> => {
     const { suppressError = false } = options;
     const tokenId =
       typeof tokenOrId === 'object' ? tokenOrId?.id : Number(tokenOrId);
@@ -141,7 +175,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     if (!tokenId) {
       const error = new Error(t('令牌不存在'));
       if (!suppressError) {
-        showError(error.message);
+        showError(error instanceof Error ? error.message : error);
       }
       throw error;
     }
@@ -162,7 +196,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
         return fullKey;
       } catch (error) {
         const normalizedError = new Error(
-          error?.message || t('获取令牌密钥失败'),
+          error instanceof Error ? error.message : t('获取令牌密钥失败'),
         );
         if (!suppressError) {
           showError(normalizedError.message);
@@ -182,7 +216,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     return request;
   };
 
-  const toggleTokenVisibility = async (record) => {
+  const toggleTokenVisibility = async (record: TokenRow) => {
     const tokenId = record?.id;
     if (!tokenId) {
       return;
@@ -199,12 +233,12 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     }
   };
 
-  const copyTokenKey = async (record) => {
+  const copyTokenKey = async (record: TokenRow) => {
     const fullKey = await fetchTokenKey(record);
     await copyText(`sk-${fullKey}`);
   };
 
-  const copyTokenConnectionString = async (record) => {
+  const copyTokenConnectionString = async (record: TokenRow) => {
     const fullKey = await fetchTokenKey(record);
     const serverUrl = getServerAddress();
     const connStr = encodeChannelConnectionString(`sk-${fullKey}`, serverUrl);
@@ -212,7 +246,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   // Open link function for chat integrations
-  const onOpenLink = async (type, url, record) => {
+  const onOpenLink = async (_type: string, url: string, record: TokenRow) => {
     const fullKey = await fetchTokenKey(record);
     if (url && url.startsWith('ccswitch')) {
       openCCSwitchModal(fullKey);
@@ -222,47 +256,48 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
       openFluentNotification(fullKey);
       return;
     }
-    let status = localStorage.getItem('status');
+    const storedStatus = localStorage.getItem('status');
     let serverAddress = '';
-    if (status) {
-      status = JSON.parse(status);
-      serverAddress = status.server_address;
+    if (storedStatus) {
+      const status: unknown = JSON.parse(storedStatus);
+      if (isDomainRecord(status) && typeof status.server_address === 'string')
+        serverAddress = status.server_address;
     }
     if (serverAddress === '') {
       serverAddress = window.location.origin;
     }
     if (url.includes('{cherryConfig}') === true) {
-      let cherryConfig = {
+      const cherryConfig = {
         id: 'new-api',
         baseUrl: serverAddress,
         apiKey: `sk-${fullKey}`,
       };
-      let encodedConfig = encodeURIComponent(
+      const encodedConfig = encodeURIComponent(
         encodeToBase64(JSON.stringify(cherryConfig)),
       );
       url = url.replaceAll('{cherryConfig}', encodedConfig);
     } else if (url.includes('{aionuiConfig}') === true) {
-      let aionuiConfig = {
+      const aionuiConfig = {
         platform: 'new-api',
         baseUrl: serverAddress,
         apiKey: `sk-${fullKey}`,
       };
-      let encodedConfig = encodeURIComponent(
+      const encodedConfig = encodeURIComponent(
         encodeToBase64(JSON.stringify(aionuiConfig)),
       );
       url = url.replaceAll('{aionuiConfig}', encodedConfig);
     } else if (url.includes('{deepchatConfig}') === true) {
-      let deepchatConfig = {
+      const deepchatConfig = {
         id: 'new-api',
         baseUrl: serverAddress,
         apiKey: `sk-${fullKey}`,
       };
-      let encodedConfig = encodeURIComponent(
+      const encodedConfig = encodeURIComponent(
         encodeToBase64(JSON.stringify(deepchatConfig)),
       );
       url = url.replaceAll('{deepchatConfig}', encodedConfig);
     } else {
-      let encodedServerAddress = encodeURIComponent(serverAddress);
+      const encodedServerAddress = encodeURIComponent(serverAddress);
       url = url.replaceAll('{address}', encodedServerAddress);
       url = url.replaceAll('{key}', `sk-${fullKey}`);
     }
@@ -271,9 +306,13 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   // Manage token function (delete, enable, disable)
-  const manageToken = async (id, action, record) => {
+  const manageToken = async (
+    id: number,
+    action: TokenAction,
+    record: TokenRow,
+  ) => {
     setLoading(true);
-    let data = { id };
+    const data: { id: number; status?: number } = { id };
     let res;
     switch (action) {
       case 'delete':
@@ -288,12 +327,13 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
         res = await API.put('/api/token/?status_only=true', data);
         break;
     }
-    const { success, message } = res.data;
+    const { success, message, data: token } = readDomainResponse(res.data);
     if (success) {
       showSuccess(t('操作成功完成！'));
-      let token = res.data.data;
-      let newTokens = [...tokens];
+      const newTokens = [...tokens];
       if (action !== 'delete') {
+        if (!isDomainRecord(token) || typeof token.status !== 'number')
+          throw new Error('Invalid token status');
         record.status = token.status;
       }
       setTokens(newTokens);
@@ -306,8 +346,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   // Search tokens function
   const searchTokens = async (page = 1, size = pageSize) => {
     const normalizedPage = Number.isInteger(page) && page > 0 ? page : 1;
-    const normalizedSize =
-      Number.isInteger(size) && size > 0 ? size : pageSize;
+    const normalizedSize = Number.isInteger(size) && size > 0 ? size : pageSize;
 
     const { searchKeyword, searchToken } = getFormValues();
     if (searchKeyword === '' && searchToken === '') {
@@ -319,10 +358,10 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     const res = await API.get(
       `/api/token/search?keyword=${encodeURIComponent(searchKeyword)}&token=${encodeURIComponent(searchToken)}&p=${normalizedPage}&size=${normalizedSize}`,
     );
-    const { success, message, data } = res.data;
+    const { success, message, data } = readDomainResponse(res.data);
     if (success) {
       setSearchMode(true);
-      syncPageData(data);
+      syncPageData(readTokenPage(data));
     } else {
       showError(message);
     }
@@ -330,12 +369,12 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   // Sort tokens function
-  const sortToken = (key) => {
+  const sortToken = (key: keyof TokenRow) => {
     if (tokens.length === 0) return;
     setLoading(true);
-    let sortedTokens = [...tokens];
+    const sortedTokens = [...tokens];
     sortedTokens.sort((a, b) => {
-      return ('' + a[key]).localeCompare(b[key]);
+      return String(a[key]).localeCompare(String(b[key]));
     });
     if (sortedTokens[0].id === tokens[0].id) {
       sortedTokens.reverse();
@@ -345,15 +384,15 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   // Page handlers
-  const handlePageChange = (page) => {
+  const handlePageChange = (page: number) => {
     if (searchMode) {
-      searchTokens(page, pageSize).then();
+      void searchTokens(page, pageSize).then();
     } else {
-      loadTokens(page, pageSize).then();
+      void loadTokens(page, pageSize).then();
     }
   };
 
-  const handlePageSizeChange = async (size) => {
+  const handlePageSizeChange = async (size: number) => {
     setPageSize(size);
     if (searchMode) {
       await searchTokens(1, size);
@@ -363,16 +402,17 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   };
 
   // Row selection handlers
-  const rowSelection = {
-    onSelect: (record, selected) => {},
-    onSelectAll: (selected, selectedRows) => {},
+  const rowSelection: RowSelectionProps<TokenRow> = {
+    onSelect: (_record, _selected) => {},
+    onSelectAll: (_selected, _selectedRows) => {},
     onChange: (selectedRowKeys, selectedRows) => {
-      setSelectedKeys(selectedRows);
+      setSelectedKeys(selectedRows ?? []);
     },
   };
 
   // Handle row styling
-  const handleRow = (record, index) => {
+  const handleRow: OnRow<TokenRow> = (record) => {
+    if (!record) return {};
     if (record.status !== 1) {
       return {
         style: {
@@ -394,27 +434,28 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     try {
       const ids = selectedKeys.map((token) => token.id);
       const res = await API.post('/api/token/batch', { ids });
-      if (res?.data?.success) {
-        const count = res.data.data || 0;
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        const count = typeof body.data === 'number' ? body.data : 0;
         showSuccess(t('已删除 {{count}} 个令牌！', { count }));
         await refresh();
         setTimeout(() => {
           if (tokens.length === 0 && activePage > 1) {
-            refresh(activePage - 1);
+            void refresh(activePage - 1);
           }
         }, 100);
       } else {
-        showError(res?.data?.message || t('删除失败'));
+        showError(body.message || t('删除失败'));
       }
     } catch (error) {
-      showError(error.message);
+      showError(error instanceof Error ? error.message : error);
     } finally {
       setLoading(false);
     }
   };
 
   // Batch copy tokens
-  const batchCopyTokens = async (copyType) => {
+  const batchCopyTokens = async (copyType: TokenCopyType) => {
     if (selectedKeys.length === 0) {
       showError(t('请至少选择一个令牌！'));
       return;
@@ -437,7 +478,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
       }
       await copyText(content);
     } catch (error) {
-      showError(error?.message || t('复制令牌失败'));
+      showError(error instanceof Error ? error.message : t('复制令牌失败'));
     }
   };
 
@@ -450,9 +491,12 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
       });
     API.get('/api/user/self/groups')
       .then((res) => {
-        if (res.data.success && res.data.data) {
-          const ratios = {};
-          for (const [name, info] of Object.entries(res.data.data)) {
+        const body = readDomainResponse(res.data);
+        if (body.success && body.data) {
+          const ratios: Record<string, number> = {};
+          for (const [name, info] of Object.entries(
+            readTokenGroups(body.data),
+          )) {
             ratios[name] = info.ratio;
           }
           setGroupRatios(ratios);
@@ -520,3 +564,5 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     t,
   };
 };
+
+export type TokensData = ReturnType<typeof useTokensData>;

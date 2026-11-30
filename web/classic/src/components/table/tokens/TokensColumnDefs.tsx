@@ -47,8 +47,16 @@ import {
   IconEyeClosed,
 } from '@douyinfe/semi-icons';
 
+import type { TokensData } from '../../../hooks/tokens/useTokensData';
+import type { TokenRow } from '../../../types/models-tokens';
+import { isDomainRecord } from '../../../types/models-tokens';
+import type { TFunction } from 'i18next';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { DropDownMenuItem } from '@douyinfe/semi-ui/lib/es/dropdown';
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+
 // progress color helper
-const getProgressColor = (pct) => {
+const getProgressColor = (pct: number) => {
   if (pct === 100) return 'var(--semi-color-success)';
   if (pct <= 10) return 'var(--semi-color-danger)';
   if (pct <= 30) return 'var(--semi-color-warning)';
@@ -56,15 +64,15 @@ const getProgressColor = (pct) => {
 };
 
 // Render functions
-function renderTimestamp(timestamp) {
+function renderTimestamp(timestamp: number) {
   return <>{timestamp2string(timestamp)}</>;
 }
 
 // Render status column only (no usage)
-const renderStatus = (text, record, t) => {
+const renderStatus = (text: number, _record: TokenRow, t: TFunction) => {
   const enabled = text === 1;
 
-  let tagColor = 'black';
+  let tagColor: TagProps['color'] = 'grey';
   let tagText = t('未知状态');
   if (enabled) {
     tagColor = 'green';
@@ -88,7 +96,12 @@ const renderStatus = (text, record, t) => {
 };
 
 // Render group column
-const renderGroupColumn = (text, record, t, groupRatios = {}) => {
+const renderGroupColumn = (
+  text: string,
+  record: TokenRow,
+  t: TFunction,
+  groupRatios: Record<string, number> = {},
+) => {
   if (text === 'auto') {
     return (
       <Tooltip
@@ -119,15 +132,15 @@ const renderGroupColumn = (text, record, t, groupRatios = {}) => {
 
 // Render token key column with show/hide and copy functionality
 const renderTokenKey = (
-  text,
-  record,
-  showKeys,
-  resolvedTokenKeys,
-  loadingTokenKeys,
-  toggleTokenVisibility,
-  copyTokenKey,
-  copyTokenConnectionString,
-  t,
+  _text: unknown,
+  record: TokenRow,
+  showKeys: TokensData['showKeys'],
+  resolvedTokenKeys: TokensData['resolvedTokenKeys'],
+  loadingTokenKeys: TokensData['loadingTokenKeys'],
+  toggleTokenVisibility: TokensData['toggleTokenVisibility'],
+  copyTokenKey: TokensData['copyTokenKey'],
+  copyTokenConnectionString: TokensData['copyTokenConnectionString'],
+  t: TFunction,
 ) => {
   const revealed = !!showKeys[record.id];
   const loading = !!loadingTokenKeys[record.id];
@@ -152,9 +165,11 @@ const renderTokenKey = (
               icon={revealed ? <IconEyeClosed /> : <IconEyeOpened />}
               loading={loading}
               aria-label='toggle token visibility'
-              onClick={async (e) => {
-                e.stopPropagation();
-                await toggleTokenVisibility(record);
+              onClick={(e) => {
+                void (async () => {
+                  e.stopPropagation();
+                  await toggleTokenVisibility(record);
+                })();
               }}
             />
             <Dropdown
@@ -165,12 +180,16 @@ const renderTokenKey = (
                 {
                   node: 'item',
                   name: t('复制密钥'),
-                  onClick: () => copyTokenKey(record),
+                  onClick: () => {
+                    void copyTokenKey(record);
+                  },
                 },
                 {
                   node: 'item',
                   name: t('复制连接信息'),
-                  onClick: () => copyTokenConnectionString(record),
+                  onClick: () => {
+                    void copyTokenConnectionString(record);
+                  },
                 },
               ]}
             >
@@ -181,7 +200,7 @@ const renderTokenKey = (
                 icon={<IconCopy />}
                 loading={loading}
                 aria-label='copy token key'
-                onClick={async (e) => {
+                onClick={(e) => {
                   e.stopPropagation();
                 }}
               />
@@ -194,13 +213,13 @@ const renderTokenKey = (
 };
 
 // Render model limits column
-const renderModelLimits = (text, record, t) => {
+const renderModelLimits = (text: string, record: TokenRow, t: TFunction) => {
   if (record.model_limits_enabled && text) {
     const models = text.split(',').filter(Boolean);
     const categories = getModelCategories(t);
 
     const vendorAvatars = [];
-    const matchedModels = new Set();
+    const matchedModels = new Set<string>();
     Object.entries(categories).forEach(([key, category]) => {
       if (key === 'all') return;
       if (!category.icon || !category.filter) return;
@@ -218,7 +237,7 @@ const renderModelLimits = (text, record, t) => {
             <Avatar
               size='extra-extra-small'
               alt={category.label}
-              color='transparent'
+              style={{ backgroundColor: 'transparent' }}
             >
               {category.icon}
             </Avatar>
@@ -255,7 +274,7 @@ const renderModelLimits = (text, record, t) => {
 };
 
 // Render IP restrictions column
-const renderAllowIps = (text, t) => {
+const renderAllowIps = (text: string | null, t: TFunction) => {
   if (!text || text.trim() === '') {
     return (
       <Tag color='white' shape='circle'>
@@ -295,15 +314,15 @@ const renderAllowIps = (text, t) => {
 };
 
 // Render separate quota usage column
-const renderQuotaUsage = (text, record, t) => {
+const renderQuotaUsage = (_text: unknown, record: TokenRow, t: TFunction) => {
   const { Paragraph } = Typography;
-  const used = parseInt(record.used_quota) || 0;
-  const remain = parseInt(record.remain_quota) || 0;
+  const used = parseInt(String(record.used_quota)) || 0;
+  const remain = parseInt(String(record.remain_quota)) || 0;
   const total = used + remain;
   if (record.unlimited_quota) {
     const popoverContent = (
       <div className='text-xs p-2'>
-        <Paragraph copyable={{ content: renderQuota(used) }}>
+        <Paragraph copyable={{ content: String(renderQuota(used)) }}>
           {t('已用额度')}: {renderQuota(used)}
         </Paragraph>
       </div>
@@ -319,13 +338,13 @@ const renderQuotaUsage = (text, record, t) => {
   const percent = total > 0 ? (remain / total) * 100 : 0;
   const popoverContent = (
     <div className='text-xs p-2'>
-      <Paragraph copyable={{ content: renderQuota(used) }}>
+      <Paragraph copyable={{ content: String(renderQuota(used)) }}>
         {t('已用额度')}: {renderQuota(used)}
       </Paragraph>
-      <Paragraph copyable={{ content: renderQuota(remain) }}>
+      <Paragraph copyable={{ content: String(renderQuota(remain)) }}>
         {t('剩余额度')}: {renderQuota(remain)} ({percent.toFixed(0)}%)
       </Paragraph>
-      <Paragraph copyable={{ content: renderQuota(total) }}>
+      <Paragraph copyable={{ content: String(renderQuota(total)) }}>
         {t('总额度')}: {renderQuota(total)}
       </Paragraph>
     </div>
@@ -350,30 +369,38 @@ const renderQuotaUsage = (text, record, t) => {
 
 // Render operations column
 const renderOperations = (
-  text,
-  record,
-  onOpenLink,
-  setEditingToken,
-  setShowEdit,
-  manageToken,
-  refresh,
-  t,
+  _text: unknown,
+  record: TokenRow,
+  onOpenLink: TokensData['onOpenLink'],
+  setEditingToken: TokensData['setEditingToken'],
+  setShowEdit: TokensData['setShowEdit'],
+  manageToken: TokensData['manageToken'],
+  refresh: TokensData['refresh'],
+  t: TFunction,
 ) => {
-  let chatsArray = [];
+  const chatsArray: (DropDownMenuItem & {
+    name: string;
+    value: string;
+    key: number;
+  })[] = [];
   try {
     const raw = localStorage.getItem('chats');
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw || 'null');
     if (Array.isArray(parsed)) {
       for (let i = 0; i < parsed.length; i++) {
-        const item = parsed[i];
+        const item: unknown = parsed[i];
+        if (!isDomainRecord(item)) continue;
         const name = Object.keys(item)[0];
-        if (!name) continue;
+        if (!name || typeof item[name] !== 'string') continue;
+        const url = item[name];
         chatsArray.push({
           node: 'item',
           key: i,
           name,
-          value: item[name],
-          onClick: () => onOpenLink(name, item[name], record),
+          value: url,
+          onClick: () => {
+            void onOpenLink(name, url, record);
+          },
         });
       }
     }
@@ -395,7 +422,7 @@ const renderOperations = (
               showError(t('请联系管理员配置聊天链接'));
             } else {
               const first = chatsArray[0];
-              onOpenLink(first.name, first.value, record);
+              void onOpenLink(first.name, first.value, record);
             }
           }}
         >
@@ -414,9 +441,11 @@ const renderOperations = (
         <Button
           type='danger'
           size='small'
-          onClick={async () => {
-            await manageToken(record.id, 'disable', record);
-            await refresh();
+          onClick={() => {
+            void (async () => {
+              await manageToken(record.id, 'disable', record);
+              await refresh();
+            })();
           }}
         >
           {t('禁用')}
@@ -424,9 +453,11 @@ const renderOperations = (
       ) : (
         <Button
           size='small'
-          onClick={async () => {
-            await manageToken(record.id, 'enable', record);
-            await refresh();
+          onClick={() => {
+            void (async () => {
+              await manageToken(record.id, 'enable', record);
+              await refresh();
+            })();
           }}
         >
           {t('启用')}
@@ -452,7 +483,7 @@ const renderOperations = (
             title: t('确定是否要删除此令牌？'),
             content: t('此修改将不可逆'),
             onOk: () => {
-              (async () => {
+              void (async () => {
                 await manageToken(record.id, 'delete', record);
                 await refresh();
               })();
@@ -480,7 +511,22 @@ export const getTokensColumns = ({
   setShowEdit,
   refresh,
   groupRatios = {},
-}) => {
+}: Pick<
+  TokensData,
+  | 't'
+  | 'showKeys'
+  | 'resolvedTokenKeys'
+  | 'loadingTokenKeys'
+  | 'toggleTokenVisibility'
+  | 'copyTokenKey'
+  | 'copyTokenConnectionString'
+  | 'manageToken'
+  | 'onOpenLink'
+  | 'setEditingToken'
+  | 'setShowEdit'
+  | 'refresh'
+  | 'groupRatios'
+>): SemiColumnProps<TokenRow>[] => {
   return [
     {
       title: t('名称'),
@@ -490,7 +536,7 @@ export const getTokensColumns = ({
       title: t('状态'),
       dataIndex: 'status',
       key: 'status',
-      render: (text, record) => renderStatus(text, record, t),
+      render: (text, record) => renderStatus(record.status, record, t),
     },
     {
       title: t('剩余额度/总额度'),
@@ -501,7 +547,8 @@ export const getTokensColumns = ({
       title: t('分组'),
       dataIndex: 'group',
       key: 'group',
-      render: (text, record) => renderGroupColumn(text, record, t, groupRatios),
+      render: (text, record) =>
+        renderGroupColumn(record.group, record, t, groupRatios),
     },
     {
       title: t('密钥'),
@@ -522,34 +569,41 @@ export const getTokensColumns = ({
     {
       title: t('可用模型'),
       dataIndex: 'model_limits',
-      render: (text, record) => renderModelLimits(text, record, t),
+      render: (text, record) =>
+        renderModelLimits(record.model_limits, record, t),
     },
     {
       title: t('IP限制'),
       dataIndex: 'allow_ips',
-      render: (text) => renderAllowIps(text, t),
+      render: (_text: unknown, record) => renderAllowIps(record.allow_ips, t),
     },
     {
       title: t('创建时间'),
       dataIndex: 'created_time',
-      render: (text, record, index) => {
-        return <div>{renderTimestamp(text)}</div>;
+      render: (_text: unknown, record) => {
+        return <div>{renderTimestamp(record.created_time)}</div>;
       },
     },
     {
       title: t('最后使用时间'),
       dataIndex: 'accessed_time',
-      render: (text, record, index) => {
-        return <div>{text ? renderTimestamp(text) : '-'}</div>;
+      render: (_text: unknown, record) => {
+        return (
+          <div>
+            {record.accessed_time ? renderTimestamp(record.accessed_time) : '-'}
+          </div>
+        );
       },
     },
     {
       title: t('过期时间'),
       dataIndex: 'expired_time',
-      render: (text, record, index) => {
+      render: (text, record, _index) => {
         return (
           <div>
-            {record.expired_time === -1 ? t('永不过期') : renderTimestamp(text)}
+            {record.expired_time === -1
+              ? t('永不过期')
+              : renderTimestamp(record.expired_time)}
           </div>
         );
       },
@@ -558,7 +612,7 @@ export const getTokensColumns = ({
       title: '',
       dataIndex: 'operate',
       fixed: 'right',
-      render: (text, record, index) =>
+      render: (text, record, _index) =>
         renderOperations(
           text,
           record,

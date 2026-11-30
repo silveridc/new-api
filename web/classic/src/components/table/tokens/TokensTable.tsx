@@ -22,7 +22,9 @@ import CardTable from '../../common/ui/CardTable';
 import EmptyState from '../../common/EmptyState';
 import { getTokensColumns } from './TokensColumnDefs';
 
-const TokensTable = (tokensData) => {
+import type { TokensData } from '../../../hooks/tokens/useTokensData';
+
+const TokensTable = (tokensData: TokensData) => {
   const {
     tokens,
     loading,
@@ -87,7 +89,7 @@ const TokensTable = (tokensData) => {
     return compactMode
       ? columns.map((col) => {
           if (col.dataIndex === 'operate') {
-            const { fixed, ...rest } = col;
+            const { fixed: _fixed, ...rest } = col;
             return rest;
           }
           return col;
@@ -105,8 +107,10 @@ const TokensTable = (tokensData) => {
         pageSize: pageSize,
         total: tokenCount,
         showSizeChanger: true,
-        pageSizeOptions: [10, 20, 50, 100],
-        onPageSizeChange: handlePageSizeChange,
+        pageSizeOpts: [10, 20, 50, 100],
+        onPageSizeChange: (size) => {
+          void handlePageSizeChange(size);
+        },
         onPageChange: handlePageChange,
       }}
       hidePagination={true}

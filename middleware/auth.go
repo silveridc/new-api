@@ -487,6 +487,24 @@ func TokenOrUserAuth() func(c *gin.Context) {
 	}
 }
 
+func tokenAuthKeyParts(key string) ([]string, error) {
+	key = strings.TrimPrefix(key, "sk-")
+	separator := strings.LastIndexByte(key, '-')
+	if separator < 0 {
+		return []string{key}, nil
+	}
+	// Custom keys may contain hyphens. An exact key always wins, including
+	// disabled or expired keys; never fall back to another token in that case.
+	if _, err := model.GetTokenByKey(key, false); err == nil {
+		return []string{key}, nil
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	// Preserve the administrative key-channelID convention. Splitting at the
+	// last hyphen also supports channel selection with a custom-format key.
+	return []string{key[:separator], key[separator+1:]}, nil
+}
+
 // TokenAuthReadOnly 宽松版本的令牌认证中间件，用于只读查询接口。
 // 只验证令牌 key 是否存在，不检查过期时间和额度。
 // 即使令牌已过期或已耗尽，也允许访问；已禁用的令牌会被拒绝。
@@ -502,8 +520,12 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 		if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
 			key = strings.TrimSpace(key[7:])
 		}
-		key = strings.TrimPrefix(key, "sk-")
-		parts := strings.Split(key, "-")
+		parts, err := tokenAuthKeyParts(key)
+		if err != nil {
+			common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New(common.TranslateMessage(c, i18n.MsgDatabaseError)))
+			c.Abort()
+			return
+		}
 		key = parts[0]
 
 		token, err := model.GetTokenByKey(key, false)
@@ -593,7 +615,6 @@ func TokenAuth() func(c *gin.Context) {
 			}
 		}
 		key := c.Request.Header.Get("Authorization")
-		parts := make([]string, 0)
 		if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
 			key = strings.TrimSpace(key[7:])
 		}
@@ -602,14 +623,13 @@ func TokenAuth() func(c *gin.Context) {
 			if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
 				key = strings.TrimSpace(key[7:])
 			}
-			key = strings.TrimPrefix(key, "sk-")
-			parts = strings.Split(key, "-")
-			key = parts[0]
-		} else {
-			key = strings.TrimPrefix(key, "sk-")
-			parts = strings.Split(key, "-")
-			key = parts[0]
 		}
+		parts, err := tokenAuthKeyParts(key)
+		if err != nil {
+			abortWithOpenAiMessage(c, http.StatusInternalServerError, common.TranslateMessage(c, i18n.MsgDatabaseError))
+			return
+		}
+		key = parts[0]
 		token, err := model.ValidateUserToken(key)
 		if token != nil {
 			id := c.GetInt("id")

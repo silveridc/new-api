@@ -52,6 +52,14 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Sheet,
   SheetClose,
   SheetContent,
@@ -290,7 +298,7 @@ export function ApiKeysMutateDrawer({
   const onSubmit = async (data: ApiKeyFormValues) => {
     setIsSubmitting(true)
     try {
-      const basePayload = transformFormDataToPayload(data)
+      const basePayload = transformFormDataToPayload(data, !isUpdate)
 
       if (isUpdate && currentRow) {
         const result = await updateApiKey({
@@ -413,6 +421,107 @@ export function ApiKeysMutateDrawer({
                   </FormItem>
                 )}
               />
+
+              {!isUpdate && (
+                <>
+                  <FormField
+                    control={form.control}
+                    name='key_format'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Key format')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            value={field.value ?? 'sk-{random}'}
+                            maxLength={128}
+                            spellCheck={false}
+                            autoCapitalize='none'
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Use {random} for the securely generated part, for example sk-team-{random}-prod'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='key_length'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Total key length')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            value={field.value ?? ''}
+                            type='number'
+                            min={35}
+                            max={128}
+                            step={1}
+                            onChange={(event) =>
+                              field.onChange(
+                                event.target.value === ''
+                                  ? undefined
+                                  : Number(event.target.value)
+                              )
+                            }
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Length includes sk- and fixed text. At least 32 characters must be random.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='key_charset'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Random character set')}</FormLabel>
+                        <Select
+                          value={field.value ?? 'alphanumeric'}
+                          onValueChange={field.onChange}
+                          items={[
+                            {
+                              value: 'alphanumeric',
+                              label: t('Letters and digits'),
+                            },
+                            {
+                              value: 'hex',
+                              label: t('Hexadecimal (0-9, a-f)'),
+                            },
+                          ]}
+                        >
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectGroup>
+                              <SelectItem value='alphanumeric'>
+                                {t('Letters and digits')}
+                              </SelectItem>
+                              <SelectItem value='hex'>
+                                {t('Hexadecimal (0-9, a-f)')}
+                              </SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </>
+              )}
 
               <FormField
                 control={form.control}

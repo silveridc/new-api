@@ -18,10 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useState } from 'react';
-import { Button, Space } from '@douyinfe/semi-ui';
+import { Button } from '@douyinfe/semi-ui';
 import { showError } from '../../../helpers';
 import CopyTokensModal from './modals/CopyTokensModal';
 import DeleteTokensModal from './modals/DeleteTokensModal';
+
+import type { TokensData } from '../../../hooks/tokens/useTokensData';
 
 const TokensActions = ({
   selectedKeys,
@@ -30,7 +32,15 @@ const TokensActions = ({
   batchCopyTokens,
   batchDeleteTokens,
   t,
-}) => {
+}: Pick<
+  TokensData,
+  | 'selectedKeys'
+  | 'setEditingToken'
+  | 'setShowEdit'
+  | 'batchCopyTokens'
+  | 'batchDeleteTokens'
+  | 't'
+>) => {
   // Modal states
   const [showCopyModal, setShowCopyModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -55,7 +65,7 @@ const TokensActions = ({
 
   // Handle delete confirmation
   const handleConfirmDelete = () => {
-    batchDeleteTokens();
+    void batchDeleteTokens();
     setShowDeleteModal(false);
   };
 

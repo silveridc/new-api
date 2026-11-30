@@ -21,6 +21,10 @@ import React, { useRef } from 'react';
 import { Form, Button } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
 
+import type { TokensData } from '../../../hooks/tokens/useTokensData';
+import type { TokensFilterValues } from '../../../types/models-tokens';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+
 const TokensFilters = ({
   formInitValues,
   setFormApi,
@@ -28,26 +32,36 @@ const TokensFilters = ({
   loading,
   searching,
   t,
-}) => {
+}: Pick<
+  TokensData,
+  | 'formInitValues'
+  | 'setFormApi'
+  | 'searchTokens'
+  | 'loading'
+  | 'searching'
+  | 't'
+>) => {
   // Handle form reset and immediate search
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<TokensFilterValues> | null>(null);
 
   const handleReset = () => {
     if (!formApiRef.current) return;
     formApiRef.current.reset();
     setTimeout(() => {
-      searchTokens();
+      void searchTokens();
     }, 100);
   };
 
   return (
-    <Form
+    <Form<TokensFilterValues>
       initValues={formInitValues}
       getFormApi={(api) => {
         setFormApi(api);
         formApiRef.current = api;
       }}
-      onSubmit={() => searchTokens(1)}
+      onSubmit={() => {
+        void searchTokens(1);
+      }}
       allowEmpty={true}
       autoComplete='off'
       layout='horizontal'

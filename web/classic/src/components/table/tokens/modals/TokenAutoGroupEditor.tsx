@@ -26,6 +26,21 @@ import {
   IconRefresh,
 } from '@douyinfe/semi-icons';
 
+import type {
+  TokenAutoGroupValue,
+  TokenGroupOption,
+} from '../../../../types/models-tokens';
+import type { TFunction } from 'i18next';
+interface TokenAutoGroupEditorProps {
+  value?: string[];
+  mode?: TokenAutoGroupValue['mode'];
+  maxCount?: number;
+  candidateOptions?: TokenGroupOption[];
+  globalOrder?: string[];
+  onChange: (value: TokenAutoGroupValue) => void;
+  t: TFunction;
+}
+
 const { Text } = Typography;
 
 /**
@@ -42,9 +57,9 @@ const TokenAutoGroupEditor = ({
   globalOrder = [],
   onChange,
   t,
-}) => {
+}: TokenAutoGroupEditorProps) => {
   const optionByValue = useMemo(() => {
-    const map = {};
+    const map: Record<string, TokenGroupOption> = {};
     for (const opt of candidateOptions) map[opt.value] = opt;
     return map;
   }, [candidateOptions]);
@@ -57,17 +72,19 @@ const TokenAutoGroupEditor = ({
     [candidateOptions, value],
   );
 
-  const emit = (groups, nextMode) => onChange?.({ groups, mode: nextMode });
-  const addGroup = (group) => {
+  const emit = (groups: string[], nextMode: TokenAutoGroupValue['mode']) =>
+    onChange?.({ groups, mode: nextMode });
+  const addGroup = (group: unknown) => {
+    if (typeof group !== 'string') return;
     if (!group || atLimit || value.includes(group)) return;
     emit([...value, group], 'custom');
   };
-  const removeGroup = (group) =>
+  const removeGroup = (group: string) =>
     emit(
       value.filter((g) => g !== group),
       'custom',
     );
-  const move = (index, dir) => {
+  const move = (index: number, dir: 'up' | 'down') => {
     const target = dir === 'up' ? index - 1 : index + 1;
     if (target < 0 || target >= value.length) return;
     const next = [...value];
@@ -75,8 +92,8 @@ const TokenAutoGroupEditor = ({
     emit(next, 'custom');
   };
 
-  const labelOf = (name) => optionByValue[name]?.label || name;
-  const ratioOf = (name) => optionByValue[name]?.ratio;
+  const labelOf = (name: string) => optionByValue[name]?.label || name;
+  const ratioOf = (name: string) => optionByValue[name]?.ratio;
 
   return (
     <div className='flex flex-col gap-2'>

@@ -54,6 +54,54 @@ const baseApiKey: ApiKey = {
   allow_user_quota_query: false,
 }
 
+describe('API key format validation', () => {
+  test.each([
+    { key_format: 'sk-fixed' },
+    { key_format: 'sk-{random}-{random}' },
+    { key_format: 'other-{random}' },
+    { key_format: 'sk-team/{random}' },
+    { key_format: 'sk-{random}', key_length: 34 },
+    { key_format: 'sk-{random}', key_length: 129 },
+    { key_format: 'sk-{random}', key_length: 51.5 },
+    { key_format: 'sk-{random}', key_length: undefined },
+    { key_format: 'sk-team-{random}', key_length: 35 },
+  ])('rejects unsafe or malformed generation options %j', (options) => {
+    const result = getApiKeyFormSchema(t).safeParse({
+      ...getApiKeyFormDefaultValues(false),
+      name: 'custom',
+      ...options,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  test('preserves legacy defaults and omits generation options when updating', () => {
+    const values = getApiKeyFormDefaultValues(false)
+    expect(transformFormDataToPayload(values)).toMatchObject({
+      key_format: 'sk-{random}',
+      key_length: 51,
+      key_charset: 'alphanumeric',
+    })
+    const update = transformFormDataToPayload(values, false)
+    expect(update).not.toHaveProperty('key_format')
+    expect(update).not.toHaveProperty('key_length')
+    expect(update).not.toHaveProperty('key_charset')
+  })
+
+  test('accepts a hexadecimal key with 32 random characters', () => {
+    const values = {
+      ...getApiKeyFormDefaultValues(false),
+      name: 'hex',
+      key_length: 35,
+      key_charset: 'hex',
+    }
+    const parsed = getApiKeyFormSchema(t).parse(values)
+    expect(transformFormDataToPayload(parsed)).toMatchObject({
+      key_length: 35,
+      key_charset: 'hex',
+    })
+  })
+})
+
 describe('API key Auto group form mapping', () => {
   test('treats legacy token responses without auto_groups as inheritance', () => {
     const legacyApiKey: Record<string, unknown> = { ...baseApiKey }

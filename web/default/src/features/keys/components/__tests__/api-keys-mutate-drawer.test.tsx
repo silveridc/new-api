@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { ApiKey } from '../../types'
@@ -344,6 +345,7 @@ describe('API key expiry across editing sessions', () => {
         expect(findButton('Save changes', true)).toBeEnabled()
       )
       await waitFor(() => expect(screen.getByLabelText('Time')).toBeEnabled())
+      expect(screen.queryByLabelText('Key format')).not.toBeInTheDocument()
 
       if (finish === 'save') {
         fireEvent.click(findButton('Save changes', true))
@@ -352,6 +354,8 @@ describe('API key expiry across editing sessions', () => {
           id: 1,
           expired_time: 2000000000,
         })
+        expect(put.mock.calls[0][1]).not.toHaveProperty('key_format')
+        expect(put.mock.calls[0][1]).not.toHaveProperty('key_length')
       } else {
         fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0])
       }
@@ -422,5 +426,73 @@ describe('API keys mutate drawer user quota query switch', () => {
     fireEvent.click(findButton('Save changes', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.allow_user_quota_query).toBe(false)
+  })
+})
+
+describe('API key format customization', () => {
+  test('submits hexadecimal generation after selecting its character set', async () => {
+    const user = userEvent.setup()
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    changeInput(getControlByLabel('Name'), 'hex-key')
+    await user.click(
+      screen.getByRole('combobox', { name: 'Random character set' })
+    )
+    await user.click(
+      await screen.findByRole('option', { name: 'Hexadecimal (0-9, a-f)' })
+    )
+    expect(payloads).toHaveLength(0)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('combobox', { name: 'Random character set' })
+      ).toHaveTextContent('Hexadecimal')
+    )
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]?.key_charset).toBe('hex')
+  })
+
+  test('sends the selected format and total length for every key in a batch', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    changeInput(getControlByLabel('Name'), 'custom-key')
+    fireEvent.input(screen.getByLabelText('Key format'), {
+      target: { value: 'sk-team-{random}-prod' },
+    })
+    fireEvent.input(screen.getByLabelText('Total key length'), {
+      target: { value: '64' },
+    })
+    changeInput(getControlByLabel('Quantity'), '2')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(2))
+    for (const payload of payloads) {
+      expect(payload).toMatchObject({
+        key_format: 'sk-team-{random}-prod',
+        key_length: 64,
+        key_charset: 'alphanumeric',
+      })
+    }
+  })
+
+  test('blocks a format that leaves fewer than 32 random characters', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    changeInput(getControlByLabel('Name'), 'too-short')
+    fireEvent.input(screen.getByLabelText('Key format'), {
+      target: { value: 'sk-team-{random}-prod' },
+    })
+    fireEvent.input(screen.getByLabelText('Total key length'), {
+      target: { value: '35' },
+    })
+    fireEvent.click(findButton('Save changes', true))
+    expect(
+      await screen.findByText(
+        'The key must contain at least 32 random characters'
+      )
+    ).toBeVisible()
+    expect(payloads).toHaveLength(0)
   })
 })

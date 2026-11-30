@@ -20,11 +20,16 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Modal, Button, Space } from '@douyinfe/semi-ui';
 
+import type { TokensData } from '../../../../hooks/tokens/useTokensData';
+
 const CopyTokensModal = ({
   visible,
   onCancel,
   batchCopyTokens,
   t,
+}: Pick<TokensData, 'batchCopyTokens' | 't'> & {
+  visible: boolean;
+  onCancel: () => void;
 }) => {
   // Handle copy with name and key format
   const handleCopyWithName = async () => {
@@ -46,10 +51,21 @@ const CopyTokensModal = ({
       onCancel={onCancel}
       footer={
         <Space>
-          <Button type='tertiary' onClick={handleCopyWithName}>
+          <Button
+            type='tertiary'
+            onClick={() => {
+              void handleCopyWithName();
+            }}
+          >
             {t('名称+密钥')}
           </Button>
-          <Button onClick={handleCopyKeyOnly}>{t('仅密钥')}</Button>
+          <Button
+            onClick={() => {
+              void handleCopyKeyOnly();
+            }}
+          >
+            {t('仅密钥')}
+          </Button>
         </Space>
       }
     >
