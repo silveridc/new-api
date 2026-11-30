@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useAuthStore } from '@/stores/auth-store'
 import i18next from 'i18next'
 import { useState, useEffect, useCallback } from 'react'
 import { toast } from 'sonner'
@@ -122,7 +123,14 @@ export function useProfile() {
     fetchProfile()
   }, [fetchProfile])
 
+  const updateAvatar = useCallback((userId: number, avatar: string) => {
+    setProfile((current) => current?.id === userId ? { ...current, avatar } : current)
+    const { auth } = useAuthStore.getState()
+    if (auth.user?.id === userId) auth.setUser({ ...auth.user, avatar })
+  }, [])
+
   return {
+    updateAvatar,
     profile,
     loading,
     updating,

@@ -28,7 +28,25 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import { IconRefresh } from '@douyinfe/semi-icons';
-import { API, showError, showSuccess, timestamp2string } from '../../../../helpers';
+import {
+  API,
+  showError,
+  showSuccess,
+  timestamp2string,
+} from '../../../../helpers';
+
+import type { TFunction } from 'i18next';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type {
+  LoginSessionView,
+  TranslatedSettingsProps,
+} from '../../../../types/settings-components';
+import {
+  isLoginSession,
+  readSettingsResponse,
+  settingsErrorMessage,
+} from '../../settingsData';
+import { isList } from '../../../../services/dto';
 
 const { Text } = Typography;
 
@@ -44,7 +62,11 @@ const { Text } = Typography;
  * 把 User-Agent 压成「浏览器 · 系统」形式，无法识别时回退原文或未知设备。
  * 与新版前端 login-session-utils 的 sessionDevice 保持一致的判定顺序。
  */
-export function sessionDeviceLabel(userAgent, unknownLabel, maxTouchPoints = 0) {
+export function sessionDeviceLabel(
+  userAgent: string | null | undefined,
+  unknownLabel: string,
+  maxTouchPoints = 0,
+) {
   if (!userAgent) return unknownLabel;
   let browser = '';
   if (userAgent.includes('Edg/')) browser = 'Edge';
@@ -69,8 +91,13 @@ export function sessionDeviceLabel(userAgent, unknownLabel, maxTouchPoints = 0) 
 }
 
 /** 登录方式展示：oauth:<provider> 形式保留提供方名称。 */
-export function loginMethodLabel(method, t) {
-  const normalized = String(method || '').trim().toLowerCase();
+export function loginMethodLabel(
+  method: string | null | undefined,
+  t: TFunction,
+) {
+  const normalized = String(method || '')
+    .trim()
+    .toLowerCase();
   switch (normalized) {
     case 'password':
       return t('密码登录');
@@ -88,7 +115,7 @@ export function loginMethodLabel(method, t) {
   }
   if (!normalized.startsWith('oauth:')) return method;
   const provider = normalized.slice('oauth:'.length);
-  const names = {
+  const names: Record<string, string> = {
     discord: 'Discord',
     github: 'GitHub',
     linuxdo: 'LinuxDO',
@@ -97,8 +124,8 @@ export function loginMethodLabel(method, t) {
   return `OAuth · ${names[provider] || provider}`;
 }
 
-const LoginSessionsCard = ({ t }) => {
-  const [sessions, setSessions] = useState([]);
+const LoginSessionsCard = ({ t }: TranslatedSettingsProps) => {
+  const [sessions, setSessions] = useState<LoginSessionView[]>([]);
   const [loading, setLoading] = useState(false);
   const [revoking, setRevoking] = useState(false);
 
@@ -106,24 +133,27 @@ const LoginSessionsCard = ({ t }) => {
     setLoading(true);
     try {
       const res = await API.get('/api/user/sessions');
-      const { success, message, data } = res.data;
+      const { success, message, data } = readSettingsResponse(
+        res.data,
+        (value): value is LoginSessionView[] => isList(value, isLoginSession),
+      );
       if (!success) {
         showError(message || t('获取登录会话失败'));
         return;
       }
       setSessions(Array.isArray(data) ? data : []);
     } catch (error) {
-      showError(error.message || t('获取登录会话失败'));
+      showError(settingsErrorMessage(error, t('获取登录会话失败')));
     } finally {
       setLoading(false);
     }
   }, [t]);
 
   useEffect(() => {
-    loadSessions();
+    void loadSessions();
   }, [loadSessions]);
 
-  const confirmRevokeOne = (record) => {
+  const confirmRevokeOne = (record: LoginSessionView) => {
     Modal.confirm({
       title: t('确认下线该会话？'),
       content: t('该设备将立即退出登录，需要重新登录后才能继续使用。'),
@@ -131,14 +161,14 @@ const LoginSessionsCard = ({ t }) => {
         setRevoking(true);
         try {
           const res = await API.delete(`/api/user/sessions/${record.sid}`);
-          if (!res.data?.success) {
-            showError(res.data?.message || t('下线失败'));
+          if (!readSettingsResponse(res.data).success) {
+            showError(readSettingsResponse(res.data).message || t('下线失败'));
             return;
           }
           showSuccess(t('已下线该会话'));
           await loadSessions();
         } catch (error) {
-          showError(error.message || t('下线失败'));
+          showError(settingsErrorMessage(error, t('下线失败')));
         } finally {
           setRevoking(false);
         }
@@ -154,14 +184,14 @@ const LoginSessionsCard = ({ t }) => {
         setRevoking(true);
         try {
           const res = await API.post('/api/user/sessions/revoke-others');
-          if (!res.data?.success) {
-            showError(res.data?.message || t('下线失败'));
+          if (!readSettingsResponse(res.data).success) {
+            showError(readSettingsResponse(res.data).message || t('下线失败'));
             return;
           }
           showSuccess(t('已下线其他所有会话'));
           await loadSessions();
         } catch (error) {
-          showError(error.message || t('下线失败'));
+          showError(settingsErrorMessage(error, t('下线失败')));
         } finally {
           setRevoking(false);
         }
@@ -171,15 +201,15 @@ const LoginSessionsCard = ({ t }) => {
 
   const hasOthers = sessions.some((item) => !item?.current);
 
-  const columns = [
+  const columns: ColumnProps<LoginSessionView>[] = [
     {
       title: t('设备'),
       dataIndex: 'user_agent',
-      render: (userAgent, record) => (
+      render: (_userAgent: unknown, record) => (
         <div>
           <Text strong>
             {sessionDeviceLabel(
-              userAgent,
+              record.user_agent,
               t('未知设备'),
               typeof navigator !== 'undefined'
                 ? navigator.maxTouchPoints || 0
@@ -197,18 +227,25 @@ const LoginSessionsCard = ({ t }) => {
     {
       title: t('登录方式'),
       dataIndex: 'login_method',
-      render: (method) => loginMethodLabel(method, t),
+      render: (_method: unknown, record) =>
+        loginMethodLabel(record.login_method, t),
     },
-    { title: t('IP 地址'), dataIndex: 'ip', render: (ip) => ip || '-' },
+    {
+      title: t('IP 地址'),
+      dataIndex: 'ip',
+      render: (_ip: unknown, record) => record.ip || '-',
+    },
     {
       title: t('登录时间'),
       dataIndex: 'created_at',
-      render: (ts) => (ts ? timestamp2string(ts) : '-'),
+      render: (_ts: unknown, record) =>
+        record.created_at ? timestamp2string(record.created_at) : '-',
     },
     {
       title: t('最后活跃'),
       dataIndex: 'last_active_at',
-      render: (ts) => (ts ? timestamp2string(ts) : '-'),
+      render: (_ts: unknown, record) =>
+        record.last_active_at ? timestamp2string(record.last_active_at) : '-',
     },
     {
       title: t('操作'),
@@ -244,11 +281,21 @@ const LoginSessionsCard = ({ t }) => {
           >
             {t('下线其他设备')}
           </Button>
-          <Button size='small' icon={<IconRefresh />} onClick={loadSessions} />
+          <Button
+            size='small'
+            icon={<IconRefresh />}
+            onClick={() => {
+              void loadSessions();
+            }}
+          />
         </div>
       }
     >
-      <Text type='tertiary' size='small' style={{ display: 'block', marginBottom: 12 }}>
+      <Text
+        type='tertiary'
+        size='small'
+        style={{ display: 'block', marginBottom: 12 }}
+      >
         {t('这里列出当前账号的所有登录会话；发现异常设备可立即下线。')}
       </Text>
       <Table

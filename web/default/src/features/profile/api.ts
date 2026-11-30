@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,9 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { api } from '@/lib/api'
+import { getUserAvatarSource } from '@/lib/avatar'
 import type { CustomOAuthBinding } from '@/lib/oauth'
 import { authRequestOptions, authResult } from '@/lib/secure-verification'
+import { createServerError } from '@/lib/server-error-message'
 import type { LoginSession } from '@/stores/auth-store'
 
 import { normalizeUserSettings } from './lib/user-settings'
@@ -315,4 +317,33 @@ export async function performCheckin(
   const url = query ? `/api/user/checkin?${query}` : '/api/user/checkin'
   const res = await api.post(url)
   return res.data
+}
+
+/** The body is the image itself; account ownership comes only from authentication. */
+export async function saveUserAvatar(file: Blob | null): Promise<string> {
+  const response = file
+    ? await api.put<unknown>('/api/user/self/avatar', file, {
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      })
+    : await api.delete<unknown>('/api/user/self/avatar')
+  const result = response.data
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    !('success' in result) ||
+    result.success !== true
+  ) {
+    throw createServerError(result, 'Failed to save avatar.')
+  }
+  if (
+    !('data' in result) ||
+    !result.data ||
+    typeof result.data !== 'object' ||
+    !('avatar' in result.data) ||
+    typeof result.data.avatar !== 'string' ||
+    (result.data.avatar !== '' && !getUserAvatarSource(result.data.avatar))
+  ) {
+    throw new Error('Failed to save avatar.')
+  }
+  return result.data.avatar
 }

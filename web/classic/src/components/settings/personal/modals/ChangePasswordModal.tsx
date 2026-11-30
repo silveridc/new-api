@@ -22,6 +22,18 @@ import { Input, Modal, Typography } from '@douyinfe/semi-ui';
 import { IconLock } from '@douyinfe/semi-icons';
 import Turnstile from 'react-turnstile';
 
+import type {
+  PersonalInputProps,
+  SettingsCaptchaProps,
+} from '../../../../types/settings-components';
+
+interface ChangePasswordModalProps
+  extends PersonalInputProps, SettingsCaptchaProps {
+  showChangePasswordModal: boolean;
+  setShowChangePasswordModal: (visible: boolean) => void;
+  changePassword: () => void | Promise<void>;
+}
+
 const ChangePasswordModal = ({
   t,
   showChangePasswordModal,
@@ -32,7 +44,7 @@ const ChangePasswordModal = ({
   turnstileEnabled,
   turnstileSiteKey,
   setTurnstileToken,
-}) => {
+}: ChangePasswordModalProps) => {
   return (
     <Modal
       title={

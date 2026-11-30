@@ -22,6 +22,20 @@ import { Banner, Input, Modal, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconUser } from '@douyinfe/semi-icons';
 import Turnstile from 'react-turnstile';
 
+import type { UserState } from '../../../../context/User/reducer';
+import type {
+  PersonalInputProps,
+  SettingsCaptchaProps,
+} from '../../../../types/settings-components';
+
+interface AccountDeleteModalProps
+  extends PersonalInputProps, SettingsCaptchaProps {
+  showAccountDeleteModal: boolean;
+  setShowAccountDeleteModal: (visible: boolean) => void;
+  deleteAccount: () => void | Promise<void>;
+  userState: UserState;
+}
+
 const AccountDeleteModal = ({
   t,
   showAccountDeleteModal,
@@ -33,7 +47,7 @@ const AccountDeleteModal = ({
   turnstileEnabled,
   turnstileSiteKey,
   setTurnstileToken,
-}) => {
+}: AccountDeleteModalProps) => {
   return (
     <Modal
       title={
@@ -63,7 +77,7 @@ const AccountDeleteModal = ({
           </Typography.Text>
           <Input
             placeholder={t('输入你的账户名{{username}}以确认删除', {
-              username: ` ${userState?.user?.username} `,
+              username: ` ${typeof userState.user?.username === 'string' ? userState.user.username : ''} `,
             })}
             name='self_account_deletion_confirmation'
             value={inputs.self_account_deletion_confirmation}

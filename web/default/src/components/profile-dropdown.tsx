@@ -23,13 +23,13 @@ import {
   LogOut,
   Settings,
   ShieldCheck,
-  History,
+  MonitorCog,
 } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SignOutDialog } from '@/components/sign-out-dialog'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -41,9 +41,7 @@ import {
 import useDialogState from '@/hooks/use-dialog'
 import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { useUserDisplay } from '@/hooks/use-user-display'
-import { api } from '@/lib/api'
-import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
-import { handleServerError } from '@/lib/handle-server-error'
+import { getUserAvatarFallback, getUserAvatarSource, getUserAvatarStyle } from '@/lib/avatar'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -56,6 +54,7 @@ export function ProfileDropdown() {
   const user = useAuthStore((state) => state.auth.user)
   const { displayName, roleLabel } = useUserDisplay(user)
   const isSuperAdmin = user?.role === ROLE.SUPER_ADMIN
+  const isAdmin = (user?.role ?? 0) >= ROLE.ADMIN
   const isWalletVisible = useIsSidebarModuleVisible('/wallet')
   const isSecurityVisible = useIsSidebarModuleVisible('/security')
   const avatarName = user?.username || displayName
@@ -65,23 +64,6 @@ export function ProfileDropdown() {
     [avatarName]
   )
 
-  // zhaoyj add: 切回旧版界面。偏好要先落库再整页跳转，否则旧版入口判定会把用户又送回 /next/。
-  const switchToClassicUi = async () => {
-    if (!user) {
-      return
-    }
-    try {
-      const res = await api.put('/api/user/self', { ui_variant: 'classic' })
-      if (!res.data.success) {
-        handleServerError(res.data, t('Save failed'))
-        return
-      }
-      window.location.replace('/')
-    } catch (error) {
-      handleServerError(error, t('Save failed, please retry'))
-    }
-  }
-
   return (
     <>
       <DropdownMenu modal={false}>
@@ -89,6 +71,7 @@ export function ProfileDropdown() {
           render={<Button variant='ghost' className='relative size-6 p-0' />}
         >
           <Avatar className='size-6'>
+              <AvatarImage src={getUserAvatarSource(user?.avatar)} alt={displayName} />
             <AvatarFallback
               className={`${avatarFallbackClassName} text-[11px]`}
               style={avatarFallbackStyle}
@@ -100,6 +83,7 @@ export function ProfileDropdown() {
         <DropdownMenuContent align='end' sideOffset={8} className='w-56'>
           <div className='flex items-center gap-2 px-1.5 py-1.5'>
             <Avatar className='size-8'>
+              <AvatarImage src={getUserAvatarSource(user?.avatar)} alt={displayName} />
               <AvatarFallback
                 className={`${avatarFallbackClassName} text-xs`}
                 style={avatarFallbackStyle}
@@ -162,10 +146,14 @@ export function ProfileDropdown() {
             </DropdownMenuItem>
           )}
 
-          <DropdownMenuItem onClick={switchToClassicUi}>
-            <History className='size-4' />
-            {t('Switch to classic UI')}
-          </DropdownMenuItem>
+          {isAdmin && (
+            <DropdownMenuItem
+              onClick={() => navigate({ to: '/ui-deployment' })}
+            >
+              <MonitorCog className='size-4' />
+              {t('UI & Deployment')}
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuSeparator />
 

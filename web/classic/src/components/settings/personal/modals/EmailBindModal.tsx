@@ -23,6 +23,24 @@ import { IconMail, IconKey } from '@douyinfe/semi-icons';
 import Turnstile from 'react-turnstile';
 import Recaptcha from '../../../common/ui/Recaptcha';
 
+import type {
+  PersonalInputProps,
+  SettingsCaptchaProps,
+} from '../../../../types/settings-components';
+
+interface EmailBindModalProps extends PersonalInputProps, SettingsCaptchaProps {
+  showEmailBindModal: boolean;
+  setShowEmailBindModal: (visible: boolean) => void;
+  sendVerificationCode: () => void | Promise<void>;
+  bindEmail: () => void | Promise<void>;
+  disableButton: boolean;
+  loading: boolean;
+  countdown: number;
+  recaptchaEnabled: boolean;
+  recaptchaSiteKey: string;
+  setRecaptchaToken: (token: string) => void;
+}
+
 const EmailBindModal = ({
   t,
   showEmailBindModal,
@@ -40,7 +58,7 @@ const EmailBindModal = ({
   recaptchaEnabled,
   recaptchaSiteKey,
   setRecaptchaToken,
-}) => {
+}: EmailBindModalProps) => {
   return (
     <Modal
       title={
@@ -69,7 +87,9 @@ const EmailBindModal = ({
             prefix={<IconMail />}
           />
           <Button
-            onClick={sendVerificationCode}
+            onClick={() => {
+              void sendVerificationCode();
+            }}
             disabled={disableButton || loading}
             className='!rounded-lg'
             type='primary'

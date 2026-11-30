@@ -47,6 +47,23 @@ import { createApiCalls } from '../../../../services/secureVerification';
 import SecureVerificationModal from '../../../common/modals/SecureVerificationModal';
 import AccessTokenDialog from './AccessTokenDialog';
 
+import type { TFunction } from 'i18next';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type {
+  AccessTokenItem,
+  AccessTokenCatalog,
+  AccessTokenForm,
+  AccessTokenDialogMode,
+  LegacyAccessToken,
+} from '../../../../types/settings-components';
+import {
+  isAccessTokenList,
+  isAccessTokenCatalog,
+  isSettingsRecord,
+  readSettingsResponse,
+  settingsErrorMessage,
+} from '../../settingsData';
+
 const { Text, Paragraph } = Typography;
 
 /**
@@ -59,24 +76,28 @@ const { Text, Paragraph } = Typography;
  * - DELETE /api/user/access_tokens/legacy     -> 需 proof
  * 安全验证 scope：access_token.generate / access_token.update / access_token.revoke
  */
-const AccessTokensCard = ({ t: tProp }) => {
+const AccessTokensCard = ({ t: tProp }: { t?: TFunction }) => {
   const { t: tI18n } = useTranslation();
   const t = tProp || tI18n;
 
-  const [tokens, setTokens] = useState([]);
-  const [legacy, setLegacy] = useState(null);
-  const [catalog, setCatalog] = useState(null);
+  const [tokens, setTokens] = useState<AccessTokenItem[]>([]);
+  const [legacy, setLegacy] = useState<LegacyAccessToken | null>(null);
+  const [catalog, setCatalog] = useState<AccessTokenCatalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [dialog, setDialog] = useState({
+  const [dialog, setDialog] = useState<{
+    visible: boolean;
+    mode: AccessTokenDialogMode;
+    token: AccessTokenItem | null;
+  }>({
     visible: false,
     mode: 'create',
     token: null,
   });
-  const [issuedToken, setIssuedToken] = useState(null);
+  const [issuedToken, setIssuedToken] = useState<string | null>(null);
 
   // 每个操作的成功回调不同，用 ref 承接当前操作的结果
-  const successHandlerRef = useRef(null);
+  const successHandlerRef = useRef<((result: unknown) => void) | null>(null);
   const {
     isModalVisible,
     verificationMethods,
@@ -107,7 +128,10 @@ const AccessTokensCard = ({ t: tProp }) => {
     setLoading(true);
     try {
       const res = await API.get('/api/user/access_tokens');
-      const { success, message, data } = res.data;
+      const { success, message, data } = readSettingsResponse(
+        res.data,
+        isAccessTokenList,
+      );
       if (!success) {
         showError(message || t('获取访问令牌失败'));
         return;
@@ -115,7 +139,7 @@ const AccessTokensCard = ({ t: tProp }) => {
       setTokens(Array.isArray(data?.items) ? data.items : []);
       setLegacy(data?.legacy || null);
     } catch (error) {
-      showError(error.message || t('获取访问令牌失败'));
+      showError(settingsErrorMessage(error, t('获取访问令牌失败')));
     } finally {
       setLoading(false);
     }
@@ -124,15 +148,16 @@ const AccessTokensCard = ({ t: tProp }) => {
   const loadCatalog = useCallback(async () => {
     try {
       const res = await API.get('/api/user/access_tokens/catalog');
-      if (res.data?.success) setCatalog(res.data.data || null);
-    } catch (error) {
+      const body = readSettingsResponse(res.data, isAccessTokenCatalog);
+      if (body.success) setCatalog(body.data || null);
+    } catch {
       // 目录拉取失败只影响权限勾选展示，不阻塞列表
     }
   }, []);
 
   useEffect(() => {
-    loadTokens();
-    loadCatalog();
+    void loadTokens();
+    void loadCatalog();
   }, [loadTokens, loadCatalog]);
 
   // resource:action -> 可读标签，用于列表里的权限展示
@@ -154,25 +179,31 @@ const AccessTokensCard = ({ t: tProp }) => {
 
   /** 需要 proof 的请求统一走 createApiCalls.custom：带 X-Security-Proof、
    * 声明单次授权（401 不重放），并返回响应体给 onSuccess。 */
-  const customCall = (url, method, data) =>
+  const customCall = (url: string, method: string, data?: object) =>
     createApiCalls.custom(url, method, data);
 
-  const handleCreate = (form) => {
+  const handleCreate = (form: AccessTokenForm) => {
     const expiresAt =
-      form.expiryDays > 0
-        ? Math.floor(Date.now() / 1000) + form.expiryDays * 86400
+      (form.expiryDays ?? 0) > 0
+        ? Math.floor(Date.now() / 1000) + (form.expiryDays ?? 0) * 86400
         : 0;
     setSubmitting(true);
     successHandlerRef.current = (result) => {
       setSubmitting(false);
-      if (result?.success === false) {
-        showError(result?.message || t('创建失败'));
+      const body = isSettingsRecord(result) ? result : undefined;
+      if (body?.success === false) {
+        showError(body.message || t('创建失败'));
         return;
       }
       setDialog({ visible: false, mode: 'create', token: null });
-      if (result?.data?.token) setIssuedToken(result.data.token);
+      if (
+        isSettingsRecord(body?.data) &&
+        typeof body.data.token === 'string' &&
+        body.data.token
+      )
+        setIssuedToken(body.data.token);
       showSuccess(t('访问令牌已创建'));
-      loadTokens();
+      void loadTokens();
     };
     const started = startVerification(
       customCall('/api/user/access_tokens', 'POST', {
@@ -187,12 +218,12 @@ const AccessTokensCard = ({ t: tProp }) => {
         description: t('创建访问令牌需要完成安全验证'),
       },
     );
-    started.then((ok) => {
+    void started.then((ok) => {
       if (!ok) setSubmitting(false);
     });
   };
 
-  const handleEdit = async (form) => {
+  const handleEdit = async (form: AccessTokenForm) => {
     const token = dialog.token;
     if (!token) return;
     const scopesChanged =
@@ -206,15 +237,15 @@ const AccessTokensCard = ({ t: tProp }) => {
         const res = await API.patch(`/api/user/access_tokens/${token.id}`, {
           name: form.name,
         });
-        if (!res.data?.success) {
-          showError(res.data?.message || t('保存失败'));
+        if (!readSettingsResponse(res.data).success) {
+          showError(readSettingsResponse(res.data).message || t('保存失败'));
           return;
         }
         showSuccess(t('已保存'));
         setDialog({ visible: false, mode: 'create', token: null });
-        loadTokens();
+        void loadTokens();
       } catch (error) {
-        showError(error.message || t('保存失败'));
+        showError(settingsErrorMessage(error, t('保存失败')));
       } finally {
         setSubmitting(false);
       }
@@ -223,13 +254,14 @@ const AccessTokensCard = ({ t: tProp }) => {
 
     successHandlerRef.current = (result) => {
       setSubmitting(false);
-      if (result?.success === false) {
-        showError(result?.message || t('保存失败'));
+      const body = isSettingsRecord(result) ? result : undefined;
+      if (body?.success === false) {
+        showError(body.message || t('保存失败'));
         return;
       }
       setDialog({ visible: false, mode: 'create', token: null });
       showSuccess(t('已保存'));
-      loadTokens();
+      void loadTokens();
     };
     const started = startVerification(
       customCall(`/api/user/access_tokens/${token.id}`, 'PATCH', {
@@ -243,12 +275,12 @@ const AccessTokensCard = ({ t: tProp }) => {
         description: t('修改令牌权限需要完成安全验证'),
       },
     );
-    started.then((ok) => {
+    void started.then((ok) => {
       if (!ok) setSubmitting(false);
     });
   };
 
-  const confirmDelete = (token) => {
+  const confirmDelete = (token: AccessTokenItem) => {
     Modal.confirm({
       title: t('删除访问令牌？'),
       content: t('删除后使用该令牌的脚本将立即失效，此操作不可恢复。'),
@@ -256,12 +288,13 @@ const AccessTokensCard = ({ t: tProp }) => {
         setSubmitting(true);
         successHandlerRef.current = (result) => {
           setSubmitting(false);
-          if (result?.success === false) {
-            showError(result?.message || t('删除失败'));
+          const body = isSettingsRecord(result) ? result : undefined;
+          if (body?.success === false) {
+            showError(body.message || t('删除失败'));
             return;
           }
           showSuccess(t('已删除'));
-          loadTokens();
+          void loadTokens();
         };
         return startVerification(
           customCall(`/api/user/access_tokens/${token.id}`, 'DELETE'),
@@ -286,12 +319,13 @@ const AccessTokensCard = ({ t: tProp }) => {
         setSubmitting(true);
         successHandlerRef.current = (result) => {
           setSubmitting(false);
-          if (result?.success === false) {
-            showError(result?.message || t('吊销失败'));
+          const body = isSettingsRecord(result) ? result : undefined;
+          if (body?.success === false) {
+            showError(body.message || t('吊销失败'));
             return;
           }
           showSuccess(t('已吊销旧版系统令牌'));
-          loadTokens();
+          void loadTokens();
         };
         return startVerification(
           customCall('/api/user/access_tokens/legacy', 'DELETE'),
@@ -310,29 +344,31 @@ const AccessTokensCard = ({ t: tProp }) => {
 
   const copyIssuedToken = async () => {
     try {
-      await navigator.clipboard.writeText(issuedToken);
+      await navigator.clipboard.writeText(issuedToken ?? '');
       showSuccess(t('已复制到剪贴板'));
-    } catch (error) {
+    } catch {
       showError(t('复制失败，请手动复制'));
     }
   };
 
-  const columns = [
+  const columns: ColumnProps<AccessTokenItem>[] = [
     {
       title: t('名称'),
       dataIndex: 'name',
-      render: (text) => <Text strong>{text}</Text>,
+      render: (_text: unknown, record) => <Text strong>{record.name}</Text>,
     },
     {
       title: t('令牌'),
       dataIndex: 'token_hint',
-      render: (hint) => <Text code>{`sk-…${hint || ''}`}</Text>,
+      render: (_hint: unknown, record) => (
+        <Text code>{`sk-…${record.token_hint || ''}`}</Text>
+      ),
     },
     {
       title: t('权限'),
       dataIndex: 'scopes',
-      render: (scopes) => {
-        const list = Array.isArray(scopes) ? scopes : [];
+      render: (_scopes: unknown, record) => {
+        const list = record.scopes || [];
         if (!list.length) return <Text type='tertiary'>-</Text>;
         return (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -351,14 +387,17 @@ const AccessTokensCard = ({ t: tProp }) => {
     {
       title: t('有效期'),
       dataIndex: 'expires_at',
-      render: (ts) => (ts ? timestamp2string(ts) : t('永不过期')),
+      render: (_ts: unknown, record) =>
+        record.expires_at ? timestamp2string(record.expires_at) : t('永不过期'),
     },
     {
       title: t('最后使用'),
       dataIndex: 'last_used_at',
-      render: (ts, record) => (
+      render: (_ts: unknown, record) => (
         <div>
-          <div>{ts ? timestamp2string(ts) : '-'}</div>
+          <div>
+            {record.last_used_at ? timestamp2string(record.last_used_at) : '-'}
+          </div>
           {record?.last_used_ip ? (
             <Text type='tertiary' size='small'>
               {record.last_used_ip}
@@ -408,7 +447,13 @@ const AccessTokensCard = ({ t: tProp }) => {
           >
             {t('创建令牌')}
           </Button>
-          <Button size='small' icon={<IconRefresh />} onClick={loadTokens} />
+          <Button
+            size='small'
+            icon={<IconRefresh />}
+            onClick={() => {
+              void loadTokens();
+            }}
+          />
         </div>
       }
     >
@@ -476,7 +521,12 @@ const AccessTokensCard = ({ t: tProp }) => {
         onCancel={() => setIssuedToken(null)}
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button icon={<IconCopy />} onClick={copyIssuedToken}>
+            <Button
+              icon={<IconCopy />}
+              onClick={() => {
+                void copyIssuedToken();
+              }}
+            >
               {t('复制')}
             </Button>
             <Button type='primary' onClick={() => setIssuedToken(null)}>

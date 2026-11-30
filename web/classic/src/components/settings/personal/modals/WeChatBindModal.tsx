@@ -22,6 +22,18 @@ import { Button, Input, Modal, Image } from '@douyinfe/semi-ui';
 import { IconKey } from '@douyinfe/semi-icons';
 import { SiWechat } from 'react-icons/si';
 
+import type {
+  PersonalInputProps,
+  PersonalStatus,
+} from '../../../../types/settings-components';
+
+interface WeChatBindModalProps extends PersonalInputProps {
+  showWeChatBindModal: boolean;
+  setShowWeChatBindModal: (visible: boolean) => void;
+  bindWeChat: () => void | Promise<void>;
+  status: PersonalStatus;
+}
+
 const WeChatBindModal = ({
   t,
   showWeChatBindModal,
@@ -30,7 +42,7 @@ const WeChatBindModal = ({
   handleInputChange,
   bindWeChat,
   status,
-}) => {
+}: WeChatBindModalProps) => {
   return (
     <Modal
       title={
@@ -66,7 +78,9 @@ const WeChatBindModal = ({
           type='primary'
           theme='solid'
           size='large'
-          onClick={bindWeChat}
+          onClick={() => {
+            void bindWeChat();
+          }}
           className='!rounded-lg w-full !bg-slate-600 hover:!bg-slate-700'
           icon={<SiWechat size={16} />}
         >

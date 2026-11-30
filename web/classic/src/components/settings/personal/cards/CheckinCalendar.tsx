@@ -42,6 +42,30 @@ import Turnstile from 'react-turnstile';
 import Recaptcha from '../../../common/ui/Recaptcha';
 import { API, showError, showSuccess, renderQuota } from '../../../../helpers';
 
+import type {
+  CheckinData,
+  PersonalStatus,
+  TranslatedSettingsProps,
+} from '../../../../types/settings-components';
+import {
+  isCheckinData,
+  readSettingsResponse,
+  isSettingsRecord,
+} from '../../settingsData';
+import type { CalendarProps } from '@douyinfe/semi-ui/lib/es/calendar';
+
+interface CheckinCalendarProps extends TranslatedSettingsProps {
+  status: PersonalStatus;
+  turnstileEnabled: boolean;
+  turnstileSiteKey: string;
+  recaptchaEnabled: boolean;
+  recaptchaSiteKey: string;
+}
+interface CaptchaTokens {
+  turnstile: string;
+  recaptcha: string;
+}
+
 const CheckinCalendar = ({
   t,
   status,
@@ -49,7 +73,7 @@ const CheckinCalendar = ({
   turnstileSiteKey,
   recaptchaEnabled,
   recaptchaSiteKey,
-}) => {
+}: CheckinCalendarProps) => {
   const [loading, setLoading] = useState(false);
   const [checkinLoading, setCheckinLoading] = useState(false);
   const [captchaModalVisible, setCaptchaModalVisible] = useState(false);
@@ -58,7 +82,7 @@ const CheckinCalendar = ({
     turnstile: '',
     recaptcha: '',
   });
-  const [checkinData, setCheckinData] = useState({
+  const [checkinData, setCheckinData] = useState<CheckinData>({
     enabled: false,
     stats: {
       checked_in_today: false,
@@ -74,11 +98,11 @@ const CheckinCalendar = ({
   // 初始加载状态，用于避免折叠状态闪烁
   const [initialLoaded, setInitialLoaded] = useState(false);
   // 折叠状态：null 表示未确定（等待首次加载）
-  const [isCollapsed, setIsCollapsed] = useState(null);
+  const [isCollapsed, setIsCollapsed] = useState<boolean | null>(null);
 
   // 创建日期到额度的映射，方便快速查找
   const checkinRecordsMap = useMemo(() => {
-    const map = {};
+    const map: Record<string, number> = {};
     const records = checkinData.stats?.records || [];
     records.forEach((record) => {
       map[record.checkin_date] = record.quota_awarded;
@@ -96,12 +120,15 @@ const CheckinCalendar = ({
   }, [checkinData.stats?.records]);
 
   // 获取签到状态
-  const fetchCheckinStatus = async (month) => {
+  const fetchCheckinStatus = async (month: string) => {
     const isFirstLoad = !initialLoaded;
     setLoading(true);
     try {
       const res = await API.get(`/api/user/checkin?month=${month}`);
-      const { success, data, message } = res.data;
+      const { success, data, message } = readSettingsResponse(
+        res.data,
+        isCheckinData,
+      );
       if (success) {
         setCheckinData(data);
         // 首次加载时，根据签到状态设置折叠状态
@@ -116,7 +143,7 @@ const CheckinCalendar = ({
           setInitialLoaded(true);
         }
       }
-    } catch (error) {
+    } catch {
       showError(t('获取签到状态失败'));
       if (isFirstLoad) {
         setIsCollapsed(false);
@@ -129,7 +156,7 @@ const CheckinCalendar = ({
 
   const captchaEnabled = turnstileEnabled || recaptchaEnabled;
 
-  const postCheckin = async (tokens) => {
+  const postCheckin = async (tokens: CaptchaTokens) => {
     const query = [];
     if (tokens.turnstile) {
       query.push(`turnstile=${encodeURIComponent(tokens.turnstile)}`);
@@ -144,20 +171,20 @@ const CheckinCalendar = ({
     return API.post(url);
   };
 
-  const shouldTriggerCaptcha = (message) => {
+  const shouldTriggerCaptcha = (message: unknown) => {
     if (!captchaEnabled) return false;
     if (typeof message !== 'string') return true;
     return message.includes('Turnstile') || message.includes('reCAPTCHA');
   };
 
   // 两个校验厂商可以同时开启，需要收齐所有已开启厂商的 token 才能提交
-  const submitWithTokens = (tokens) => {
+  const submitWithTokens = (tokens: CaptchaTokens) => {
     setCaptchaTokens(tokens);
     const waitingFor =
       (turnstileEnabled && tokens.turnstile === '') ||
       (recaptchaEnabled && tokens.recaptcha === '');
     if (!waitingFor) {
-      doCheckin(tokens);
+      void doCheckin(tokens);
     }
   };
 
@@ -165,13 +192,17 @@ const CheckinCalendar = ({
     setCheckinLoading(true);
     try {
       const res = await postCheckin(tokens);
-      const { success, data, message } = res.data;
+      const { success, data, message } = readSettingsResponse(
+        res.data,
+        (value): value is { quota_awarded: number } =>
+          isSettingsRecord(value) && typeof value.quota_awarded === 'number',
+      );
       if (success) {
         showSuccess(
           t('签到成功！获得') + ' ' + renderQuota(data.quota_awarded),
         );
         // 刷新签到状态
-        fetchCheckinStatus(currentMonth);
+        void fetchCheckinStatus(currentMonth);
         setCaptchaModalVisible(false);
       } else {
         const hasToken = tokens.turnstile !== '' || tokens.recaptcha !== '';
@@ -191,7 +222,7 @@ const CheckinCalendar = ({
         }
         showError(message || t('签到失败'));
       }
-    } catch (error) {
+    } catch {
       showError(t('签到失败'));
     } finally {
       setCheckinLoading(false);
@@ -200,7 +231,7 @@ const CheckinCalendar = ({
 
   useEffect(() => {
     if (status?.checkin_enabled) {
-      fetchCheckinStatus(currentMonth);
+      void fetchCheckinStatus(currentMonth);
     }
   }, [status?.checkin_enabled, currentMonth]);
 
@@ -210,7 +241,7 @@ const CheckinCalendar = ({
   }
 
   // 日期渲染函数 - 显示签到状态和获得的额度
-  const dateRender = (dateString) => {
+  const dateRender = (dateString: string) => {
     // Semi Calendar 传入的 dateString 是 Date.toString() 格式
     // 需要转换为 YYYY-MM-DD 格式来匹配后端数据
     const date = new Date(dateString);
@@ -246,23 +277,28 @@ const CheckinCalendar = ({
   };
 
   // 处理月份变化：按本地时间格式化，避免月初在 UTC+ 时区落到上一个月
-  const handleMonthChange = (date) => {
+  const handleMonthChange = (date: Date) => {
     const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
     if (month !== currentMonth) {
       setCurrentMonth(month);
     }
   };
 
-  const shiftMonth = (offset) => {
+  const shiftMonth = (offset: number) => {
     const [year, month] = currentMonth.split('-').map(Number);
     const shifted = new Date(year, month - 1 + offset, 1);
     handleMonthChange(shifted);
   };
 
-  const displayMonth = useMemo(() => {
-    const [year, month] = currentMonth.split('-').map(Number);
-    return new Date(year, month - 1, 1);
-  }, [currentMonth]);
+  const [displayYear, displayMonthNumber] = currentMonth.split('-').map(Number);
+  const displayMonth = new Date(displayYear, displayMonthNumber - 1, 1);
+
+  const calendarProps: CalendarProps & { onChange: (date: Date) => void } = {
+    mode: 'month',
+    displayValue: displayMonth,
+    onChange: handleMonthChange,
+    dateGridRender: (dateString) => dateRender(dateString || ''),
+  };
 
   return (
     <Card className='!rounded-2xl'>
@@ -339,7 +375,9 @@ const CheckinCalendar = ({
           type='primary'
           theme='solid'
           icon={<Gift size={16} />}
-          onClick={() => doCheckin()}
+          onClick={() => {
+            void doCheckin();
+          }}
           loading={checkinLoading || !initialLoaded}
           disabled={!initialLoaded || checkinData.stats?.checked_in_today}
           className='!bg-green-600 hover:!bg-green-700'
@@ -441,12 +479,7 @@ const CheckinCalendar = ({
                 onClick={() => shiftMonth(1)}
               />
             </div>
-            <Calendar
-              mode='month'
-              displayValue={displayMonth}
-              onChange={handleMonthChange}
-              dateGridRender={(dateString, date) => dateRender(dateString)}
-            />
+            <Calendar {...calendarProps} />
           </div>
         </Spin>
 

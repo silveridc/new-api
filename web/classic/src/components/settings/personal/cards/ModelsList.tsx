@@ -37,11 +37,26 @@ import { IconChevronDown, IconChevronUp } from '@douyinfe/semi-icons';
 import { Settings } from 'lucide-react';
 import { renderModelTag, getModelCategories } from '../../../../helpers';
 
-const ModelsList = ({ t, models, modelsLoading, copyText }) => {
+import type { TranslatedSettingsProps } from '../../../../types/settings-components';
+
+interface ModelsListProps extends TranslatedSettingsProps {
+  models: string[];
+  modelsLoading: boolean;
+  copyText: (text: string) => void | Promise<void>;
+}
+
+import type { ModelCategoryKey } from '../../../../helpers/render';
+
+const ModelsList = ({
+  t,
+  models,
+  modelsLoading,
+  copyText,
+}: ModelsListProps) => {
   const [isModelsExpanded, setIsModelsExpanded] = useState(() => {
     // Initialize from localStorage if available
     const savedState = localStorage.getItem('modelsExpanded');
-    return savedState ? JSON.parse(savedState) : false;
+    return savedState ? Boolean(JSON.parse(savedState)) : false;
   });
   const [activeModelCategory, setActiveModelCategory] = useState('all');
   const MODELS_DISPLAY_COUNT = 25; // 默认显示的模型数量
@@ -181,7 +196,9 @@ const ModelsList = ({ t, models, modelsLoading, copyText }) => {
                   activeModelCategory === 'all'
                     ? models
                     : models.filter((model) =>
-                        categories[activeModelCategory].filter({
+                        categories[
+                          activeModelCategory as ModelCategoryKey
+                        ].filter({
                           model_name: model,
                         }),
                       );
@@ -213,7 +230,9 @@ const ModelsList = ({ t, models, modelsLoading, copyText }) => {
                         renderModelTag(model, {
                           size: 'small',
                           shape: 'circle',
-                          onClick: () => copyText(model),
+                          onClick: () => {
+                            void copyText(model);
+                          },
                         }),
                       )}
                     </Space>
@@ -227,7 +246,9 @@ const ModelsList = ({ t, models, modelsLoading, copyText }) => {
                             renderModelTag(model, {
                               size: 'small',
                               shape: 'circle',
-                              onClick: () => copyText(model),
+                              onClick: () => {
+                                void copyText(model);
+                              },
                             }),
                           )}
                           <Tag
@@ -235,7 +256,7 @@ const ModelsList = ({ t, models, modelsLoading, copyText }) => {
                             type='light'
                             className='cursor-pointer !rounded-lg'
                             onClick={() => setIsModelsExpanded(false)}
-                            icon={<IconChevronUp />}
+                            {...{ icon: <IconChevronUp /> }}
                           >
                             {t('收起')}
                           </Tag>
@@ -249,7 +270,9 @@ const ModelsList = ({ t, models, modelsLoading, copyText }) => {
                               renderModelTag(model, {
                                 size: 'small',
                                 shape: 'circle',
-                                onClick: () => copyText(model),
+                                onClick: () => {
+                                  void copyText(model);
+                                },
                               }),
                             )}
                           <Tag
@@ -257,7 +280,7 @@ const ModelsList = ({ t, models, modelsLoading, copyText }) => {
                             type='light'
                             className='cursor-pointer !rounded-lg'
                             onClick={() => setIsModelsExpanded(true)}
-                            icon={<IconChevronDown />}
+                            {...{ icon: <IconChevronDown /> }}
                           >
                             {t('更多')}{' '}
                             {filteredModels.length - MODELS_DISPLAY_COUNT}{' '}

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import { getUserAvatarSource } from '../../../../helpers/avatar';
 import {
   Avatar,
   Card,
@@ -34,14 +35,47 @@ import {
 } from '../../../../helpers';
 import { Coins, BarChart2, Users } from 'lucide-react';
 
-const UserInfoHeader = ({ t, userState }) => {
+import type { CSSProperties } from 'react';
+import type { UserState } from '../../../../context/User/reducer';
+import type { TranslatedSettingsProps } from '../../../../types/settings-components';
+
+const UserInfoHeader = ({
+  t,
+  userState,
+}: TranslatedSettingsProps & { userState: UserState }) => {
   const getUsername = () => {
     if (userState.user) {
-      return userState.user.username;
+      return typeof userState.user.username === 'string'
+        ? userState.user.username
+        : '';
     } else {
       return 'null';
     }
   };
+
+  const user = userState.user;
+  const id =
+    typeof user?.id === 'number' || typeof user?.id === 'string'
+      ? user.id
+      : undefined;
+  const quota = typeof user?.quota === 'number' ? user.quota : undefined;
+  const usedQuota =
+    typeof user?.used_quota === 'number' ? user.used_quota : undefined;
+  const requestCount =
+    typeof user?.request_count === 'number' ? user.request_count : 0;
+  const group = typeof user?.group === 'string' ? user.group : '';
+
+  const coverStyle: CSSProperties & {
+    '--palette-primary-darkerChannel': string;
+  } = {
+    '--palette-primary-darkerChannel': '0 75 80',
+    backgroundImage: `linear-gradient(0deg, rgba(var(--palette-primary-darkerChannel) / 80%), rgba(var(--palette-primary-darkerChannel) / 80%)), url('/cover-4.webp')`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+    backgroundRepeat: 'no-repeat',
+  };
+  // Semi forwards its legacy size attribute to the card root; it has no size behavior.
+  const legacyCardSize = { size: 'small' };
 
   const getAvatarText = () => {
     const username = getUsername();
@@ -55,21 +89,12 @@ const UserInfoHeader = ({ t, userState }) => {
     <Card
       className='!rounded-2xl overflow-hidden'
       cover={
-        <div
-          className='relative h-32'
-          style={{
-            '--palette-primary-darkerChannel': '0 75 80',
-            backgroundImage: `linear-gradient(0deg, rgba(var(--palette-primary-darkerChannel) / 80%), rgba(var(--palette-primary-darkerChannel) / 80%)), url('/cover-4.webp')`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            backgroundRepeat: 'no-repeat',
-          }}
-        >
+        <div className='relative h-32' style={coverStyle}>
           {/* 用户信息内容 */}
           <div className='relative z-10 h-full flex flex-col justify-end p-6'>
             <div className='flex items-center'>
               <div className='flex items-stretch gap-3 sm:gap-4 flex-1 min-w-0'>
-                <Avatar size='large' color={stringToColor(getUsername())}>
+                <Avatar size='large' color={stringToColor(getUsername())} src={getUserAvatarSource(user?.avatar)} alt={getUsername()}>
                   {getAvatarText()}
                 </Avatar>
                 <div className='flex-1 min-w-0 flex flex-col justify-between'>
@@ -106,7 +131,7 @@ const UserInfoHeader = ({ t, userState }) => {
                       </Tag>
                     )}
                     <Tag size='large' shape='circle' style={{ color: 'white' }}>
-                      ID: {userState?.user?.id}
+                      ID: {id}
                     </Tag>
                   </div>
                 </div>
@@ -121,14 +146,14 @@ const UserInfoHeader = ({ t, userState }) => {
         {/* 当前余额显示 */}
         <Badge count={t('当前余额')} position='rightTop' type='danger'>
           <div className='text-2xl sm:text-3xl md:text-4xl font-bold tracking-wide'>
-            {renderQuota(userState?.user?.quota)}
+            {renderQuota(Number(quota))}
           </div>
         </Badge>
 
         {/* 桌面版统计信息（Semi UI 卡片） */}
         <div className='hidden lg:block flex-shrink-0'>
           <Card
-            size='small'
+            {...legacyCardSize}
             className='!rounded-xl'
             bodyStyle={{ padding: '12px 16px' }}
           >
@@ -139,7 +164,7 @@ const UserInfoHeader = ({ t, userState }) => {
                   {t('历史消耗')}
                 </Typography.Text>
                 <Typography.Text size='small' type='tertiary' strong>
-                  {renderQuota(userState?.user?.used_quota)}
+                  {renderQuota(Number(usedQuota))}
                 </Typography.Text>
               </div>
               <Divider layout='vertical' />
@@ -149,7 +174,7 @@ const UserInfoHeader = ({ t, userState }) => {
                   {t('请求次数')}
                 </Typography.Text>
                 <Typography.Text size='small' type='tertiary' strong>
-                  {userState.user?.request_count || 0}
+                  {requestCount}
                 </Typography.Text>
               </div>
               <Divider layout='vertical' />
@@ -159,7 +184,7 @@ const UserInfoHeader = ({ t, userState }) => {
                   {t('用户分组')}
                 </Typography.Text>
                 <Typography.Text size='small' type='tertiary' strong>
-                  {userState?.user?.group || t('默认')}
+                  {group || t('默认')}
                 </Typography.Text>
               </div>
             </div>
@@ -170,7 +195,7 @@ const UserInfoHeader = ({ t, userState }) => {
       {/* 移动端和中等屏幕统计信息卡片 */}
       <div className='lg:hidden mt-2'>
         <Card
-          size='small'
+          {...legacyCardSize}
           className='!rounded-xl'
           bodyStyle={{ padding: '12px 16px' }}
         >
@@ -183,7 +208,7 @@ const UserInfoHeader = ({ t, userState }) => {
                 </Typography.Text>
               </div>
               <Typography.Text size='small' type='tertiary' strong>
-                {renderQuota(userState?.user?.used_quota)}
+                {renderQuota(Number(usedQuota))}
               </Typography.Text>
             </div>
             <Divider margin='8px' />
@@ -195,7 +220,7 @@ const UserInfoHeader = ({ t, userState }) => {
                 </Typography.Text>
               </div>
               <Typography.Text size='small' type='tertiary' strong>
-                {userState.user?.request_count || 0}
+                {requestCount}
               </Typography.Text>
             </div>
             <Divider margin='8px' />
@@ -207,7 +232,7 @@ const UserInfoHeader = ({ t, userState }) => {
                 </Typography.Text>
               </div>
               <Typography.Text size='small' type='tertiary' strong>
-                {userState?.user?.group || t('默认')}
+                {group || t('默认')}
               </Typography.Text>
             </div>
           </div>

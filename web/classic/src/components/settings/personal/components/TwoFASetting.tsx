@@ -29,6 +29,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Switch,
   Divider,
   Input,
   Modal,
@@ -50,9 +51,23 @@ import { QRCodeSVG } from 'qrcode.react';
 
 const { Text, Paragraph } = Typography;
 
-const TwoFASetting = ({ t }) => {
+import type {
+  TranslatedSettingsProps,
+  TwoFASetup,
+  TwoFAStatus,
+} from '../../../../types/settings-components';
+import {
+  isTwoFASetup,
+  isTwoFAStatus,
+  isSettingsRecord,
+  isStringList,
+  readSettingsResponse,
+  settingsErrorMessage,
+} from '../../settingsData';
+
+const TwoFASetting = ({ t }: TranslatedSettingsProps) => {
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState({
+  const [status, setStatus] = useState<TwoFAStatus>({
     enabled: false,
     locked: false,
     backup_codes_remaining: 0,
@@ -60,16 +75,16 @@ const TwoFASetting = ({ t }) => {
 
   // 模态框状态
   const [setupModalVisible, setSetupModalVisible] = useState(false);
-  const [enableModalVisible, setEnableModalVisible] = useState(false);
+  const [_enableModalVisible, setEnableModalVisible] = useState(false);
   const [disableModalVisible, setDisableModalVisible] = useState(false);
   const [backupModalVisible, setBackupModalVisible] = useState(false);
-  const [skipMethods, setSkipMethods] = useState([]);
+  const [skipMethods, setSkipMethods] = useState<string[]>([]);
   const [policySaving, setPolicySaving] = useState(false);
 
   // 表单数据
-  const [setupData, setSetupData] = useState(null);
+  const [setupData, setSetupData] = useState<TwoFASetup | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
-  const [backupCodes, setBackupCodes] = useState([]);
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
 
@@ -77,22 +92,23 @@ const TwoFASetting = ({ t }) => {
   const fetchStatus = async () => {
     try {
       const res = await API.get('/api/user/2fa/status');
-      if (res.data.success) {
-        setStatus(res.data.data);
-        setSkipMethods(res.data.data?.skip_methods || []);
+      const body = readSettingsResponse(res.data, isTwoFAStatus);
+      if (body.success) {
+        setStatus(body.data);
+        setSkipMethods(body.data.skip_methods || []);
       }
-    } catch (error) {
+    } catch {
       showError(t('获取2FA状态失败'));
     }
   };
 
   useEffect(() => {
-    fetchStatus();
+    void fetchStatus();
   }, []);
 
   // proof 一次性使用：请求必须声明 singleUseAuthorization，
   // api.js 拦截器会先刷新访问令牌且 401 后绝不重放。
-  const proofConfig = (proofToken) => ({
+  const proofConfig = (proofToken: string) => ({
     headers: { 'X-Security-Proof': proofToken },
     singleUseAuthorization: true,
   });
@@ -114,15 +130,16 @@ const TwoFASetting = ({ t }) => {
         undefined,
         proofConfig(verification.proof_token),
       );
-      if (res.data.success) {
-        setSetupData(res.data.data);
+      const body = readSettingsResponse(res.data, isTwoFASetup);
+      if (body.success) {
+        setSetupData(body.data);
         setSetupModalVisible(true);
         setCurrentStep(0);
       } else {
-        showError(res.data.message);
+        showError(readSettingsResponse(res.data).message);
       }
     } catch (error) {
-      showError(error?.response?.data?.message || t('设置2FA失败'));
+      showError(settingsErrorMessage(error, t('设置2FA失败'), true));
     } finally {
       setLoading(false);
     }
@@ -142,19 +159,19 @@ const TwoFASetting = ({ t }) => {
         code: verificationCode,
         flow_token: setupData?.flow_token,
       });
-      if (res.data.success) {
+      if (readSettingsResponse(res.data).success) {
         showSuccess(t('两步验证启用成功！'));
         setEnableModalVisible(false);
         setSetupModalVisible(false);
         setVerificationCode('');
         setSetupData(null);
         setCurrentStep(0);
-        fetchStatus();
+        void fetchStatus();
       } else {
-        showError(res.data.message);
+        showError(readSettingsResponse(res.data).message);
       }
     } catch (error) {
-      showError(error?.response?.data?.message || t('启用2FA失败'));
+      showError(settingsErrorMessage(error, t('启用2FA失败'), true));
     } finally {
       setLoading(false);
     }
@@ -184,17 +201,17 @@ const TwoFASetting = ({ t }) => {
         {},
         proofConfig(verification.proof_token),
       );
-      if (res.data.success) {
+      if (readSettingsResponse(res.data).success) {
         showSuccess(t('两步验证已禁用'));
         setDisableModalVisible(false);
         setVerificationCode('');
         setConfirmDisable(false);
-        fetchStatus();
+        void fetchStatus();
       } else {
-        showError(res.data.message);
+        showError(readSettingsResponse(res.data).message);
       }
     } catch (error) {
-      showError(error?.message || t('禁用2FA失败'));
+      showError(settingsErrorMessage(error, t('禁用2FA失败')));
     } finally {
       setLoading(false);
     }
@@ -218,23 +235,31 @@ const TwoFASetting = ({ t }) => {
         {},
         proofConfig(verification.proof_token),
       );
-      if (res.data.success) {
-        setBackupCodes(res.data.data.backup_codes);
+      const body = readSettingsResponse(res.data);
+      if (
+        body.success &&
+        isSettingsRecord(body.data) &&
+        isStringList(body.data.backup_codes)
+      ) {
+        setBackupCodes(body.data.backup_codes);
         showSuccess(t('备用码重新生成成功'));
         setVerificationCode('');
-        fetchStatus();
+        void fetchStatus();
       } else {
-        showError(res.data.message);
+        showError(readSettingsResponse(res.data).message);
       }
     } catch (error) {
-      showError(error?.message || t('重新生成备用码失败'));
+      showError(settingsErrorMessage(error, t('重新生成备用码失败')));
     } finally {
       setLoading(false);
     }
   };
 
   // 通用复制函数
-  const copyTextToClipboard = (text, successMessage = t('已复制到剪贴板')) => {
+  const copyTextToClipboard = (
+    text: string,
+    successMessage = t('已复制到剪贴板'),
+  ) => {
     navigator.clipboard
       .writeText(text)
       .then(() => {
@@ -251,7 +276,15 @@ const TwoFASetting = ({ t }) => {
   };
 
   // 备用码展示组件
-  const BackupCodesDisplay = ({ codes, title, onCopy }) => {
+  const BackupCodesDisplay = ({
+    codes,
+    title,
+    onCopy,
+  }: {
+    codes: string[];
+    title: string;
+    onCopy: () => void;
+  }) => {
     return (
       <Card className='!rounded-xl' style={{ width: '100%' }}>
         <div className='space-y-3'>
@@ -325,7 +358,7 @@ const TwoFASetting = ({ t }) => {
                 showWarning(t('请输入验证码'));
                 return;
               }
-              handleEnable2FA();
+              void handleEnable2FA();
             }}
             className='!rounded-lg !bg-slate-600 hover:!bg-slate-700'
           >
@@ -355,7 +388,9 @@ const TwoFASetting = ({ t }) => {
           theme='solid'
           loading={loading}
           disabled={!confirmDisable || !verificationCode}
-          onClick={handleDisable2FA}
+          onClick={() => {
+            void handleDisable2FA();
+          }}
           className='!rounded-lg !bg-slate-500 hover:!bg-slate-600'
         >
           {t('确认禁用')}
@@ -400,7 +435,9 @@ const TwoFASetting = ({ t }) => {
           theme='solid'
           loading={loading}
           disabled={!verificationCode}
-          onClick={handleRegenerateBackupCodes}
+          onClick={() => {
+            void handleRegenerateBackupCodes();
+          }}
           className='!rounded-lg !bg-slate-600 hover:!bg-slate-700'
         >
           {t('生成新的备用码')}
@@ -409,7 +446,7 @@ const TwoFASetting = ({ t }) => {
     );
   };
 
-  const loginMethodLabel = (method) => {
+  const loginMethodLabel = (method: string) => {
     switch (method) {
       case 'password':
         return t('密码登录');
@@ -428,7 +465,7 @@ const TwoFASetting = ({ t }) => {
     }
   };
 
-  const toggleSkipMethod = (method, skip) => {
+  const toggleSkipMethod = (method: string, skip: boolean) => {
     setSkipMethods((previous) =>
       skip
         ? previous.includes(method)
@@ -452,14 +489,19 @@ const TwoFASetting = ({ t }) => {
         { skip_methods: skipMethods },
         proofConfig(verification.proof_token),
       );
-      if (res.data.success) {
-        setSkipMethods(res.data.data?.skip_methods || []);
+      if (readSettingsResponse(res.data).success) {
+        const body = readSettingsResponse(res.data);
+        setSkipMethods(
+          isSettingsRecord(body.data) && isStringList(body.data.skip_methods)
+            ? body.data.skip_methods
+            : [],
+        );
         showSuccess(t('登录验证方式已保存'));
       } else {
-        showError(res.data.message);
+        showError(readSettingsResponse(res.data).message);
       }
     } catch (error) {
-      showError(error.response?.data?.message || t('保存失败'));
+      showError(settingsErrorMessage(error, t('保存失败'), true));
     } finally {
       setPolicySaving(false);
     }
@@ -518,7 +560,9 @@ const TwoFASetting = ({ t }) => {
                 type='primary'
                 theme='solid'
                 size='default'
-                onClick={handleSetup2FA}
+                onClick={() => {
+                  void handleSetup2FA();
+                }}
                 loading={loading}
                 className='!rounded-lg !bg-slate-600 hover:!bg-slate-700'
                 icon={<IconShield />}
@@ -555,14 +599,14 @@ const TwoFASetting = ({ t }) => {
 
       {status.enabled && (status.login_methods || []).length > 0 && (
         <Card className='!rounded-xl w-full mt-4'>
-          <div className='flex items-start justify-between gap-4'>
+          <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
             <div>
               <Typography.Title heading={6} className='mb-1'>
                 {t('登录验证方式')}
               </Typography.Title>
               <Typography.Text type='tertiary' className='text-sm'>
                 {t(
-                  '选择哪些登录方式需要输入两步验证码；取消勾选的方式登录时不再要求 TOTP。',
+                  'Choose which sign-in methods require two-factor authentication. Turning one off skips TOTP for that method.',
                 )}
               </Typography.Text>
             </div>
@@ -570,26 +614,27 @@ const TwoFASetting = ({ t }) => {
               type='primary'
               theme='solid'
               loading={policySaving}
-              onClick={saveLoginMethods}
+              onClick={() => {
+                void saveLoginMethods();
+              }}
               className='!rounded-lg !bg-slate-600 hover:!bg-slate-700'
             >
               {t('保存登录验证方式')}
             </Button>
           </div>
-          <div className='grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4'>
+          <div className='grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4'>
             {(status.login_methods || []).map((method) => (
-              <div
-                key={method}
-                className='flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2'
-              >
-                <span className='text-sm text-slate-700 dark:text-slate-200'>
+              <div key={method} className='flex flex-col items-start gap-2'>
+                <Typography.Text strong>
                   {loginMethodLabel(method)}
-                </span>
-                <Checkbox
+                </Typography.Text>
+                <Switch
+                  aria-label={loginMethodLabel(method)}
                   checked={!skipMethods.includes(method)}
-                  onChange={(e) =>
-                    toggleSkipMethod(method, !e.target.checked)
-                  }
+                  checkedText={t('开')}
+                  uncheckedText={t('关')}
+                  disabled={policySaving}
+                  onChange={(checked) => toggleSkipMethod(method, !checked)}
                 />
               </div>
             ))}
@@ -769,7 +814,7 @@ const TwoFASetting = ({ t }) => {
               <div>
                 <Checkbox
                   checked={confirmDisable}
-                  onChange={(e) => setConfirmDisable(e.target.checked)}
+                  onChange={(e) => setConfirmDisable(e.target.checked === true)}
                   className='text-sm'
                 >
                   {t(

@@ -43,3 +43,62 @@ export function getUserAvatarStyle(name: string): UserAvatarStyle {
 export function getUserAvatarFallback(name: string): string {
   return name.trim().charAt(0).toUpperCase() || '?'
 }
+
+/** Only display the bounded raster format or same-origin avatar endpoint. */
+export function getUserAvatarSource(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  if (
+    value.length <= 60000 &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+  ) {
+    return value
+  }
+  return /^\/api\/user\/avatar\/[1-9]\d*\/[a-f0-9]{64}$/.test(value)
+    ? value
+    : undefined
+}
+
+const MAX_AVATAR_UPLOAD_BYTES = 10 * 1024 * 1024
+
+/** Large originals are resized locally; the server still validates and normalizes the upload. */
+export async function prepareAvatarUpload(file: File): Promise<Blob> {
+  if (file.size <= MAX_AVATAR_UPLOAD_BYTES) return file
+
+  let image: ImageBitmap | undefined
+  try {
+    image = await createImageBitmap(file)
+    const side = Math.min(image.width, image.height)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = Math.min(side, 512)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error()
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(
+      image,
+      (image.width - side) / 2,
+      (image.height - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    )
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, 'image/jpeg', 0.88)
+    })
+    if (
+      !blob ||
+      blob.type !== 'image/jpeg' ||
+      blob.size > MAX_AVATAR_UPLOAD_BYTES
+    ) {
+      throw new Error()
+    }
+    return blob
+  } catch {
+    throw new Error('Could not compress the avatar. Try a smaller image.')
+  } finally {
+    image?.close()
+  }
+}

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -80,6 +81,7 @@ type User struct {
 	Id                   int                        `json:"id"`
 	Username             string                     `json:"username" gorm:"unique;index" validate:"max=20"`
 	Password             string                     `json:"password" gorm:"not null;" validate:"min=8,max=128"`
+	Avatar               string                     `json:"-" gorm:"type:text"`
 	HasPassword          bool                       `json:"-" gorm:"-:all"`
 	OriginalPassword     string                     `json:"original_password" gorm:"-:all"` // this field is only for Password change verification, don't save it to database!
 	DisplayName          string                     `json:"display_name" gorm:"index" validate:"max=20"`
@@ -423,6 +425,7 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			common.CapturePanic(context.Background(), r, "db_transaction")
 		}
 	}()
 
@@ -462,6 +465,7 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			common.CapturePanic(context.Background(), r, "db_transaction")
 		}
 	}()
 
@@ -547,7 +551,7 @@ func GetSelfUserById(id int) (*User, error) {
 		"github_id", "github_login", "discord_id", "oidc_id", "wechat_id", "telegram_id",
 		"group", "quota", "used_quota", "request_count", "aff_code", "aff_count",
 		"aff_quota", "aff_history", "inviter_id", "linux_do_id", "setting",
-		"stripe_customer", "auth_version",
+		"stripe_customer", "auth_version", "avatar",
 		"CASE WHEN password <> '' THEN 1 ELSE 0 END AS has_password",
 	}).First(&profile, "id = ?", id).Error
 	profile.User.HasPassword = profile.HasPassword
@@ -847,6 +851,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 		}
 	}
 	if err = tx.Model(&current).Omit(
+		"avatar", // Avatar writes must not be undone by a stale profile snapshot.
 		"access_token",
 		"quota",
 		"used_quota",

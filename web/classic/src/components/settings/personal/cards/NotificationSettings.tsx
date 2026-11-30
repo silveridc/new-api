@@ -49,17 +49,38 @@ import {
   useSidebar,
 } from '../../../../hooks/common/useSidebar';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  NotificationChange,
+  NotificationValues,
+  TranslatedSettingsProps,
+} from '../../../../types/settings-components';
+import type { SidebarConfig } from '../../../../types/dashboard-hooks';
+import {
+  isSettingsRecord,
+  isSidebarConfig,
+  readSettingsResponse,
+} from '../../settingsData';
+
+interface NotificationSettingsProps extends TranslatedSettingsProps {
+  notificationSettings: NotificationValues;
+  handleNotificationSettingChange: NotificationChange;
+  saveNotificationSettings: () => void | Promise<void>;
+}
+
 const NotificationSettings = ({
   t,
   notificationSettings,
   handleNotificationSettingChange,
   saveNotificationSettings,
-}) => {
-  const formApiRef = useRef(null);
+}: NotificationSettingsProps) => {
+  const formApiRef = useRef<FormApi<NotificationValues> | null>(null);
   const [statusState] = useContext(StatusContext);
   const [userState] = useContext(UserContext);
-  const isAdminOrRoot = (userState?.user?.role || 0) >= 10;
-  const isRootUser = (userState?.user?.role || 0) >= 100;
+  const role =
+    typeof userState.user?.role === 'number' ? userState.user.role : 0;
+  const isAdminOrRoot = role >= 10;
+  const isRootUser = role >= 100;
   // 站点级预警总开关关掉时，个人这边怎么设都不会发通知，就不给这个选项。
   const quotaRemindEnabled =
     statusState?.status?.quota_remind_enabled !== false;
@@ -67,7 +88,7 @@ const NotificationSettings = ({
   // 左侧边栏设置相关状态
   const [sidebarLoading, setSidebarLoading] = useState(false);
   const [activeTabKey, setActiveTabKey] = useState('notification');
-  const [sidebarModulesUser, setSidebarModulesUser] = useState({
+  const [sidebarModulesUser, setSidebarModulesUser] = useState<SidebarConfig>({
     chat: {
       enabled: true,
       playground: true,
@@ -97,12 +118,12 @@ const NotificationSettings = ({
       setting: true,
     },
   });
-  const [adminConfig, setAdminConfig] = useState(null);
+  const [adminConfig, setAdminConfig] = useState<SidebarConfig | null>(null);
 
   // 使用后端权限验证替代前端角色判断
   const {
-    permissions,
-    loading: permissionsLoading,
+    permissions: _permissions,
+    loading: _permissionsLoading,
     hasSidebarSettingsPermission,
     isSidebarSectionAllowed,
     isSidebarModuleAllowed,
@@ -112,8 +133,8 @@ const NotificationSettings = ({
   const { refreshUserConfig } = useSidebar();
 
   // 左侧边栏设置处理函数
-  const handleSectionChange = (sectionKey) => {
-    return (checked) => {
+  const handleSectionChange = (sectionKey: string) => {
+    return (checked: boolean) => {
       const newModules = {
         ...sidebarModulesUser,
         [sectionKey]: {
@@ -125,8 +146,8 @@ const NotificationSettings = ({
     };
   };
 
-  const handleModuleChange = (sectionKey, moduleKey) => {
-    return (checked) => {
+  const handleModuleChange = (sectionKey: string, moduleKey: string) => {
+    return (checked: boolean) => {
       const newModules = {
         ...sidebarModulesUser,
         [sectionKey]: {
@@ -144,15 +165,16 @@ const NotificationSettings = ({
       const res = await API.put('/api/user/self', {
         sidebar_modules: JSON.stringify(sidebarModulesUser),
       });
-      if (res.data.success) {
+      const { success, message } = readSettingsResponse(res.data);
+      if (success) {
         showSuccess(t('侧边栏设置保存成功'));
 
         // 刷新useSidebar钩子中的用户配置，实现实时更新
         await refreshUserConfig();
       } else {
-        showError(res.data.message);
+        showError(message);
       }
-    } catch (error) {
+    } catch {
       showError(t('保存失败'));
     }
     setSidebarLoading(false);
@@ -191,11 +213,11 @@ const NotificationSettings = ({
         // 获取管理员全局配置
         if (statusState?.status?.SidebarModulesAdmin) {
           try {
-            const adminConf = JSON.parse(
+            const adminConf: unknown = JSON.parse(
               statusState.status.SidebarModulesAdmin,
             );
             setAdminConfig(mergeAdminConfig(adminConf));
-          } catch (error) {
+          } catch {
             setAdminConfig(mergeAdminConfig(null));
           }
         } else {
@@ -204,21 +226,24 @@ const NotificationSettings = ({
 
         // 获取用户个人配置
         const userRes = await API.get('/api/user/self');
-        if (userRes.data.success && userRes.data.data.sidebar_modules) {
-          let userConf;
-          if (typeof userRes.data.data.sidebar_modules === 'string') {
-            userConf = JSON.parse(userRes.data.data.sidebar_modules);
-          } else {
-            userConf = userRes.data.data.sidebar_modules;
-          }
-          setSidebarModulesUser(userConf);
+        const body = readSettingsResponse(userRes.data);
+        if (
+          body.success &&
+          isSettingsRecord(body.data) &&
+          body.data.sidebar_modules
+        ) {
+          const userConf: unknown =
+            typeof body.data.sidebar_modules === 'string'
+              ? JSON.parse(body.data.sidebar_modules)
+              : body.data.sidebar_modules;
+          if (isSidebarConfig(userConf)) setSidebarModulesUser(userConf);
         }
       } catch (error) {
         console.error('加载边栏配置失败:', error);
       }
     };
 
-    loadSidebarConfigs();
+    void loadSidebarConfigs();
   }, [statusState]);
 
   // 这两个开关在后端是三态（relaykit/dto/user_settings.go 的 *bool + omitempty：
@@ -228,7 +253,7 @@ const NotificationSettings = ({
   const quotaWarningEnabled = notificationSettings.quotaWarningEnabled ?? true;
   const channelNotifyEnabled =
     notificationSettings.channelNotifyEnabled ?? isRootUser;
-  const formValues = {
+  const formValues: NotificationValues = {
     ...notificationSettings,
     quotaWarningEnabled,
     channelNotifyEnabled,
@@ -246,12 +271,18 @@ const NotificationSettings = ({
   }, [notificationSettings, quotaWarningEnabled, channelNotifyEnabled]);
 
   // 处理表单字段变化
-  const handleFormChange = (field, value) => {
+  const handleFormChange: NotificationChange = (field, value) => {
     handleNotificationSettingChange(field, value);
   };
 
+  // Semi Card forwards hoverable as an inert DOM attribute; retain the legacy props.
+  const legacyHoverable = { hoverable: true };
+
   // 检查功能是否被管理员允许
-  const isAllowedByAdmin = (sectionKey, moduleKey = null) => {
+  const isAllowedByAdmin = (
+    sectionKey: string,
+    moduleKey: string | null = null,
+  ) => {
     if (!adminConfig) return true;
 
     if (moduleKey) {
@@ -361,14 +392,14 @@ const NotificationSettings = ({
       formApiRef.current
         .validate()
         .then(() => {
-          saveNotificationSettings();
+          void saveNotificationSettings();
         })
         .catch((errors) => {
           console.log('表单验证失败:', errors);
           Toast.error(t('请检查表单填写是否正确'));
         });
     } else {
-      saveNotificationSettings();
+      void saveNotificationSettings();
     }
   };
 
@@ -389,7 +420,9 @@ const NotificationSettings = ({
               </Button>
               <Button
                 type='primary'
-                onClick={saveSidebarSettings}
+                onClick={() => {
+                  void saveSidebarSettings();
+                }}
                 loading={sidebarLoading}
                 className='!rounded-lg'
               >
@@ -446,7 +479,11 @@ const NotificationSettings = ({
                   field='warningType'
                   label={t('通知方式')}
                   initValue={notificationSettings.warningType}
-                  onChange={(value) => handleFormChange('warningType', value)}
+                  onChange={(event) => {
+                    const value: unknown = event.target.value;
+                    if (typeof value === 'string')
+                      handleFormChange('warningType', value);
+                  }}
                   rules={[{ required: true, message: t('请选择通知方式') }]}
                 >
                   <Radio value='email'>{t('邮件通知')}</Radio>
@@ -475,7 +512,7 @@ const NotificationSettings = ({
                       <span>
                         {t('额度预警阈值')}{' '}
                         {renderQuotaWithPrompt(
-                          notificationSettings.warningThreshold,
+                          Number(notificationSettings.warningThreshold),
                         )}
                       </span>
                     }
@@ -497,10 +534,12 @@ const NotificationSettings = ({
                     rules={[
                       { required: true, message: t('请输入预警阈值') },
                       {
-                        validator: (rule, value) => {
+                        asyncValidator: async (_rule, value: unknown) => {
                           const numValue = Number(value);
                           if (isNaN(numValue) || numValue <= 0) {
-                            return Promise.reject(t('预警阈值必须为正数'));
+                            return Promise.reject(
+                              new Error(t('预警阈值必须为正数')),
+                            );
                           }
                           return Promise.resolve();
                         },
@@ -531,7 +570,10 @@ const NotificationSettings = ({
                     checkedText={t('开')}
                     uncheckedText={t('关')}
                     onChange={(value) =>
-                      handleFormChange('upstreamModelUpdateNotifyEnabled', value)
+                      handleFormChange(
+                        'upstreamModelUpdateNotifyEnabled',
+                        value,
+                      )
                     }
                     extraText={t(
                       '仅管理员可用。开启后，当系统定时检测全部渠道发现上游模型变更或检测异常时，将按你选择的通知方式发送汇总通知；渠道或模型过多时会自动省略部分明细。',
@@ -942,7 +984,7 @@ const NotificationSettings = ({
                                       : 'opacity-50'
                                   }`}
                                   bodyStyle={{ padding: '16px' }}
-                                  hoverable
+                                  {...legacyHoverable}
                                 >
                                   <div className='flex justify-between items-center h-full'>
                                     <div className='flex-1 text-left'>

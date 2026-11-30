@@ -19,12 +19,30 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, Modal, Select, Spin, Typography } from '@douyinfe/semi-ui';
+import { Input, Modal, Select, Spin, Typography } from '@douyinfe/semi-ui';
 import PermissionMatrix from '../../../common/ui/PermissionMatrix';
 import {
   permissionMatrixToScopes,
   scopesToPermissionMatrix,
 } from '@/lib/admin-permissions';
+
+import type { AdminPermissionMatrix } from '../../../../lib/admin-permissions';
+import type {
+  AccessTokenItem,
+  AccessTokenCatalog,
+  AccessTokenForm,
+  AccessTokenDialogMode,
+} from '../../../../types/settings-components';
+
+interface AccessTokenDialogProps {
+  visible: boolean;
+  mode?: AccessTokenDialogMode;
+  token?: AccessTokenItem | null;
+  catalog?: AccessTokenCatalog | null;
+  submitting?: boolean;
+  onCancel: () => void;
+  onSubmit: (form: AccessTokenForm) => void | Promise<void>;
+}
 
 const { Text } = Typography;
 
@@ -49,11 +67,11 @@ const AccessTokenDialog = ({
   submitting = false,
   onCancel,
   onSubmit,
-}) => {
+}: AccessTokenDialogProps) => {
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [expiryDays, setExpiryDays] = useState(90);
-  const [permissions, setPermissions] = useState({});
+  const [permissions, setPermissions] = useState<AdminPermissionMatrix>({});
 
   const resources = useMemo(() => {
     const groups = Array.isArray(catalog?.groups) ? catalog.groups : [];
@@ -83,7 +101,7 @@ const AccessTokenDialog = ({
   const handleOk = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    onSubmit({
+    void onSubmit({
       name: trimmed,
       scopes,
       expiryDays: mode === 'create' ? Number(expiryDays) || 0 : undefined,
@@ -120,7 +138,9 @@ const AccessTokenDialog = ({
             <Text strong>{t('有效期')}</Text>
             <Select
               value={expiryDays}
-              onChange={(value) => setExpiryDays(value)}
+              onChange={(value) => {
+                if (typeof value === 'number') setExpiryDays(value);
+              }}
               optionList={EXPIRY_OPTIONS.map((option) => ({
                 ...option,
                 label: t(option.label),
@@ -132,7 +152,10 @@ const AccessTokenDialog = ({
 
         <div>
           <Text strong>{t('权限')}</Text>
-          <div className='text-xs text-gray-600' style={{ marginTop: 4, marginBottom: 8 }}>
+          <div
+            className='text-xs text-gray-600'
+            style={{ marginTop: 4, marginBottom: 8 }}
+          >
             {t('令牌只能用于勾选的权限；创建与修改权限都需要完成安全验证。')}
           </div>
           {resources.length === 0 ? (

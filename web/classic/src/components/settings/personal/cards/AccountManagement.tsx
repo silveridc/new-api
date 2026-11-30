@@ -55,6 +55,41 @@ import {
 } from '../../../../helpers';
 import TwoFASetting from '../components/TwoFASetting';
 
+import type { UserState } from '../../../../context/User/reducer';
+import type {
+  PersonalStatus,
+  PasskeyStatus,
+  TranslatedSettingsProps,
+  OAuthBinding,
+} from '../../../../types/settings-components';
+import type { StatusOAuthProvider } from '../../../../types/status';
+import type { InputProps } from '@douyinfe/semi-ui/lib/es/input';
+import type { OAuthStateOptions } from '../../../../helpers/api';
+import {
+  isOAuthBinding,
+  readSettingsResponse,
+  settingsErrorMessage,
+} from '../../settingsData';
+import { isList } from '../../../../services/dto';
+
+interface AccountManagementProps extends TranslatedSettingsProps {
+  userState: UserState;
+  status: PersonalStatus;
+  systemToken: string;
+  setShowEmailBindModal: (visible: boolean) => void;
+  setShowWeChatBindModal: (visible: boolean) => void;
+  generateAccessToken: () => void | Promise<void>;
+  handleSystemTokenClick: InputProps['onClick'];
+  setShowChangePasswordModal: (visible: boolean) => void;
+  setShowAccountDeleteModal: (visible: boolean) => void;
+  passkeyStatus: PasskeyStatus;
+  passkeySupported: boolean;
+  passkeyRegisterLoading: boolean;
+  passkeyDeleteLoading: boolean;
+  onPasskeyRegister: () => void | Promise<void>;
+  onPasskeyDelete: () => void | Promise<void>;
+}
+
 const AccountManagement = ({
   t,
   userState,
@@ -72,16 +107,19 @@ const AccountManagement = ({
   passkeyDeleteLoading,
   onPasskeyRegister,
   onPasskeyDelete,
-}) => {
-  const renderAccountInfo = (accountId, label) => {
+}: AccountManagementProps) => {
+  const renderAccountInfo = (accountId: unknown, label: string) => {
+    if (typeof accountId !== 'string' && typeof accountId !== 'number')
+      accountId = '';
+    const displayId = String(accountId);
     if (!accountId || accountId === '') {
       return <span className='text-gray-500'>{t('未绑定')}</span>;
     }
 
     const popContent = (
       <div className='text-xs p-2'>
-        <Typography.Paragraph copyable={{ content: accountId }}>
-          {accountId}
+        <Typography.Paragraph copyable={{ content: displayId }}>
+          {displayId}
         </Typography.Paragraph>
         {label ? (
           <div className='mt-1 text-[11px] text-gray-500'>{label}</div>
@@ -92,15 +130,18 @@ const AccountManagement = ({
     return (
       <Popover content={popContent} position='top' trigger='hover'>
         <span className='block max-w-full truncate text-gray-600 hover:text-blue-600 cursor-pointer'>
-          {accountId}
+          {displayId}
         </span>
       </Popover>
     );
   };
-  const isBound = (accountId) => Boolean(accountId);
+  const isBound = (accountId: unknown) => Boolean(accountId);
   // Binding is a verified dashboard action: collect a proof for this provider,
   // then start a bind-intent flow. Login flows never pass through here.
-  const startBinding = async (provider, start) => {
+  const startBinding = async (
+    provider: string,
+    start: (options: OAuthStateOptions) => Promise<void>,
+  ) => {
     const proof = await requestVerification({
       scope: 'account.binding.bind',
       context: { provider },
@@ -111,25 +152,36 @@ const AccountManagement = ({
   };
   const [showTelegramBindModal, setShowTelegramBindModal] =
     React.useState(false);
-  const [customOAuthBindings, setCustomOAuthBindings] = React.useState([]);
-  const [customOAuthLoading, setCustomOAuthLoading] = React.useState({});
+  const [customOAuthBindings, setCustomOAuthBindings] = React.useState<
+    OAuthBinding[]
+  >([]);
+  const [customOAuthLoading, setCustomOAuthLoading] = React.useState<
+    Record<number, boolean>
+  >({});
 
   // Fetch custom OAuth bindings
   const loadCustomOAuthBindings = async () => {
     try {
       const res = await API.get('/api/user/oauth/bindings');
-      if (res.data.success) {
-        setCustomOAuthBindings(res.data.data || []);
+      const body = readSettingsResponse(
+        res.data,
+        (value): value is OAuthBinding[] => isList(value, isOAuthBinding),
+      );
+      if (body.success) {
+        setCustomOAuthBindings(body.data || []);
       } else {
-        showError(res.data.message || t('获取绑定信息失败'));
+        showError(body.message || t('获取绑定信息失败'));
       }
     } catch (error) {
-      showError(error.response?.data?.message || error.message || t('获取绑定信息失败'));
+      showError(settingsErrorMessage(error, t('获取绑定信息失败'), true));
     }
   };
 
   // Unbind custom OAuth provider
-  const handleUnbindCustomOAuth = async (providerId, providerName) => {
+  const handleUnbindCustomOAuth = (
+    providerId: number,
+    providerName: string,
+  ) => {
     Modal.confirm({
       title: t('确认解绑'),
       content: t('确定要解绑 {{name}} 吗？', { name: providerName }),
@@ -138,15 +190,18 @@ const AccountManagement = ({
       onOk: async () => {
         setCustomOAuthLoading((prev) => ({ ...prev, [providerId]: true }));
         try {
-          const res = await API.delete(`/api/user/oauth/bindings/${providerId}`);
-          if (res.data.success) {
+          const res = await API.delete(
+            `/api/user/oauth/bindings/${providerId}`,
+          );
+          const body = readSettingsResponse(res.data);
+          if (body.success) {
             showSuccess(t('解绑成功'));
             await loadCustomOAuthBindings();
           } else {
-            showError(res.data.message);
+            showError(body.message);
           }
         } catch (error) {
-          showError(error.response?.data?.message || error.message || t('操作失败'));
+          showError(settingsErrorMessage(error, t('操作失败'), true));
         } finally {
           setCustomOAuthLoading((prev) => ({ ...prev, [providerId]: false }));
         }
@@ -155,27 +210,41 @@ const AccountManagement = ({
   };
 
   // Handle bind custom OAuth
-  const handleBindCustomOAuth = (provider) => {
-    startBinding(provider.slug, (options) =>
+  const handleBindCustomOAuth = (provider: StatusOAuthProvider) => {
+    void startBinding(provider.slug, (options) =>
       onCustomOAuthClicked(provider, options),
     );
   };
 
   // Check if custom OAuth provider is bound
-  const isCustomOAuthBound = (providerId) => {
+  const isCustomOAuthBound = (providerId: number | string) => {
     const normalizedId = Number(providerId);
-    return customOAuthBindings.some((b) => Number(b.provider_id) === normalizedId);
+    return customOAuthBindings.some(
+      (b) => Number(b.provider_id) === normalizedId,
+    );
   };
 
   // Get binding info for a provider
-  const getCustomOAuthBinding = (providerId) => {
+  const getCustomOAuthBinding = (providerId: number | string) => {
     const normalizedId = Number(providerId);
-    return customOAuthBindings.find((b) => Number(b.provider_id) === normalizedId);
+    return customOAuthBindings.find(
+      (b) => Number(b.provider_id) === normalizedId,
+    );
   };
 
   React.useEffect(() => {
-    loadCustomOAuthBindings();
+    void loadCustomOAuthBindings();
   }, []);
+
+  const githubLogin =
+    typeof userState.user?.github_login === 'string'
+      ? userState.user.github_login
+      : '';
+  const githubId =
+    typeof userState.user?.github_id === 'string' ||
+    typeof userState.user?.github_id === 'number'
+      ? userState.user.github_id
+      : '';
 
   const passkeyEnabled = passkeyStatus?.enabled;
   const lastUsedLabel = passkeyStatus?.last_used_at
@@ -306,11 +375,11 @@ const AccountManagement = ({
                       </div>
                       <div className='text-sm text-gray-500 truncate'>
                         {renderAccountInfo(
-                          userState.user?.github_login
-                            ? `@${userState.user.github_login}`
+                          githubLogin
+                            ? `@${githubLogin}`
                             : userState.user?.github_id,
-                          userState.user?.github_login
-                            ? `GitHub ID: ${userState.user.github_id}`
+                          githubLogin
+                            ? `GitHub ID: ${githubId}`
                             : t('GitHub ID'),
                         )}
                       </div>
@@ -321,11 +390,14 @@ const AccountManagement = ({
                       type='primary'
                       theme='outline'
                       size='small'
-                      onClick={() =>
-                        startBinding('github', (options) =>
-                          onGitHubOAuthClicked(status.github_client_id, options),
-                        )
-                      }
+                      onClick={() => {
+                        void startBinding('github', (options) =>
+                          onGitHubOAuthClicked(
+                            status.github_client_id || '',
+                            options,
+                          ),
+                        );
+                      }}
                       disabled={
                         isBound(userState.user?.github_id) ||
                         !status.github_oauth
@@ -364,14 +436,14 @@ const AccountManagement = ({
                       type='primary'
                       theme='outline'
                       size='small'
-                      onClick={() =>
-                        startBinding('discord', (options) =>
+                      onClick={() => {
+                        void startBinding('discord', (options) =>
                           onDiscordOAuthClicked(
-                            status.discord_client_id,
+                            status.discord_client_id || '',
                             options,
                           ),
-                        )
-                      }
+                        );
+                      }}
                       disabled={
                         isBound(userState.user?.discord_id) ||
                         !status.discord_oauth
@@ -410,16 +482,16 @@ const AccountManagement = ({
                       type='primary'
                       theme='outline'
                       size='small'
-                      onClick={() =>
-                        startBinding('oidc', (options) =>
+                      onClick={() => {
+                        void startBinding('oidc', (options) =>
                           onOIDCClicked(
-                            status.oidc_authorization_endpoint,
-                            status.oidc_client_id,
+                            status.oidc_authorization_endpoint || '',
+                            status.oidc_client_id || '',
                             false,
                             options,
                           ),
-                        )
-                      }
+                        );
+                      }}
                       disabled={
                         isBound(userState.user?.oidc_id) || !status.oidc_enabled
                       }
@@ -499,7 +571,7 @@ const AccountManagement = ({
                   <div className='scale-90'>
                     <TelegramLoginButton
                       dataAuthUrl='/api/oauth/telegram/bind'
-                      botName={status.telegram_bot_name}
+                      botName={status.telegram_bot_name || ''}
                     />
                   </div>
                 </div>
@@ -532,14 +604,14 @@ const AccountManagement = ({
                       type='primary'
                       theme='outline'
                       size='small'
-                      onClick={() =>
-                        startBinding('linuxdo', (options) =>
+                      onClick={() => {
+                        void startBinding('linuxdo', (options) =>
                           onLinuxDOOAuthClicked(
-                            status.linuxdo_client_id,
+                            status.linuxdo_client_id || '',
                             options,
                           ),
-                        )
-                      }
+                        );
+                      }}
                       disabled={
                         isBound(userState.user?.linux_do_id) ||
                         !status.linuxdo_oauth
@@ -587,9 +659,12 @@ const AccountManagement = ({
                               theme='outline'
                               size='small'
                               loading={customOAuthLoading[provider.id]}
-                              onClick={() =>
-                                handleUnbindCustomOAuth(provider.id, provider.name)
-                              }
+                              onClick={() => {
+                                void handleUnbindCustomOAuth(
+                                  provider.id,
+                                  provider.name,
+                                );
+                              }}
                             >
                               {t('解绑')}
                             </Button>
@@ -655,7 +730,9 @@ const AccountManagement = ({
                     <Button
                       type='primary'
                       theme='solid'
-                      onClick={generateAccessToken}
+                      onClick={() => {
+                        void generateAccessToken();
+                      }}
                       className='!bg-slate-600 hover:!bg-slate-700 w-full sm:w-auto'
                       icon={<IconKey />}
                     >
@@ -747,7 +824,9 @@ const AccountManagement = ({
                                 onOk: onPasskeyDelete,
                               });
                             }
-                          : onPasskeyRegister
+                          : () => {
+                              void onPasskeyRegister();
+                            }
                       }
                       className={`w-full sm:w-auto ${passkeyEnabled ? '!bg-slate-500 hover:!bg-slate-600' : ''}`}
                       icon={<IconKey />}
