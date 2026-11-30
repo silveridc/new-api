@@ -18,14 +18,27 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { TFunction } from 'i18next';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form/interface';
+import type { AuditFormValues } from '../../services/auditLogs';
 import { Button, Form } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
 
 import { DATE_RANGE_PRESETS } from '../../constants/console.constants';
 import { AUDIT_CATEGORIES } from '../../services/auditLogs';
 
-const AuditFilters = (props) => (
-  <Form
+interface AuditFiltersProps {
+  formInitValues: AuditFormValues;
+  setFormApi: (api: FormApi<AuditFormValues>) => void;
+  onSubmit: () => void;
+  onReset: () => void;
+  onOpenColumnSelector: () => void;
+  loading: boolean;
+  canReadAll: boolean;
+  t: TFunction;
+}
+const AuditFilters = (props: AuditFiltersProps) => (
+  <Form<AuditFormValues>
     initValues={props.formInitValues}
     getFormApi={props.setFormApi}
     onSubmit={props.onSubmit}
@@ -81,60 +94,66 @@ const AuditFilters = (props) => (
           pure
           size='small'
         />
-        <Form.Select
-          field='category'
-          placeholder={props.t('分类')}
-          showClear
-          pure
-          size='small'
-        >
-          <Form.Select.Option value='all'>
-            {props.t('全部分类')}
-          </Form.Select.Option>
-          {AUDIT_CATEGORIES.map((category) => (
-            <Form.Select.Option key={category.value} value={category.value}>
-              {props.t(category.label)}
-            </Form.Select.Option>
-          ))}
-        </Form.Select>
-        <Form.Select
-          field='success'
-          placeholder={props.t('结果')}
-          showClear
-          pure
-          size='small'
-        >
-          <Form.Select.Option value='all'>
-            {props.t('全部结果')}
-          </Form.Select.Option>
-          <Form.Select.Option value='true'>
-            {props.t('成功')}
-          </Form.Select.Option>
-          <Form.Select.Option value='false'>
-            {props.t('失败')}
-          </Form.Select.Option>
-        </Form.Select>
       </div>
 
-      <div className='flex justify-end gap-2'>
-        <Button
-          type='tertiary'
-          htmlType='submit'
-          loading={props.loading}
-          size='small'
-        >
-          {props.t('查询')}
-        </Button>
-        <Button type='tertiary' onClick={props.onReset} size='small'>
-          {props.t('重置')}
-        </Button>
-        <Button
-          type='tertiary'
-          onClick={props.onOpenColumnSelector}
-          size='small'
-        >
-          {props.t('列设置')}
-        </Button>
+      <div className='flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3'>
+        <div className='grid grid-cols-2 gap-2 w-full sm:w-auto'>
+          <Form.Select
+            field='category'
+            placeholder={props.t('分类')}
+            className='w-full sm:w-auto min-w-[120px]'
+            showClear
+            pure
+            size='small'
+          >
+            <Form.Select.Option value='all'>
+              {props.t('全部分类')}
+            </Form.Select.Option>
+            {AUDIT_CATEGORIES.map((category) => (
+              <Form.Select.Option key={category.value} value={category.value}>
+                {props.t(category.label)}
+              </Form.Select.Option>
+            ))}
+          </Form.Select>
+          <Form.Select
+            field='success'
+            placeholder={props.t('结果')}
+            className='w-full sm:w-auto min-w-[120px]'
+            showClear
+            pure
+            size='small'
+          >
+            <Form.Select.Option value='all'>
+              {props.t('全部结果')}
+            </Form.Select.Option>
+            <Form.Select.Option value='true'>
+              {props.t('成功')}
+            </Form.Select.Option>
+            <Form.Select.Option value='false'>
+              {props.t('失败')}
+            </Form.Select.Option>
+          </Form.Select>
+        </div>
+        <div className='flex flex-wrap gap-2 w-full sm:w-auto justify-end'>
+          <Button
+            type='tertiary'
+            htmlType='submit'
+            loading={props.loading}
+            size='small'
+          >
+            {props.t('查询')}
+          </Button>
+          <Button type='tertiary' onClick={props.onReset} size='small'>
+            {props.t('重置')}
+          </Button>
+          <Button
+            type='tertiary'
+            onClick={props.onOpenColumnSelector}
+            size='small'
+          >
+            {props.t('列设置')}
+          </Button>
+        </div>
       </div>
     </div>
   </Form>

@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   getCoreRowModel,
+  flexRender,
   useReactTable,
   type VisibilityState,
 } from '@tanstack/react-table'
@@ -60,6 +61,7 @@ function Fixture(props: {
   visibility?: VisibilityState
   logs?: UsageLog[]
   loading?: boolean
+  desktopChannel?: boolean
 }) {
   const columns = useCommonLogsColumns(props.admin ?? true, false)
   const context = useUsageLogsContext()
@@ -69,6 +71,15 @@ function Fixture(props: {
     getCoreRowModel: getCoreRowModel(),
     state: { columnVisibility: props.visibility ?? {} },
   })
+  if (props.desktopChannel) {
+    const channelCell = table
+      .getRowModel()
+      .rows[0].getAllCells()
+      .find((cell) => cell.column.id === 'channel')
+    return channelCell
+      ? flexRender(channelCell.column.columnDef.cell, channelCell.getContext())
+      : null
+  }
   return (
     <>
       <button type='button' onClick={() => context.setSensitiveVisible(false)}>
@@ -126,13 +137,17 @@ it('shows model mismatch evidence when tapping the mobile model badge', async ()
   expect(within(dialog).getByText('unexpected-model')).toBeVisible()
 })
 
-it('opens long channel text on tap and copies the complete value', async () => {
+it('opens long channel text from the ID on tap and copies the complete value', async () => {
   const user = userEvent.setup()
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
   renderLogs()
-  await user.click(
-    screen.getByRole('button', { name: `Channel: ${longName} #372` })
-  )
+  expect(screen.queryByText(`${longName} #372`)).not.toBeInTheDocument()
+  expect(
+    within(screen.getByRole('button', { name: 'Channel: #372' })).getByText(
+      '#372'
+    )
+  ).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Channel: #372' }))
   const dialog = await screen.findByRole('dialog', { name: 'Channel' })
   expect(within(dialog).getByText(`${longName} #372`)).toHaveClass(
     '[overflow-wrap:anywhere]'
@@ -145,9 +160,7 @@ it('opens long channel text on tap and copies the complete value', async () => {
   await waitFor(() =>
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   )
-  expect(
-    screen.getByRole('button', { name: `Channel: ${longName} #372` })
-  ).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Channel: #372' })).toHaveFocus()
 })
 
 it.each([false, true])(
@@ -325,6 +338,77 @@ it('shows mapped model names in full when inspecting a mobile model badge', asyn
       'provider-production-mapped-model-with-a-long-name'
     )
   ).toBeVisible()
+})
+
+it('opens a recorded channel snapshot by ID without a separate name trigger and preserves retry and copy controls', async () => {
+  const user = userEvent.setup()
+  renderLogs({
+    desktopChannel: true,
+    logs: [
+      {
+        ...log,
+        other: JSON.stringify({
+          admin_info: { channel_ratio: 0.6, use_channel: [12, 372] },
+        }),
+      },
+    ],
+  })
+  const trigger = screen.getByRole('button', {
+    name: 'Channel ratio (recorded): #372',
+  })
+  expect(within(trigger).getByText('#372')).toBeVisible()
+  expect(screen.queryByText(longName)).not.toBeInTheDocument()
+  expect(screen.queryByText('0.6×')).not.toBeInTheDocument()
+  await user.click(trigger)
+  const popover = await screen.findByRole('dialog')
+  expect(within(popover).getByText(longName)).toBeVisible()
+  expect(within(popover).getByText('0.6×')).toBeVisible()
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('button', { name: 'Retry Chain' })).toBeVisible()
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  await user.click(
+    within(popover).getByRole('button', { name: 'Copy to clipboard' })
+  )
+  expect(copy).toHaveBeenCalledWith('372')
+  await user.keyboard('{Escape}')
+  await waitFor(() =>
+    expect(screen.queryByText('0.6×')).not.toBeInTheDocument()
+  )
+  expect(trigger).toHaveFocus()
+})
+
+it.each([
+  { admin_info: { channel_ratio: 0.6 }, expected: '0.6×' },
+  { admin_info: {}, expected: 'Not recorded' },
+])(
+  'shows the recorded channel ratio or missing snapshot directly in the mobile channel dialog',
+  async ({ expected, ...other }) => {
+    const user = userEvent.setup()
+    renderLogs({ logs: [{ ...log, other: JSON.stringify(other) }] })
+    await user.click(screen.getByRole('button', { name: 'Channel: #372' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Channel' })
+    expect(within(dialog).getByText('Channel ratio (recorded)')).toBeVisible()
+    expect(within(dialog).getByText(expected)).toBeVisible()
+  }
+)
+
+it('hides channel ratio access when sensitive fields are hidden or the view is self-only', async () => {
+  const user = userEvent.setup()
+  const logs = [
+    { ...log, other: JSON.stringify({ admin_info: { channel_ratio: 0.6 } }) },
+  ]
+  const view = renderLogs({ logs })
+  await user.click(screen.getByRole('button', { name: 'Hide sensitive data' }))
+  expect(
+    screen.queryByRole('button', { name: /^Channel:/ })
+  ).not.toBeInTheDocument()
+  expect(screen.queryByText('0.6×')).not.toBeInTheDocument()
+  view.unmount()
+  renderLogs({ admin: false, logs })
+  expect(
+    screen.queryByRole('button', { name: /^Channel:/ })
+  ).not.toBeInTheDocument()
+  expect(screen.queryByText('0.6×')).not.toBeInTheDocument()
 })
 
 it('shows loading placeholders without displaying stale log fields', () => {

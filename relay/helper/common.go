@@ -135,6 +135,7 @@ func (writer *streamKeepAliveWriter) keepAlive(ctx context.Context, interval tim
 	defer writer.cancel()
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			common.CapturePanic(writer.pingContext, recovered, "sse_keepalive")
 			logger.LogDebug(writer.pingContext, "SSE ping goroutine panic recovered: %v", recovered)
 		}
 	}()

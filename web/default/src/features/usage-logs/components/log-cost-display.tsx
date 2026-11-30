@@ -34,11 +34,12 @@ import {
 } from '@/components/ui/tooltip'
 import { formatLogQuota } from '@/lib/format'
 
-import { hasToolSurcharge } from '../lib/format'
+import { getLogCostBreakdown, hasToolSurcharge } from '../lib/format'
 import type { LogOtherData } from '../types'
 
 interface LogCostDisplayProps {
   quota: number
+  logType?: number
   other: LogOtherData | null
   showBillingSource?: boolean
 }
@@ -82,6 +83,11 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
   const { t } = useTranslation()
   const isSubscription = props.other?.billing_source === 'subscription'
   const showToolSurcharge = hasToolSurcharge(props.other)
+  const breakdown = getLogCostBreakdown(
+    props.logType ?? 2,
+    props.quota,
+    props.other
+  )
   const quota = isSubscription
     ? (props.other?.subscription_consumed ?? props.quota)
     : props.quota
@@ -132,7 +138,60 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
               <TooltipContent>{source}</TooltipContent>
             </Tooltip>
           ) : null}
-          <span className='whitespace-nowrap'>{formatLogQuota(quota)}</span>
+          {breakdown ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    className='cursor-help whitespace-nowrap'
+                    tabIndex={0}
+                  />
+                }
+              >
+                {formatLogQuota(quota)}
+              </TooltipTrigger>
+              <TooltipContent>
+                <dl className='space-y-1 font-normal'>
+                  <div>
+                    <dt className='inline'>
+                      {t('Original spend (approx.)')}:{' '}
+                    </dt>
+                    <dd className='inline tabular-nums'>
+                      {breakdown.originalQuota == null
+                        ? t('Unable to calculate')
+                        : `≈ ${formatLogQuota(breakdown.originalQuota)}`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='inline'>{t('Grouped spend')}: </dt>
+                    <dd className='inline tabular-nums'>
+                      {formatLogQuota(props.quota)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='inline'>{t('Effective group ratio')}: </dt>
+                    <dd className='inline tabular-nums'>
+                      {breakdown.groupRatio == null
+                        ? t('Not recorded')
+                        : `${breakdown.groupRatio}×`}
+                    </dd>
+                  </div>
+                  {isSubscription && quota !== props.quota && (
+                    <div>
+                      <dt className='inline'>
+                        {t('Subscription consumption')}:{' '}
+                      </dt>
+                      <dd className='inline tabular-nums'>
+                        {formatLogQuota(quota)}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <span className='whitespace-nowrap'>{formatLogQuota(quota)}</span>
+          )}
         </StatusBadge>
         {showToolSurcharge ? <ToolSurchargeMarker /> : null}
       </div>

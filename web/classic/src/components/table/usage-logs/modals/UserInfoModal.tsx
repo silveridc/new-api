@@ -18,15 +18,36 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
-import { Modal, Badge } from '@douyinfe/semi-ui';
+import type { ReactNode } from 'react';
+import type { TFunction } from 'i18next';
+import type { BadgeType } from '@douyinfe/semi-ui/lib/es/badge';
+import type { LogUserProfile } from '../../../../types/logs';
+import { Modal, Badge, Spin } from '@douyinfe/semi-ui';
 import { renderQuota, renderNumber } from '../../../../helpers';
+
+export interface UserInfoField {
+  key: string;
+  label: ReactNode;
+  value: ReactNode;
+  type?: BadgeType;
+}
+interface UserInfoModalProps {
+  showUserInfo: boolean;
+  setShowUserInfoModal: (visible: boolean) => void;
+  userInfoData?: LogUserProfile | null;
+  fields?: UserInfoField[];
+  loading?: boolean;
+  t: TFunction;
+}
 
 const UserInfoModal = ({
   showUserInfo,
   setShowUserInfoModal,
   userInfoData,
+  fields,
+  loading = false,
   t,
-}) => {
+}: UserInfoModalProps) => {
   const infoItemStyle = {
     marginBottom: '16px',
   };
@@ -40,7 +61,7 @@ const UserInfoModal = ({
     gap: '6px',
   };
 
-  const renderLabel = (text, type = 'tertiary') => (
+  const renderLabel = (text: ReactNode, type: BadgeType = 'tertiary') => (
     <div style={labelStyle}>
       <Badge dot type={type} />
       {text}
@@ -76,7 +97,25 @@ const UserInfoModal = ({
       maskClosable
       width={600}
     >
-      {userInfoData && (
+      {fields && (
+        <Spin spinning={loading}>
+          <div className='grid min-h-24 grid-cols-1 gap-x-5 gap-y-4 p-5 sm:grid-cols-2'>
+            {fields.map((field) => (
+              <div key={field.key} className='min-w-0'>
+                {renderLabel(field.label, field.type)}
+                <div style={valueStyle} className='break-words'>
+                  {field.value === undefined ||
+                  field.value === null ||
+                  field.value === ''
+                    ? '—'
+                    : field.value}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Spin>
+      )}
+      {!fields && userInfoData && (
         <div style={{ padding: 20 }}>
           {/* 基本信息 */}
           <div style={rowStyle}>
@@ -96,12 +135,14 @@ const UserInfoModal = ({
           <div style={rowStyle}>
             <div style={colStyle}>
               {renderLabel(t('余额'), 'success')}
-              <div style={valueStyle}>{renderQuota(userInfoData.quota)}</div>
+              <div style={valueStyle}>
+                {renderQuota(userInfoData.quota ?? 0)}
+              </div>
             </div>
             <div style={colStyle}>
               {renderLabel(t('已用额度'), 'warning')}
               <div style={valueStyle}>
-                {renderQuota(userInfoData.used_quota)}
+                {renderQuota(userInfoData.used_quota ?? 0)}
               </div>
             </div>
           </div>
@@ -111,7 +152,7 @@ const UserInfoModal = ({
             <div style={colStyle}>
               {renderLabel(t('请求次数'), 'warning')}
               <div style={valueStyle}>
-                {renderNumber(userInfoData.request_count)}
+                {renderNumber(userInfoData.request_count ?? Number.NaN)}
               </div>
             </div>
             {userInfoData.group && (

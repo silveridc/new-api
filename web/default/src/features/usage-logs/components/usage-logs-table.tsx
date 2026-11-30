@@ -19,7 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
-import { useCallback } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { Fragment, useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -27,12 +28,15 @@ import {
   DataTableRow,
   useDataTable,
 } from '@/components/data-table'
+import { Button } from '@/components/ui/button'
+import { TableCell, TableRow } from '@/components/ui/table'
 import {
   getAdminPlans,
   getSelfSubscriptionFull,
 } from '@/features/subscriptions/api'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { formatLogQuota, formatTokens, formatUseTime } from '@/lib/format'
 import { createServerError } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -42,12 +46,14 @@ import {
   LOG_TYPE_ALL_VALUE,
   LOG_TYPE_ENUM,
 } from '../constants'
+import type { UsageLog } from '../data/schema'
 import { shouldShowBillingSource } from '../lib/billing-source'
 import { useColumnsByCategory } from '../lib/columns'
-import { parseLogOther } from '../lib/format'
+import { parseLogOther, renderLogContent } from '../lib/format'
 import { fetchLogsByCategory } from '../lib/utils'
 import type { LogCategory } from '../types'
 import { CommonLogsFilterBar } from './common-logs-filter-bar'
+import { DetailRow } from './dialogs/log-detail-layout'
 import { TaskLogsFilterBar } from './task-logs-filter-bar'
 import { UsageLogsMobileList } from './usage-logs-mobile-card'
 import { useLogsViewScope, type LogsViewAccess } from './usage-logs-provider'
@@ -226,6 +232,8 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
   })
 
   const isCommon = logCategory === 'common'
+  const detailsId = useId()
+  const [expandedLogId, setExpandedLogId] = useState<number | null>(null)
 
   return (
     <DataTablePage
@@ -272,14 +280,111 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
           }
         }
 
+        const log = isCommon ? (row.original as unknown as UsageLog) : null
+        const expanded = log != null && expandedLogId === log.id
+        const toggle = log
+          ? () =>
+              setExpandedLogId((current) =>
+                current === log.id ? null : log.id
+              )
+          : undefined
         return (
-          <DataTableRow
-            key={row.id}
-            row={row}
-            className={cn('transition-colors', tintClass)}
-            getColumnClassName={getColumnClassName}
-            cellRenderColumns={table.options.columns}
-          />
+          <Fragment key={log?.id ?? row.id}>
+            <DataTableRow
+              row={row}
+              className={cn(
+                'transition-colors',
+                tintClass,
+                log && 'cursor-pointer'
+              )}
+              getColumnClassName={getColumnClassName}
+              cellRenderColumns={table.options.columns}
+              leadingCellContent={
+                log && (
+                  <Button
+                    type='button'
+                    size='icon-sm'
+                    variant='ghost'
+                    aria-label={expanded ? t('Collapse') : t('Expand')}
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? detailsId : undefined}
+                    onClick={toggle}
+                  >
+                    {expanded ? <ChevronDown /> : <ChevronRight />}
+                  </Button>
+                )
+              }
+              onClick={
+                toggle &&
+                ((event) => {
+                  const target = event.target
+                  if (
+                    !(target instanceof Element) ||
+                    !event.currentTarget.contains(target) ||
+                    target.closest(
+                      'button, a, input, label, select, textarea, [role="button"], [role="menuitem"], [contenteditable]'
+                    ) ||
+                    window.getSelection()?.toString()
+                  ) {
+                    return
+                  }
+                  toggle()
+                })
+              }
+            />
+            {expanded && log && (
+              <TableRow id={detailsId} className='bg-muted/25'>
+                <TableCell
+                  colSpan={row.getVisibleCells().length}
+                  className='whitespace-normal'
+                >
+                  <div className='grid gap-x-6 gap-y-2 p-3 sm:grid-cols-2 lg:grid-cols-3'>
+                    {log.model_name && (
+                      <DetailRow label={t('Model')} value={log.model_name} />
+                    )}
+                    {log.request_id && (
+                      <DetailRow
+                        label={t('Request ID')}
+                        value={log.request_id}
+                        mono
+                      />
+                    )}
+                    {log.use_time > 0 && (
+                      <DetailRow
+                        label={t('Response Time')}
+                        value={formatUseTime(log.use_time)}
+                      />
+                    )}
+                    {log.type === LOG_TYPE_ENUM.CONSUME && (
+                      <>
+                        <DetailRow
+                          label={t('Input Tokens')}
+                          value={formatTokens(log.prompt_tokens)}
+                        />
+                        <DetailRow
+                          label={t('Output Tokens')}
+                          value={formatTokens(log.completion_tokens)}
+                        />
+                        <DetailRow
+                          label={t('Total Cost')}
+                          value={formatLogQuota(log.quota)}
+                        />
+                      </>
+                    )}
+                    {log.content && (
+                      <DetailRow
+                        label={t('Details')}
+                        value={
+                          renderLogContent(parseLogOther(log.other), t) ??
+                          log.content
+                        }
+                      />
+                    )}
+                  </div>
+                </TableCell>
+              </TableRow>
+            )}
+          </Fragment>
         )
       }}
     />

@@ -202,6 +202,7 @@ export function AuditLogFilterBar(props: {
   return (
     <LogsFilterToolbar
       table={props.table}
+      compactMobile
       primaryFilters={
         <>
           {dateFilter}

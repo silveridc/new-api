@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { LogsData } from '../../../../hooks/usage-logs/useUsageLogsData';
+import type { RadioChangeEvent } from '@douyinfe/semi-ui/lib/es/radio';
 import { Modal, Button, Checkbox, RadioGroup, Radio } from '@douyinfe/semi-ui';
 import { getLogsColumns } from '../UsageLogsColumnDefs';
 
@@ -35,9 +37,25 @@ const ColumnSelectorModal = ({
   copyText,
   showUserInfoFunc,
   t,
-}) => {
-  const handleBillingDisplayModeChange = (eventOrValue) => {
-    setBillingDisplayMode(eventOrValue?.target?.value ?? eventOrValue);
+}: Pick<
+  LogsData,
+  | 'showColumnSelector'
+  | 'setShowColumnSelector'
+  | 'visibleColumns'
+  | 'handleColumnVisibilityChange'
+  | 'handleSelectAll'
+  | 'initDefaultColumns'
+  | 'billingDisplayMode'
+  | 'setBillingDisplayMode'
+  | 'COLUMN_KEYS'
+  | 'isAdminUser'
+  | 'copyText'
+  | 'showUserInfoFunc'
+  | 't'
+>) => {
+  const handleBillingDisplayModeChange = (event: RadioChangeEvent) => {
+    const value: unknown = event.target.value;
+    if (value === 'price' || value === 'ratio') setBillingDisplayMode(value);
   };
 
   const isTokensDisplay =
@@ -73,7 +91,9 @@ const ColumnSelectorModal = ({
     >
       <div style={{ marginBottom: 20 }}>
         <div style={{ marginBottom: 16 }}>
-          <div style={{ marginBottom: 8, fontWeight: 600 }}>{t('计费显示模式')}</div>
+          <div style={{ marginBottom: 8, fontWeight: 600 }}>
+            {t('计费显示模式')}
+          </div>
           <RadioGroup
             type='button'
             value={billingDisplayMode}
@@ -93,7 +113,7 @@ const ColumnSelectorModal = ({
             Object.values(visibleColumns).some((v) => v === true) &&
             !Object.values(visibleColumns).every((v) => v === true)
           }
-          onChange={(e) => handleSelectAll(e.target.checked)}
+          onChange={(e) => handleSelectAll(Boolean(e.target.checked))}
         >
           {t('全选')}
         </Checkbox>
@@ -118,7 +138,10 @@ const ColumnSelectorModal = ({
               <Checkbox
                 checked={!!visibleColumns[column.key]}
                 onChange={(e) =>
-                  handleColumnVisibilityChange(column.key, e.target.checked)
+                  handleColumnVisibilityChange(
+                    column.key,
+                    Boolean(e.target.checked),
+                  )
                 }
               >
                 {column.title}

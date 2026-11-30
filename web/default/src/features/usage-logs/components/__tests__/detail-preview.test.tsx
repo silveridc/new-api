@@ -22,7 +22,14 @@ import {
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -310,6 +317,29 @@ test('top-up content_parts render in the viewer language', async () => {
     '在线充值成功，充值额度：$10.000000，支付金额：10.00'
   )
 })
+
+test.each([
+  ['The stream timed out', '流传输超时'],
+  ['Upstream closed the connection', 'Upstream closed the connection'],
+])(
+  'shows stream end error %s after a language change',
+  async (endError, expected) => {
+    i18n.addResourceBundle('zh', 'translation', zh.translation)
+    const preview = renderPreview({
+      stream_status: { status: 'error', end_error: endError },
+    })
+    fireEvent.click(preview)
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(endError)).toBeVisible()
+
+    await i18n.changeLanguage('zh')
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('dialog')).getByText(expected)
+      ).toBeVisible()
+    )
+  }
+)
 
 test('quota saturation remains first and only billing adds to the counter', () => {
   const preview = renderPreview({

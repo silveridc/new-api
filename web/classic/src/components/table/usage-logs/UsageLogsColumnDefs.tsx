@@ -18,8 +18,25 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { TFunction } from 'i18next';
+import type {
+  BillingDisplayMode,
+  BillingSummarySegment,
+  TieredModelPriceOptions,
+} from '../../../types/pricing-display';
+import type {
+  UsageLogRow,
+  UsageLogOther,
+  LogColumn,
+  ChannelAffinity,
+  UsageLogStreamStatus,
+  UsageLogCopy,
+} from '../../../types/logs';
+import { readUsageLogOther } from '../../../types/logs';
+import type { LogsData } from '../../../hooks/usage-logs/useUsageLogsData';
 import {
   Avatar,
+  Button,
   Space,
   Tag,
   Tooltip,
@@ -30,13 +47,13 @@ import {
   renderGroup,
   renderQuota,
   stringToColor,
-  getLogOther,
   renderModelTag,
   renderModelPriceSimple,
   renderTieredModelPriceSimple,
   renderLogContentParts,
   translateServerText,
 } from '../../../helpers';
+import { getLogChannelRatio, getLogCostBreakdown } from '../../../helpers/log';
 import { IconHelpCircle } from '@douyinfe/semi-icons';
 import { CircleAlert, Route, Sparkles } from 'lucide-react';
 
@@ -56,9 +73,9 @@ const colors = [
   'teal',
   'violet',
   'yellow',
-];
+] as const;
 
-function formatRatio(ratio) {
+function formatRatio(ratio: number | string | undefined | null) {
   if (ratio === undefined || ratio === null) {
     return '-';
   }
@@ -68,7 +85,10 @@ function formatRatio(ratio) {
   return String(ratio);
 }
 
-function buildChannelAffinityTooltip(affinity, t) {
+function buildChannelAffinityTooltip(
+  affinity: ChannelAffinity | null,
+  t: TFunction,
+) {
   if (!affinity) {
     return null;
   }
@@ -97,7 +117,7 @@ function buildChannelAffinityTooltip(affinity, t) {
 }
 
 // Render functions
-function renderType(type, t) {
+function renderType(type: number, t: TFunction) {
   switch (type) {
     case 1:
       return (
@@ -144,17 +164,17 @@ function renderType(type, t) {
   }
 }
 
-function buildStreamStatusTooltip(ss, t) {
+function buildStreamStatusTooltip(
+  ss: UsageLogStreamStatus | undefined,
+  t: TFunction,
+) {
   if (!ss) return null;
-  const lines = [
-    t('流状态') + '：' + t('异常'),
-    (ss.end_reason || 'unknown'),
-  ];
-  if (ss.error_count > 0) {
+  const lines = [t('流状态') + '：' + t('异常'), ss.end_reason || 'unknown'];
+  if ((ss.error_count ?? 0) > 0) {
     lines.push(`${t('软错误')}: ${ss.error_count}`);
   }
   if (ss.end_error) {
-    lines.push(ss.end_error);
+    lines.push(t(ss.end_error, { skipInterpolation: true }));
   }
   return (
     <div style={{ lineHeight: 1.6, display: 'flex', flexDirection: 'column' }}>
@@ -165,7 +185,11 @@ function buildStreamStatusTooltip(ss, t) {
   );
 }
 
-function renderIsStream(bool, t, streamStatus) {
+function renderIsStream(
+  bool: boolean,
+  t: TFunction,
+  streamStatus?: UsageLogStreamStatus,
+) {
   const isError = streamStatus && streamStatus.status !== 'ok';
 
   if (bool) {
@@ -187,11 +211,7 @@ function renderIsStream(bool, t, streamStatus) {
                 userSelect: 'none',
               }}
             >
-              <CircleAlert
-                size={14}
-                strokeWidth={2.5}
-                color='currentColor'
-              />
+              <CircleAlert size={14} strokeWidth={2.5} color='currentColor' />
             </span>
           </Tooltip>
         )}
@@ -206,8 +226,8 @@ function renderIsStream(bool, t, streamStatus) {
   }
 }
 
-function renderUseTime(type, t) {
-  const time = parseInt(type);
+function renderUseTime(type: number) {
+  const time = parseInt(String(type));
   if (time < 101) {
     return (
       <Tag color='green' shape='circle'>
@@ -232,17 +252,16 @@ function renderUseTime(type, t) {
   }
 }
 
-function renderFirstUseTime(type, t) {
-  let time = parseFloat(type) / 1000.0;
-  time = time.toFixed(1);
-  if (time < 3) {
+function renderFirstUseTime(type: number | undefined) {
+  const time = (parseFloat(String(type)) / 1000.0).toFixed(1);
+  if (Number(time) < 3) {
     return (
       <Tag color='green' shape='circle'>
         {' '}
         {time} s{' '}
       </Tag>
     );
-  } else if (time < 10) {
+  } else if (Number(time) < 10) {
     return (
       <Tag color='orange' shape='circle'>
         {' '}
@@ -259,8 +278,8 @@ function renderFirstUseTime(type, t) {
   }
 }
 
-function renderBillingTag(record, t) {
-  const other = getLogOther(record.other);
+function renderBillingTag(record: UsageLogRow, t: TFunction) {
+  const other = readUsageLogOther(record.other);
   if (other?.billing_source === 'subscription') {
     return (
       <Tag color='green' shape='circle'>
@@ -271,16 +290,20 @@ function renderBillingTag(record, t) {
   return null;
 }
 
-function renderModelName(record, copyText, t) {
-  let other = getLogOther(record.other);
-  let modelMapped =
+function renderModelName(
+  record: UsageLogRow,
+  copyText: UsageLogCopy | undefined,
+  t: TFunction,
+) {
+  const other = readUsageLogOther(record.other);
+  const modelMapped =
     other?.is_model_mapped &&
     other?.upstream_model_name &&
     other?.upstream_model_name !== '';
   if (!modelMapped) {
     return renderModelTag(record.model_name, {
       onClick: (event) => {
-        copyText(event, record.model_name).then((r) => {});
+        void copyText?.(event, record.model_name);
       },
     });
   } else {
@@ -297,7 +320,7 @@ function renderModelName(record, copyText, t) {
                     </Typography.Text>
                     {renderModelTag(record.model_name, {
                       onClick: (event) => {
-                        copyText(event, record.model_name).then((r) => {});
+                        void copyText?.(event, record.model_name);
                       },
                     })}
                   </div>
@@ -305,10 +328,11 @@ function renderModelName(record, copyText, t) {
                     <Typography.Text strong style={{ marginRight: 8 }}>
                       {t('实际模型')}:
                     </Typography.Text>
-                    {renderModelTag(other.upstream_model_name, {
+                    {renderModelTag(other?.upstream_model_name || '', {
                       onClick: (event) => {
-                        copyText(event, other.upstream_model_name).then(
-                          (r) => {},
+                        void copyText?.(
+                          event,
+                          other?.upstream_model_name || '',
                         );
                       },
                     })}
@@ -319,7 +343,7 @@ function renderModelName(record, copyText, t) {
           >
             {renderModelTag(record.model_name, {
               onClick: (event) => {
-                copyText(event, record.model_name).then((r) => {});
+                void copyText?.(event, record.model_name);
               },
               suffixIcon: (
                 <Route
@@ -334,7 +358,7 @@ function renderModelName(record, copyText, t) {
   }
 }
 
-function toTokenNumber(value) {
+function toTokenNumber(value: unknown) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return 0;
@@ -342,11 +366,11 @@ function toTokenNumber(value) {
   return parsed;
 }
 
-function formatTokenCount(value) {
+function formatTokenCount(value: number) {
   return toTokenNumber(value).toLocaleString();
 }
 
-function getPromptCacheSummary(other) {
+function getPromptCacheSummary(other: UsageLogOther | null) {
   if (!other || typeof other !== 'object') {
     return null;
   }
@@ -372,24 +396,22 @@ function getPromptCacheSummary(other) {
   };
 }
 
-function normalizeDetailText(detail) {
-  return String(detail || '')
-    .replace(/\n\r/g, '\n')
-    .replace(/\r\n/g, '\n');
-}
-
-function getUsageLogGroupSummary(groupRatio, userGroupRatio, t) {
+function getUsageLogGroupSummary(
+  groupRatio: number | undefined,
+  userGroupRatio: number | undefined,
+  t: TFunction,
+) {
   const parsedUserGroupRatio = Number(userGroupRatio);
   const useUserGroupRatio =
     Number.isFinite(parsedUserGroupRatio) && parsedUserGroupRatio !== -1;
   const ratio = useUserGroupRatio ? userGroupRatio : groupRatio;
-  if (ratio === undefined || ratio === null || ratio === '') {
+  if (ratio === undefined || ratio === null) {
     return '';
   }
   return `${useUserGroupRatio ? t('专属倍率') : t('分组')} ${formatRatio(ratio)}x`;
 }
 
-function renderCompactDetailSummary(summarySegments) {
+function renderCompactDetailSummary(summarySegments: BillingSummarySegment[]) {
   const segments = Array.isArray(summarySegments)
     ? summarySegments.filter((segment) => segment?.text)
     : [];
@@ -426,12 +448,17 @@ function renderCompactDetailSummary(summarySegments) {
   );
 }
 
-function getUsageLogDetailSummary(record, text, billingDisplayMode, t) {
-  const other = getLogOther(record.other);
+function getUsageLogDetailSummary(
+  record: UsageLogRow,
+  text: string,
+  billingDisplayMode: BillingDisplayMode,
+  t: TFunction,
+): { segments: BillingSummarySegment[] } | null {
+  const other = readUsageLogOther(record.other);
 
   if (record.type === 6) {
     return {
-      segments: [{ text: t('异步任务退款'), tone: 'primary' }],
+      segments: [{ text: t('异步任务退款'), tone: 'primary' as const }],
     };
   }
 
@@ -452,18 +479,24 @@ function getUsageLogDetailSummary(record, text, billingDisplayMode, t) {
     );
     return {
       segments: [
-        groupText ? { text: groupText, tone: 'primary' } : null,
-        { text: t('违规扣费'), tone: 'primary' },
+        groupText ? { text: groupText, tone: 'primary' as const } : null,
+        { text: t('违规扣费'), tone: 'primary' as const },
         {
           text: `${t('扣费')}：${renderQuota(feeQuota, 6)}`,
-          tone: 'secondary',
+          tone: 'secondary' as const,
         },
-        text ? { text: `${t('详情')}：${text}`, tone: 'secondary' } : null,
-      ].filter(Boolean),
+        text
+          ? { text: `${t('详情')}：${text}`, tone: 'secondary' as const }
+          : null,
+      ].filter((segment): segment is BillingSummarySegment => segment !== null),
     };
   }
 
-  const summaryOpts = { ...other, displayMode: billingDisplayMode, outputMode: 'segments' };
+  const summaryOpts: TieredModelPriceOptions & { outputMode: 'segments' } = {
+    ...other,
+    displayMode: billingDisplayMode,
+    outputMode: 'segments',
+  };
 
   if (other?.billing_mode === 'tiered_expr') {
     return { segments: renderTieredModelPriceSimple(summaryOpts) };
@@ -476,6 +509,16 @@ function getUsageLogDetailSummary(record, text, billingDisplayMode, t) {
   };
 }
 
+type LogsColumnsOptions = Pick<LogsData, 't' | 'isAdminUser'> & {
+  COLUMN_KEYS: LogsData['COLUMN_KEYS'];
+  billingDisplayMode?: BillingDisplayMode;
+} & Partial<
+    Pick<
+      LogsData,
+      'copyText' | 'showUserInfoFunc' | 'openChannelAffinityUsageCacheModal'
+    >
+  >;
+
 export const getLogsColumns = ({
   t,
   COLUMN_KEYS,
@@ -484,7 +527,7 @@ export const getLogsColumns = ({
   openChannelAffinityUsageCacheModal,
   isAdminUser,
   billingDisplayMode = 'price',
-}) => {
+}: LogsColumnsOptions): LogColumn<UsageLogRow>[] => {
   return [
     {
       key: COLUMN_KEYS.TIME,
@@ -495,18 +538,20 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.CHANNEL,
       title: t('渠道'),
       dataIndex: 'channel',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.channel;
         let isMultiKey = false;
         let multiKeyIndex = -1;
         let content = t('渠道') + `：${record.channel}`;
-        let affinity = null;
+        let affinity: ChannelAffinity | null = null;
         let showMarker = false;
-        let other = getLogOther(record.other);
+        const other = readUsageLogOther(record.other);
+        const channelRatio = getLogChannelRatio(other);
         if (other?.admin_info) {
-          let adminInfo = other.admin_info;
+          const adminInfo = other.admin_info;
           if (adminInfo?.is_multi_key) {
             isMultiKey = true;
-            multiKeyIndex = adminInfo.multi_key_index;
+            multiKeyIndex = adminInfo.multi_key_index ?? -1;
           }
           if (
             Array.isArray(adminInfo.use_channel) &&
@@ -527,16 +572,43 @@ export const getLogsColumns = ({
             record.type === 6) ? (
           <Space>
             <span style={{ position: 'relative', display: 'inline-block' }}>
-              <Tooltip content={record.channel_name || t('未知渠道')}>
-                <span>
-                  <Tag
-                    color={colors[parseInt(text) % colors.length]}
-                    shape='circle'
+              <Popover
+                trigger='click'
+                position='bottomLeft'
+                content={
+                  <div
+                    className='p-3 text-xs'
+                    onClick={(event) => event.stopPropagation()}
                   >
-                    {text}
-                  </Tag>
-                </span>
-              </Tooltip>
+                    <div className='font-medium'>
+                      {record.channel_name || t('未知渠道')}
+                    </div>
+                    <div className='mt-1'>{t('Channel ratio (recorded)')}</div>
+                    <div className='mt-1'>
+                      {channelRatio == null
+                        ? t('Not recorded')
+                        : `${channelRatio}×`}
+                    </div>
+                  </div>
+                }
+              >
+                <Button
+                  theme='borderless'
+                  size='small'
+                  className='!h-auto !p-0'
+                  aria-label={`${t('Channel ratio (recorded)')}: #${record.channel}`}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <Tooltip content={record.channel_name || t('未知渠道')}>
+                    <Tag
+                      color={colors[parseInt(String(text)) % colors.length]}
+                      shape='circle'
+                    >
+                      {text}
+                    </Tag>
+                  </Tooltip>
+                </Button>
+              </Popover>
               {showMarker && (
                 <Tooltip
                   content={
@@ -589,7 +661,8 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.USERNAME,
       title: t('用户'),
       dataIndex: 'username',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.username;
         return isAdminUser ? (
           <div>
             <Avatar
@@ -598,7 +671,7 @@ export const getLogsColumns = ({
               style={{ marginRight: 4 }}
               onClick={(event) => {
                 event.stopPropagation();
-                showUserInfoFunc(record.user_id);
+                void showUserInfoFunc?.(record.user_id);
               }}
             >
               {typeof text === 'string' && text.slice(0, 1)}
@@ -614,7 +687,8 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.TOKEN,
       title: t('令牌'),
       dataIndex: 'token_name',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.token_name;
         return record.type === 0 ||
           record.type === 2 ||
           record.type === 5 ||
@@ -624,7 +698,7 @@ export const getLogsColumns = ({
               color='grey'
               shape='circle'
               onClick={(event) => {
-                copyText(event, text);
+                void copyText?.(event, text);
               }}
             >
               {' '}
@@ -641,7 +715,7 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.GROUP,
       title: t('分组'),
       dataIndex: 'group',
-      render: (text, record, index) => {
+      render: (_value, record) => {
         if (
           record.type === 0 ||
           record.type === 2 ||
@@ -651,15 +725,7 @@ export const getLogsColumns = ({
           if (record.group) {
             return <>{renderGroup(record.group)}</>;
           } else {
-            let other = null;
-            try {
-              other = JSON.parse(record.other);
-            } catch (e) {
-              console.error(
-                `Failed to parse record.other: "${record.other}".`,
-                e,
-              );
-            }
+            const other = readUsageLogOther(record.other);
             if (other === null) {
               return <></>;
             }
@@ -678,7 +744,8 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.TYPE,
       title: t('类型'),
       dataIndex: 'type',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.type;
         return <>{renderType(text, t)}</>;
       },
     },
@@ -686,7 +753,7 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.MODEL,
       title: t('模型'),
       dataIndex: 'model_name',
-      render: (text, record, index) => {
+      render: (_value, record) => {
         return record.type === 0 ||
           record.type === 2 ||
           record.type === 5 ||
@@ -701,17 +768,18 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.USE_TIME,
       title: t('用时/首字'),
       dataIndex: 'use_time',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.use_time;
         if (!(record.type === 2 || record.type === 5)) {
           return <></>;
         }
         if (record.is_stream) {
-          let other = getLogOther(record.other);
+          const other = readUsageLogOther(record.other);
           return (
             <>
               <Space>
-                {renderUseTime(text, t)}
-                {renderFirstUseTime(other?.frt, t)}
+                {renderUseTime(text)}
+                {renderFirstUseTime(other?.frt)}
                 {renderIsStream(record.is_stream, t, other?.stream_status)}
               </Space>
             </>
@@ -720,7 +788,7 @@ export const getLogsColumns = ({
           return (
             <>
               <Space>
-                {renderUseTime(text, t)}
+                {renderUseTime(text)}
                 {renderIsStream(record.is_stream, t)}
               </Space>
             </>
@@ -743,17 +811,18 @@ export const getLogsColumns = ({
         </div>
       ),
       dataIndex: 'prompt_tokens',
-      render: (text, record, index) => {
-        const other = getLogOther(record.other);
+      render: (_value, record) => {
+        const text = record.prompt_tokens;
+        const other = readUsageLogOther(record.other);
         const cacheSummary = getPromptCacheSummary(other);
         const hasCacheRead = (cacheSummary?.cacheReadTokens || 0) > 0;
         const hasCacheWrite = (cacheSummary?.cacheWriteTokens || 0) > 0;
         let cacheText = '';
-        if (hasCacheRead && hasCacheWrite) {
+        if (cacheSummary && hasCacheRead && hasCacheWrite) {
           cacheText = `${t('缓存读')} ${formatTokenCount(cacheSummary.cacheReadTokens)} · ${t('写')} ${formatTokenCount(cacheSummary.cacheWriteTokens)}`;
-        } else if (hasCacheRead) {
+        } else if (cacheSummary && hasCacheRead) {
           cacheText = `${t('缓存读')} ${formatTokenCount(cacheSummary.cacheReadTokens)}`;
-        } else if (hasCacheWrite) {
+        } else if (cacheSummary && hasCacheWrite) {
           cacheText = `${t('缓存写')} ${formatTokenCount(cacheSummary.cacheWriteTokens)}`;
         }
 
@@ -792,8 +861,9 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.COMPLETION,
       title: t('输出'),
       dataIndex: 'completion_tokens',
-      render: (text, record, index) => {
-        return parseInt(text) > 0 &&
+      render: (_value, record) => {
+        const text = record.completion_tokens;
+        return parseInt(String(text)) > 0 &&
           (record.type === 0 ||
             record.type === 2 ||
             record.type === 5 ||
@@ -808,21 +878,62 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.COST,
       title: t('花费'),
       dataIndex: 'quota',
-      render: (text, record, index) => {
-        if (
-          !(
-            record.type === 0 ||
-            record.type === 2 ||
-            record.type === 5 ||
-            record.type === 6
-          )
-        ) {
+      render: (_value, record) => {
+        const text = record.quota;
+        if (!(
+          record.type === 0 ||
+          record.type === 2 ||
+          record.type === 5 ||
+          record.type === 6
+        )) {
           return <></>;
         }
-        const other = getLogOther(record.other);
+        const other = readUsageLogOther(record.other);
         const isSubscription = other?.billing_source === 'subscription';
+        const breakdown = getLogCostBreakdown(record.type, text, other);
+        if (breakdown) {
+          const subscriptionConsumed = other?.subscription_consumed;
+          return (
+            <Tooltip
+              content={
+                <div className='space-y-1 text-xs'>
+                  <div>
+                    {t('Original spend (approx.)')}:{' '}
+                    {breakdown.originalQuota == null
+                      ? t('Unable to calculate')
+                      : `≈ ${renderQuota(breakdown.originalQuota, 6)}`}
+                  </div>
+                  <div>
+                    {t('Grouped spend')}: {renderQuota(text, 6)}
+                  </div>
+                  <div>
+                    {t('Effective group ratio')}:{' '}
+                    {breakdown.groupRatio == null
+                      ? t('Not recorded')
+                      : `${breakdown.groupRatio}×`}
+                  </div>
+                  {isSubscription &&
+                    typeof subscriptionConsumed === 'number' &&
+                    Number.isFinite(subscriptionConsumed) &&
+                    subscriptionConsumed !== text && (
+                      <div>
+                        {t('Subscription consumption')}:{' '}
+                        {renderQuota(subscriptionConsumed, 6)}
+                      </div>
+                    )}
+                </div>
+              }
+            >
+              <span tabIndex={0} className='cursor-help'>
+                {isSubscription
+                  ? renderBillingTag(record, t)
+                  : renderQuota(text, 6)}
+              </span>
+            </Tooltip>
+          );
+        }
         if (isSubscription) {
-          // Subscription billed: show only tag (no $0), but keep tooltip for equivalent cost.
+          // Keep the existing subscription presentation for non-consume/adjustment logs.
           return (
             <Tooltip content={`${t('由订阅抵扣')}：${renderQuota(text, 6)}`}>
               <span>{renderBillingTag(record, t)}</span>
@@ -847,7 +958,8 @@ export const getLogsColumns = ({
         </div>
       ),
       dataIndex: 'ip',
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.ip;
         const showIp =
           (record.type === 2 ||
             record.type === 5 ||
@@ -855,18 +967,14 @@ export const getLogsColumns = ({
           text;
         return showIp ? (
           <Tooltip
-            content={
-              record.ip_region
-                ? `${text} · ${record.ip_region}`
-                : text
-            }
+            content={record.ip_region ? `${text} · ${record.ip_region}` : text}
           >
             <span>
               <Tag
                 color='orange'
                 shape='circle'
                 onClick={(event) => {
-                  copyText(event, text);
+                  void copyText?.(event, text);
                 }}
               >
                 {text}
@@ -882,12 +990,13 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.UA,
       title: t('User Agent'),
       dataIndex: 'ua',
-      render: (text, record) => {
+      render: (_value, record) => {
         if (!(record.type === 2 || record.type === 5)) {
           return <></>;
         }
-        const other = getLogOther(record.other);
-        const ua = typeof other?.user_agent === 'string' ? other.user_agent : '';
+        const other = readUsageLogOther(record.other);
+        const ua =
+          typeof other?.user_agent === 'string' ? other.user_agent : '';
         if (!ua) {
           return <></>;
         }
@@ -897,7 +1006,7 @@ export const getLogsColumns = ({
               className='inline-block max-w-[160px] truncate align-middle cursor-pointer text-xs'
               title={ua}
               onClick={(event) => {
-                copyText(event, ua);
+                void copyText?.(event, ua);
               }}
             >
               {ua}
@@ -910,24 +1019,23 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.RETRY,
       title: t('重试'),
       dataIndex: 'retry',
-      render: (text, record, index) => {
+      render: (_value, record) => {
         if (!(record.type === 2 || record.type === 5)) {
           return <></>;
         }
         let content = t('渠道') + `：${record.channel}`;
         if (record.other !== '') {
-          let other = JSON.parse(record.other);
+          const other = readUsageLogOther(record.other);
           if (other === null) {
             return <></>;
           }
           if (other.admin_info !== undefined) {
             if (
               other.admin_info.use_channel !== null &&
-              other.admin_info.use_channel !== undefined &&
-              other.admin_info.use_channel !== ''
+              other.admin_info.use_channel !== undefined
             ) {
-              let useChannel = other.admin_info.use_channel;
-              let useChannelStr = useChannel.join('->');
+              const useChannel = other.admin_info.use_channel;
+              const useChannelStr = useChannel.join('->');
               content = t('渠道') + `：${useChannelStr}`;
             }
           }
@@ -941,7 +1049,8 @@ export const getLogsColumns = ({
       dataIndex: 'content',
       fixed: 'right',
       width: 200,
-      render: (text, record, index) => {
+      render: (_value, record) => {
+        const text = record.content;
         const detailSummary = getUsageLogDetailSummary(
           record,
           text,
@@ -953,7 +1062,7 @@ export const getLogsColumns = ({
           // 结构化 content_parts（英文 key + params）按界面语言渲染，
           // 旧日志没有该字段时回退显示原始 content
           const contentText =
-            renderLogContentParts(getLogOther(record.other)) || text;
+            renderLogContentParts(readUsageLogOther(record.other)) || text;
           return (
             <Typography.Paragraph
               ellipsis={{

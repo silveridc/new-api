@@ -18,11 +18,21 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { MouseEvent } from 'react';
+import type { TFunction } from 'i18next';
 import { Typography } from '@douyinfe/semi-ui';
 
 const { Text } = Typography;
 
-const ParamOverrideEntry = ({ count, onOpen, t }) => {
+const ParamOverrideEntry = ({
+  count,
+  onOpen,
+  t,
+}: {
+  count: number;
+  onOpen: (event: MouseEvent) => void;
+  t: TFunction;
+}) => {
   return (
     <div
       style={{
@@ -39,12 +49,7 @@ const ParamOverrideEntry = ({ count, onOpen, t }) => {
       >
         {t('{{count}} 项操作', { count })}
       </Text>
-      <Text
-        link
-        size='small'
-        style={{ fontWeight: 600 }}
-        onClick={onOpen}
-      >
+      <Text link size='small' style={{ fontWeight: 600 }} onClick={onOpen}>
         {t('查看详情')}
       </Text>
     </div>

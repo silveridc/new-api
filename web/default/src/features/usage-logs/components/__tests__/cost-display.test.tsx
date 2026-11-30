@@ -115,7 +115,9 @@ describe('log cost display', () => {
 
     expect(screen.getByText('$0.025')).toBeVisible()
     expect(screen.getByRole('img', { name: 'Subscription' })).toBeVisible()
-    expect(screen.queryByRole('img', { name: 'Wallet' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('img', { name: 'Wallet' })
+    ).not.toBeInTheDocument()
   })
 
   test('keeps legacy cost visible without inventing a funding source', () => {
@@ -193,6 +195,81 @@ describe('log cost display', () => {
       await user.tab()
       expect(marker).toHaveFocus()
       expect(await screen.findByText(label)).toBeVisible()
+    }
+  )
+
+  test('shows historical pre-group estimate and grouped charge on amount hover and focus', async () => {
+    const user = userEvent.setup()
+    renderCost({
+      quota: 5000,
+      logType: 2,
+      other: {
+        group_ratio: 2,
+        user_group_ratio: 0.5,
+        billing_mode: 'tiered_expr',
+      },
+    })
+    const amount = screen.getByText('$0.01')
+    await user.hover(amount)
+    expect(await screen.findByText('Original spend (approx.):')).toBeVisible()
+    expect(screen.getByText('≈ $0.02')).toBeVisible()
+    expect(screen.getByText('0.5×')).toBeVisible()
+    expect(screen.getByText('Grouped spend:')).toBeVisible()
+    await user.unhover(amount)
+    await waitFor(() =>
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    )
+    await user.tab()
+    expect(amount).toHaveFocus()
+    expect(await screen.findByText('≈ $0.02')).toBeVisible()
+  })
+
+  test.each([{ group_ratio: 0 }, {}])(
+    'keeps unavailable original spend unknown for a zero or missing historical ratio',
+    async (other) => {
+      const user = userEvent.setup()
+      renderCost({ quota: 5000, other })
+      await user.hover(screen.getByText('$0.01'))
+      expect(await screen.findByText('Unable to calculate')).toBeVisible()
+      expect(screen.queryByText('≈ $0.01')).not.toBeInTheDocument()
+    }
+  )
+
+  test('separates subscription consumption from the recorded grouped charge', async () => {
+    const user = userEvent.setup()
+    renderCost({
+      quota: 5000,
+      other: {
+        group_ratio: 0.5,
+        billing_source: 'subscription',
+        subscription_consumed: 12500,
+      },
+    })
+    await user.hover(screen.getByText('$0.025'))
+    expect(await screen.findByText('Subscription consumption:')).toBeVisible()
+    expect(screen.getByText('$0.01')).toBeVisible()
+    expect(screen.getByText('≈ $0.02')).toBeVisible()
+  })
+
+  test.each([
+    { logType: 5, other: { group_ratio: 0.5 } },
+    { logType: 6, other: { group_ratio: 0.5 } },
+    { logType: 2, other: { group_ratio: 0.5, violation_fee: true } },
+    {
+      logType: 2,
+      other: {
+        group_ratio: 0.5,
+        actual_quota: 10000,
+        pre_consumed_quota: 5000,
+      },
+    },
+  ])(
+    'does not invent an original request spend for errors, refunds, fees or task adjustments',
+    async (props) => {
+      const user = userEvent.setup()
+      renderCost({ quota: 5000, ...props })
+      await user.hover(screen.getByText('$0.01'))
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     }
   )
 

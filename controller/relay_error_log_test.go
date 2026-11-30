@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -141,4 +142,24 @@ func TestProcessChannelErrorMarksErrorLoggedForFallback(t *testing.T) {
 	var stored []model.Log
 	require.NoError(t, database.Find(&stored).Error)
 	require.Len(t, stored, 1)
+
+	service.RecordFinalRelayError(ctx, 303, apiErr, nil)
+	var count int64
+	require.NoError(t, database.Model(&model.Log{}).Count(&count).Error)
+	assert.EqualValues(t, 1, count)
+
+	// Final HTTP failures still have a zero-cost entry when billing's error
+	// opts out of attempt logging. Untrusted error text must not be stored.
+	require.NoError(t, database.Where("user_id = ?", 8).Delete(&model.Log{}).Error)
+	common.SetContextKey(ctx, constant.ContextKeyRelayErrorLogged, false)
+	apiErr = types.NewErrorWithStatusCode(errors.New("private prompt canary"), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithNoRecordErrorLog())
+	service.RecordFinalRelayError(ctx, 0, apiErr, nil)
+	service.RecordFinalRelayError(ctx, 0, apiErr, nil)
+	stored = nil
+	require.NoError(t, database.Find(&stored).Error)
+	require.Len(t, stored, 1)
+	assert.Equal(t, model.LogTypeError, stored[0].Type)
+	assert.Zero(t, stored[0].Quota)
+	assert.NotContains(t, stored[0].Content, "private prompt canary")
+	assert.Contains(t, stored[0].Content, "HTTP 403")
 }

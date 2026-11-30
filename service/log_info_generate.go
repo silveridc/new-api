@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/base64"
+	"math"
 	"slices"
 	"strings"
 
@@ -73,6 +74,14 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 	}
 	other.SetAdmin("use_channel", ctx.GetStringSlice("use_channel"))
 	if relayInfo != nil {
+		if relayInfo.ChannelMeta != nil {
+			// Capture the selected channel's request-time cost metadata, not
+			// whichever configuration exists when an old log is opened.
+			ratio := relayInfo.ChannelOtherSettings.UpstreamRatioForModel(relayInfo.OriginModelName)
+			if ratio > 0 && !math.IsNaN(ratio) && !math.IsInf(ratio, 0) {
+				other.SetAdmin("channel_ratio", ratio)
+			}
+		}
 		if billingModel := relayInfo.GetBillingModelName(); billingModel != "" && billingModel != relayInfo.OriginModelName {
 			other.SetAdmin("billing_model", billingModel)
 		}
@@ -172,29 +181,45 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 		return
 	}
 	ss := relayInfo.StreamStatus
-	status := "ok"
-	if !ss.IsNormalEnd() || ss.HasErrors() || ss.ResponseFailed() {
-		status = "error"
-	}
+	outcome := ss.OutcomeSnapshot()
 	streamInfo := map[string]any{
-		"status":     status,
-		"end_reason": string(ss.EndReason),
+		"status":     "ok",
+		"end_reason": string(outcome.EndReason),
 	}
-	if outcome := ss.ResponseOutcome(); outcome != "" {
-		streamInfo["response_status"] = outcome
+	if outcome.Response != relaycommon.ResponseOutcomeUnknown {
+		streamInfo["response_status"] = string(outcome.Response)
 	}
-	if ss.EndError != nil {
-		streamInfo["end_error"] = ss.EndError.Error()
+	if reason := StreamFailureReason(ss); reason != "" {
+		streamInfo["status"] = "error"
+		streamInfo["end_error"] = reason
 	}
-	if ss.ErrorCount > 0 {
-		streamInfo["error_count"] = ss.ErrorCount
-		messages := make([]string, 0, len(ss.Errors))
-		for _, e := range ss.Errors {
-			messages = append(messages, e.Message)
-		}
-		streamInfo["errors"] = messages
+	if count := ss.TotalErrorCount(); count > 0 {
+		streamInfo["error_count"] = count
 	}
 	other.SetPublic("stream_status", streamInfo)
+}
+
+// StreamFailureReason returns only service-owned diagnostics: an upstream
+// error string may contain the caller's prompt or credentials.
+func StreamFailureReason(status *relaycommon.StreamStatus) string {
+	if status == nil {
+		return ""
+	}
+	outcome := status.OutcomeSnapshot()
+	switch {
+	case outcome.Response == relaycommon.ResponseOutcomeFailed:
+		return "The upstream reported a stream failure"
+	case outcome.EndReason == relaycommon.StreamEndReasonTimeout:
+		return "The stream timed out"
+	case outcome.EndReason == relaycommon.StreamEndReasonClientGone:
+		return "The client disconnected before the stream finished"
+	case outcome.HasErrors || !status.IsNormalEnd() || status.EndError != nil:
+		return "An error interrupted the stream"
+	case outcome.ExpectsTerminal && outcome.Response == relaycommon.ResponseOutcomeUnknown:
+		return "The upstream stream ended before a completion event"
+	default:
+		return ""
+	}
 }
 
 func appendBillingInfo(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {

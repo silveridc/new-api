@@ -1,6 +1,8 @@
 package service
 
 import (
+	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -67,25 +69,68 @@ func ShouldRetryRelayError(c *gin.Context, openaiErr *types.NewAPIError, retryTi
 }
 
 func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {
+	ReportChannelAttemptError(c, channelError, err)
+	RecordRelayErrorLog(c, channelError.ChannelId, err, relayInfo)
+}
+
+// ReportChannelAttemptError handles diagnostics and channel health without
+// writing a usage-log row for an attempt that might still be retried.
+func ReportChannelAttemptError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError) {
 	if err == nil {
 		return
 	}
 	upstreamURLs := common.UpstreamAddresses(c)
-	logger.LogError(c, common.LogText("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.LocalLogPreview(err.MaskSensitiveErrorWithStatusCode(upstreamURLs...))))
+	report := common.LogText("channel error (channel #%d, status code: %d)", channelError.ChannelId, err.StatusCode)
+	local := common.LogText("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.LocalLogPreview(err.MaskSensitiveErrorWithStatusCode(upstreamURLs...)))
+	logger.LogChannelErrorWithSentryMessage(c, local, report)
 	if ShouldDisableChannel(err) && channelError.AutoBan {
 		reason := err.MaskSensitiveErrorWithStatusCode(upstreamURLs...)
 		gopool.Go(func() {
 			DisableChannel(channelError, reason)
 		})
 	}
-
-	RecordRelayErrorLog(c, channelError.ChannelId, err, relayInfo)
 }
 
-// RecordRelayErrorLog writes the error log of a failed relay request when
-// error logs are on. channelId is 0 for a request that reached no channel.
+// RecordRelayErrorLog preserves the opt-outs used by task and WebSocket paths.
 func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {
-	if !constant.ErrorLogEnabled || !types.IsRecordErrorLog(err) {
+	if c != nil && err != nil && constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {
+		recordRelayErrorLog(c, channelId, err, relayInfo, err.MaskSensitiveErrorWithStatusCode(common.UpstreamAddresses(c)...))
+	}
+}
+
+// RecordFinalRelayError writes one entry after the HTTP relay stops retrying.
+// A request that already has a consumption row keeps that row rather than
+// adding an unbilled duplicate.
+func RecordFinalRelayError(c *gin.Context, channelID int, err *types.NewAPIError, info *relaycommon.RelayInfo) {
+	if !constant.ErrorLogEnabled || c == nil || err == nil || common.GetContextKeyBool(c, constant.ContextKeyRelayErrorLogged) {
+		return
+	}
+	if _, settled := common.GetContextKey(c, constant.ContextKeyConsumeLog); common.LogConsumeEnabled && settled {
+		return
+	}
+	// Upstream/plugin error text is not a trusted diagnostic: it can echo a
+	// prompt. Keep the response unchanged, and persist a safe summary instead.
+	reason := http.StatusText(err.StatusCode)
+	if channelID > 0 && err.GetErrorType() != types.ErrorTypeNewAPIError {
+		reason = "Upstream request failed"
+	}
+	if info != nil {
+		if info.ChannelMeta != nil {
+			channelID = info.GetChannelID()
+		}
+		if streamReason := StreamFailureReason(info.StreamStatus); streamReason != "" {
+			reason = streamReason
+		}
+	}
+	if reason == "" {
+		reason = "Request failed"
+	}
+	content := fmt.Sprintf("%s (HTTP %d)", reason, err.StatusCode)
+	recordRelayErrorLog(c, channelID, err, info, content)
+}
+
+func recordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo, content string) {
+	if c == nil || err == nil || !constant.ErrorLogEnabled || c.GetInt("id") <= 0 {
 		return
 	}
 	userId := c.GetInt("id")
@@ -104,12 +149,13 @@ func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 	appendRequestPluginRecord(relayInfo, other)
 	AppendResponseModelLogInfo(relayInfo, other)
 	AppendTaskPluginContextAuditInfo(c, other)
+	appendStreamStatus(relayInfo, other)
 	startTime := common.GetContextKeyTime(c, constant.ContextKeyRequestStartTime)
 	if startTime.IsZero() {
 		startTime = time.Now()
 	}
 	useTimeSeconds := int(time.Since(startTime).Seconds())
-	model.RecordErrorLog(c, userId, channelId, modelName, tokenName, err.MaskSensitiveErrorWithStatusCode(common.UpstreamAddresses(c)...), tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
+	model.RecordErrorLog(c, userId, channelId, modelName, tokenName, content, tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 	common.SetContextKey(c, constant.ContextKeyRelayErrorLogged, true)
 }
 

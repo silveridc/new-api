@@ -92,7 +92,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	}
 
 	var relayInfo *relaycommon.RelayInfo
+	var ingressSteps []relaycommon.RequestPluginStep
 	var ingressRecord []relaycommon.RequestPluginRecord
+	var channelID int
 	// Registered first so that it runs last: the request plugins' report
 	// hooks receive the request once the client has the whole response and
 	// the request has settled.
@@ -103,7 +105,17 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	defer func() {
 		if newAPIError != nil {
 			service.RecordRequestPolicyTermination(c, newAPIError)
-			logger.LogError(c, common.LogText("relay error: %s", common.LocalLogPreview(newAPIError.Error())))
+			logInfo := relayInfo
+			if logInfo == nil && (len(ingressSteps) > 0 || len(ingressRecord) > 0) {
+				logInfo = &relaycommon.RelayInfo{RequestPluginSteps: ingressSteps, RequestPluginRecord: ingressRecord}
+			}
+			if logInfo != nil && logInfo.ChannelMeta != nil {
+				channelID = logInfo.GetChannelID()
+			}
+			service.RecordFinalRelayError(c, channelID, newAPIError, logInfo)
+			logger.LogChannelErrorWithSentryMessage(c,
+				common.LogText("relay error: %s", common.LocalLogPreview(newAPIError.Error())),
+				common.LogText("relay error (status code: %d)", newAPIError.StatusCode))
 			newAPIError.SetMessage(common.MessageWithRequestId(newAPIError.Error(), requestId))
 			upstreamURLs := common.UpstreamAddresses(c)
 			if relayFormat != types.RelayFormatOpenAIRealtime && c.Writer.Written() &&
@@ -133,15 +145,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	// Ingress takes the request plugin plan and may patch the stored body
 	// before it is parsed. A Realtime session runs its instances on its
 	// events instead.
-	var ingressSteps []relaycommon.RequestPluginStep
 	if relayFormat == types.RelayFormatOpenAIRealtime {
 		requestplugin.StartRealtime(c)
 	} else if ingressSteps, ingressRecord, newAPIError = requestplugin.Ingress(c, relayFormat); newAPIError != nil {
-		// The request reached no channel; its error log shows what the
-		// plugins did.
-		ingress := &relaycommon.RelayInfo{}
-		ingress.SetRequestPluginIngress(ingressSteps, ingressRecord)
-		service.RecordRelayErrorLog(c, 0, newAPIError, ingress)
 		return
 	}
 
@@ -167,6 +173,8 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		recovered := recover()
 		resultErr := newAPIError
 		if recovered != nil {
+			// Report after this function repanics: the server recovery is the
+			// single capture point and carries the request context.
 			resultErr = types.NewError(fmt.Errorf("relay panic: %v", recovered), types.ErrorCodeBadResponse)
 		}
 		if relayFormat != types.RelayFormatOpenAIRealtime {
@@ -207,10 +215,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.RetryIndex = retryParam.GetRetry()
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
-			logger.LogError(c, channelErr.Error())
 			newAPIError = channelErr
 			break
 		}
+		channelID = channel.Id
 		service.AppendUsedChannel(c, channel.Id)
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
 			newAPIError = billingErr
@@ -246,6 +254,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		if newAPIError == nil {
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
+			if reason := service.StreamFailureReason(relayInfo.StreamStatus); reason != "" {
+				if relayInfo.StreamStatus.EndReason != relaycommon.StreamEndReasonClientGone {
+					logger.LogChannelError(c, common.LogText("relay stream failed: %s", reason))
+				}
+				// If settlement didn't retain a row (consume logging disabled),
+				// still record the stream failure without another charge.
+				service.RecordFinalRelayError(c, channelID, types.NewErrorWithStatusCode(errors.New(reason), types.ErrorCodeBadResponse, c.Writer.Status()), relayInfo)
+			}
 			relayInfo.LastError = nil
 			return
 		}
@@ -255,7 +271,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
-		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo)
+		service.ReportChannelAttemptError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
 
 		if decision.Action != "retry" {
 			break

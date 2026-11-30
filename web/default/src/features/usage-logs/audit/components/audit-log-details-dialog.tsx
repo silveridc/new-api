@@ -80,119 +80,124 @@ export function AuditLogDetailsDialog(props: { entry: AuditLog }) {
           {t('Details')}
         </Button>
       }
-      contentClassName='min-w-0 sm:max-w-lg max-sm:max-h-(--dialog-available-height) max-sm:w-[calc(100vw-1.5rem)] max-sm:max-w-[calc(100vw-1.5rem)]'
+      contentClassName='min-w-0 overflow-hidden sm:max-w-lg max-sm:max-h-(--dialog-available-height) max-sm:w-[calc(100vw-1.5rem)] max-sm:max-w-[calc(100vw-1.5rem)] max-sm:p-4'
+      headerClassName='max-sm:gap-1'
       titleClassName='text-base'
-      contentHeight='auto'
-      bodyClassName='space-y-3'
+      contentHeight='min(72dvh, 720px)'
+      bodyClassName='pr-2 sm:pr-4'
     >
-      <div className='min-w-0 space-y-1.5'>
-        <p className='text-sm leading-relaxed font-medium break-words'>
-          {detail.summary}
-        </p>
-        {detail.operation?.description && (
-          <p className='text-muted-foreground text-sm leading-relaxed break-words'>
-            {detail.operation.description}
+      <div className='w-full max-w-full min-w-0 space-y-2.5 overflow-x-hidden py-1 sm:space-y-3'>
+        <div className='min-w-0 space-y-1.5'>
+          <p className='text-sm leading-relaxed font-medium break-words'>
+            {detail.summary}
           </p>
-        )}
-        <div className='flex flex-wrap items-center gap-2 text-xs'>
-          <StatusBadge
-            label={props.entry.success ? t('Success') : t('Failed')}
-            variant={props.entry.success ? 'success' : 'danger'}
-            copyable={false}
-          />
-          {Number.isFinite(props.entry.created_at) && (
-            <span className='text-muted-foreground tabular-nums'>
-              {dayjs.unix(props.entry.created_at).format('YYYY-MM-DD HH:mm:ss')}
-            </span>
-          )}
-        </div>
-      </div>
-      {detail.operation && (
-        <DetailSection
-          label={
-            detail.quotaOperation
-              ? t('Quota adjustment details')
-              : t('Token operation details')
-          }
-        >
-          <AuditDetailFields fields={detail.operation.fields} />
-        </DetailSection>
-      )}
-      {hasOperation && (
-        <DetailSection label={t('Operation Audit Info')}>
-          {detail.actor && (
-            <DetailRow label={t('Operator')} value={detail.actor} />
-          )}
-          {detail.actorRole && (
-            <DetailRow label={t('Role')} value={detail.actorRole} />
-          )}
-          {!detail.operation && detail.target && (
-            <DetailRow label={t('Target')} value={detail.target} />
-          )}
-          {detail.authentication && (
-            <DetailRow
-              label={t('Authentication Method')}
-              value={detail.authentication}
-            />
-          )}
-          {!detail.operation && <AuditDetailFields fields={detail.fields} />}
-          {detail.metadataUnavailable && (
-            <p className='text-muted-foreground text-xs'>
-              {t('Audit metadata is unavailable')}
+          {detail.operation?.description && (
+            <p className='text-muted-foreground text-sm leading-relaxed break-words'>
+              {detail.operation.description}
             </p>
           )}
-        </DetailSection>
-      )}
-      {hasRequest && (
-        <DetailSection label={t('Request')}>
-          {props.entry.method && (
-            <DetailRow label={t('Method')} value={props.entry.method} mono />
-          )}
-          {!!props.entry.status && (
-            <DetailRow label='HTTP' value={props.entry.status} mono />
-          )}
-          {props.entry.ip && (
-            <DetailRow label='IP' value={props.entry.ip} mono />
-          )}
-          {props.entry.user_agent && (
-            <DetailRow
-              label={t('Client')}
-              value={
-                <AuditDetailValue
-                  label={t('User Agent')}
-                  value={props.entry.user_agent}
-                  mono
-                  copyable
-                />
-              }
+          <div className='flex flex-wrap items-center gap-2 text-xs'>
+            <StatusBadge
+              label={props.entry.success ? t('Success') : t('Failed')}
+              variant={props.entry.success ? 'success' : 'danger'}
+              copyable={false}
             />
-          )}
-          {identifiers.map((field) => (
-            <DetailRow
-              key={field.label}
-              label={field.label}
-              value={
-                <AuditDetailValue
-                  label={field.label}
-                  value={field.value}
-                  mono
-                  copyable
-                />
-              }
+            {Number.isFinite(props.entry.created_at) && (
+              <span className='text-muted-foreground tabular-nums'>
+                {dayjs
+                  .unix(props.entry.created_at)
+                  .format('YYYY-MM-DD HH:mm:ss')}
+              </span>
+            )}
+          </div>
+        </div>
+        {detail.operation && (
+          <DetailSection
+            label={
+              detail.quotaOperation
+                ? t('Quota adjustment details')
+                : t('Token operation details')
+            }
+          >
+            <AuditDetailFields fields={detail.operation.fields} />
+          </DetailSection>
+        )}
+        {hasOperation && (
+          <DetailSection label={t('Operation Audit Info')}>
+            {detail.actor && (
+              <DetailRow label={t('Operator')} value={detail.actor} />
+            )}
+            {detail.actorRole && (
+              <DetailRow label={t('Role')} value={detail.actorRole} />
+            )}
+            {!detail.operation && detail.target && (
+              <DetailRow label={t('Target')} value={detail.target} />
+            )}
+            {detail.authentication && (
+              <DetailRow
+                label={t('Authentication Method')}
+                value={detail.authentication}
+              />
+            )}
+            {!detail.operation && <AuditDetailFields fields={detail.fields} />}
+            {detail.metadataUnavailable && (
+              <p className='text-muted-foreground text-xs'>
+                {t('Audit metadata is unavailable')}
+              </p>
+            )}
+          </DetailSection>
+        )}
+        {hasRequest && (
+          <DetailSection label={t('Request')}>
+            {props.entry.method && (
+              <DetailRow label={t('Method')} value={props.entry.method} mono />
+            )}
+            {!!props.entry.status && (
+              <DetailRow label='HTTP' value={props.entry.status} mono />
+            )}
+            {props.entry.ip && (
+              <DetailRow label='IP' value={props.entry.ip} mono />
+            )}
+            {props.entry.user_agent && (
+              <DetailRow
+                label={t('Client')}
+                value={
+                  <AuditDetailValue
+                    label={t('User Agent')}
+                    value={props.entry.user_agent}
+                    mono
+                    copyable
+                  />
+                }
+              />
+            )}
+            {identifiers.map((field) => (
+              <DetailRow
+                key={field.label}
+                label={field.label}
+                value={
+                  <AuditDetailValue
+                    label={field.label}
+                    value={field.value}
+                    mono
+                    copyable
+                  />
+                }
+              />
+            ))}
+          </DetailSection>
+        )}
+        {!!Object.keys(detail.extra).length && (
+          <DetailSection label={t('Additional information')}>
+            <AuditDetailFields
+              fields={Object.entries(detail.extra).map(([key, value]) => ({
+                label: auditFieldLabel(key, t),
+                value,
+              }))}
             />
-          ))}
-        </DetailSection>
-      )}
-      {!!Object.keys(detail.extra).length && (
-        <DetailSection label={t('Additional information')}>
-          <AuditDetailFields
-            fields={Object.entries(detail.extra).map(([key, value]) => ({
-              label: auditFieldLabel(key, t),
-              value,
-            }))}
-          />
-        </DetailSection>
-      )}
+          </DetailSection>
+        )}
+      </div>
     </Dialog>
   )
 }

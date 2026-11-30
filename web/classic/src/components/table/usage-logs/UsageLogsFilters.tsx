@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { LogsData } from '../../../hooks/usage-logs/useUsageLogsData';
+import type { UsageLogFormValues } from '../../../types/logs';
 import { Button, Form } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
 
@@ -33,12 +35,25 @@ const LogsFilters = ({
   loading,
   isAdminUser,
   t,
-}) => {
+}: Pick<
+  LogsData,
+  | 'formInitValues'
+  | 'setFormApi'
+  | 'refresh'
+  | 'setShowColumnSelector'
+  | 'formApi'
+  | 'setLogType'
+  | 'loading'
+  | 'isAdminUser'
+  | 't'
+>) => {
   return (
-    <Form
+    <Form<UsageLogFormValues>
       initValues={formInitValues}
       getFormApi={(api) => setFormApi(api)}
-      onSubmit={refresh}
+      onSubmit={() => {
+        void refresh();
+      }}
       allowEmpty={true}
       autoComplete='off'
       layout='vertical'
@@ -137,7 +152,7 @@ const LogsFilters = ({
               onChange={() => {
                 // 延迟执行搜索，让表单值先更新
                 setTimeout(() => {
-                  refresh();
+                  void refresh();
                 }, 0);
               }}
               size='small'
@@ -168,7 +183,7 @@ const LogsFilters = ({
                   formApi.reset();
                   setLogType(0);
                   setTimeout(() => {
-                    refresh();
+                    void refresh();
                   }, 100);
                 }
               }}

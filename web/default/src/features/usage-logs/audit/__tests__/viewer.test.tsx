@@ -226,8 +226,15 @@ it.each([false, true])(
     expect(id).toHaveClass('shrink-0')
     expect(id.closest('.truncate')).toBeNull()
     expect(screen.getByText('Enabled → Disabled')).toBeVisible()
-    if (mobile) expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    else expect(screen.getByRole('table')).toBeVisible()
+    if (mobile) {
+      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+      const trigger = screen.getByRole('button', { name: 'Details' })
+      const actions = trigger.parentElement
+      expect(actions).toHaveClass('flex', 'justify-end')
+      expect(actions?.previousElementSibling).toHaveClass('grid-cols-2')
+    } else {
+      expect(screen.getByRole('table')).toBeVisible()
+    }
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Details' }))
     const dialog = await screen.findByRole('dialog', { name: 'Log Details' })
@@ -779,6 +786,13 @@ it('mobile access history keeps pagination visible and puts result filters in a 
     expect(
       screen.getByRole('button', { name: 'Go to next page' })
     ).toBeVisible()
+    expect(screen.getByRole('group', { name: 'Actions' })).toHaveClass(
+      'flex-wrap',
+      'min-w-0'
+    )
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveClass(
+      'min-h-9'
+    )
     expect(
       screen.queryByRole('combobox', { name: 'Result' })
     ).not.toBeInTheDocument()

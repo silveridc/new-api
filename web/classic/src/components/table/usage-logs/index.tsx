@@ -52,7 +52,9 @@ const LogsPage = () => {
           pageSize: logsData.pageSize,
           total: logsData.logCount,
           onPageChange: logsData.handlePageChange,
-          onPageSizeChange: logsData.handlePageSizeChange,
+          onPageSizeChange: (size) => {
+            void logsData.handlePageSizeChange(size);
+          },
           isMobile: isMobile,
           t: logsData.t,
         })}

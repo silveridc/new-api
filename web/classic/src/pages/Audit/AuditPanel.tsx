@@ -19,30 +19,55 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Banner, Button, Tabs, Tag, Typography } from '@douyinfe/semi-ui';
+import {
+  Avatar,
+  Banner,
+  Button,
+  Descriptions,
+  Tabs,
+  Tag,
+  Typography,
+} from '@douyinfe/semi-ui';
 
 import CardPro from '../../components/common/ui/CardPro';
 import CardTable from '../../components/common/ui/CardTable';
 import CompactModeToggle from '../../components/common/ui/CompactModeToggle';
 import EmptyState from '../../components/common/EmptyState';
 import { useIsMobile } from '../../hooks/common/useIsMobile';
+import { useAdminCapabilities } from '../../hooks/common/useAdminCapabilities';
 import { useTableCompactMode } from '../../hooks/common/useTableCompactMode';
 import {
   auditFormValuesToQuery,
+  auditRoleName,
+  buildAuditDetails,
   buildAuditQueryParams,
   getAuditLogs,
   getAuditListFields,
+  AUDIT_CATEGORIES,
   DEFAULT_AUDIT_PAGE_SIZE,
 } from '../../services/auditLogs';
 import {
   getTodayStartTimestamp,
-  isAdmin,
+  stringToColor,
   timestamp2string,
 } from '../../helpers';
 import { createCardProPagination } from '../../helpers/utils';
 import AuditColumnSelectorModal from './AuditColumnSelectorModal';
 import AuditDetailsModal from './AuditDetailsModal';
 import AuditFilters from './AuditFilters';
+import AuditUserInfoModal from './AuditUserInfoModal';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form/interface';
+import type { TagColor } from '@douyinfe/semi-ui/lib/es/tag';
+import type {
+  AuditLogEntry,
+  AuditFormValues,
+  AuditQuery,
+  AuditScope,
+} from '../../services/auditLogs';
+import { AuditLogError } from '../../services/auditLogs';
+import type { LogColumn } from '../../types/logs';
+import { readColumnVisibility } from '../../types/logs';
+import { serviceText } from '../../services/dto';
 
 const AUDIT_COLUMNS = {
   TIME: 'created_at',
@@ -58,11 +83,13 @@ const AUDIT_COLUMNS = {
   DETAILS: 'details',
 };
 
-const getDefaultAuditColumns = (canReadAll) => ({
+const getDefaultAuditColumns = (
+  canReadAll: boolean,
+): Record<string, boolean> => ({
   [AUDIT_COLUMNS.TIME]: true,
   [AUDIT_COLUMNS.USER]: canReadAll,
-  [AUDIT_COLUMNS.ACTION]: true,
-  [AUDIT_COLUMNS.EVENT]: true,
+  [AUDIT_COLUMNS.ACTION]: false,
+  [AUDIT_COLUMNS.EVENT]: false,
   [AUDIT_COLUMNS.VERIFICATION]: true,
   [AUDIT_COLUMNS.CATEGORY]: true,
   [AUDIT_COLUMNS.IP]: true,
@@ -79,12 +106,13 @@ const getDefaultAuditColumns = (canReadAll) => ({
  */
 const AuditPanel = () => {
   const { t } = useTranslation();
-  const canReadAll = useMemo(() => isAdmin(), []);
+  const { can } = useAdminCapabilities();
+  const canReadAll = can('audit', 'read');
   const storageKey = canReadAll
     ? 'audit-table-columns-admin'
     : 'audit-table-columns-user';
-  const [scope, setScope] = useState(canReadAll ? 'all' : 'self');
-  const [formApi, setFormApi] = useState(null);
+  const [scope, setScope] = useState<AuditScope>(canReadAll ? 'all' : 'self');
+  const [formApi, setFormApi] = useState<FormApi<AuditFormValues> | null>(null);
   const [formInitValues] = useState(() => ({
     dateRange: [
       timestamp2string(getTodayStartTimestamp()),
@@ -96,18 +124,25 @@ const AuditPanel = () => {
     token_ref: '',
     request_id: '',
   }));
-  const [applied, setApplied] = useState(() => {
-    const { p, page_size, ...params } = auditFormValuesToQuery(formInitValues);
+  const [applied, setApplied] = useState<AuditQuery>(() => {
+    const {
+      p: _p,
+      page_size: _pageSize,
+      ...params
+    } = auditFormValuesToQuery(formInitValues);
     return params;
   });
-  const [items, setItems] = useState([]);
+  const [items, setItems] = useState<AuditLogEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_AUDIT_PAGE_SIZE);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [invalidRange, setInvalidRange] = useState(false);
-  const [detail, setDetail] = useState(null);
+  const [detail, setDetail] = useState<AuditLogEntry | null>(null);
+  const [userInfoEntry, setUserInfoEntry] = useState<AuditLogEntry | null>(
+    null,
+  );
   const [columnSelectorVisible, setColumnSelectorVisible] = useState(false);
   const [accessRevoked, setAccessRevoked] = useState(false);
   const [compactMode, setCompactMode] = useTableCompactMode('audit');
@@ -118,7 +153,10 @@ const AuditPanel = () => {
     try {
       const saved = localStorage.getItem(storageKey);
       return saved
-        ? { ...getDefaultAuditColumns(canReadAll), ...JSON.parse(saved) }
+        ? {
+            ...getDefaultAuditColumns(canReadAll),
+            ...readColumnVisibility(JSON.parse(saved)),
+          }
         : getDefaultAuditColumns(canReadAll);
     } catch {
       return getDefaultAuditColumns(canReadAll);
@@ -130,7 +168,7 @@ const AuditPanel = () => {
   }, [storageKey, visibleColumns]);
 
   const load = useCallback(
-    async (nextPage, nextPageSize, params) => {
+    async (nextPage: number, nextPageSize: number, params: AuditQuery) => {
       setLoading(true);
       setError('');
       try {
@@ -145,11 +183,17 @@ const AuditPanel = () => {
         setPage(nextPage);
         setPageSize(nextPageSize);
       } catch (loadError) {
-        if (effectiveScope === 'all' && loadError?.status === 403) {
+        if (
+          effectiveScope === 'all' &&
+          loadError instanceof AuditLogError &&
+          loadError.status === 403
+        ) {
           setAccessRevoked(true);
           setScope('self');
         }
-        setError(loadError.message);
+        setError(
+          loadError instanceof Error ? loadError.message : String(loadError),
+        );
         setItems([]);
         setTotal(0);
       } finally {
@@ -160,7 +204,7 @@ const AuditPanel = () => {
   );
 
   useEffect(() => {
-    load(1, pageSize, applied);
+    void load(1, pageSize, applied);
     // Loading is intentionally triggered only when the active audit scope changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveScope]);
@@ -177,7 +221,7 @@ const AuditPanel = () => {
     setInvalidRange(false);
     const params = auditFormValuesToQuery(values);
     setApplied(params);
-    load(1, pageSize, params);
+    void load(1, pageSize, params);
   };
 
   const handleReset = () => {
@@ -185,20 +229,20 @@ const AuditPanel = () => {
     setInvalidRange(false);
     const params = auditFormValuesToQuery(formInitValues);
     setApplied(params);
-    load(1, pageSize, params);
+    void load(1, pageSize, params);
   };
 
   const columns = useMemo(() => {
-    const list = [
+    const list: LogColumn<AuditLogEntry>[] = [
       {
         key: AUDIT_COLUMNS.TIME,
         title: t('时间'),
         dataIndex: 'created_at',
-        width: 160,
+        width: 195,
         fixed: 'left',
-        render: (value) => (
-          <span className='font-mono text-xs'>
-            {value ? timestamp2string(value) : '-'}
+        render: (_value, record) => (
+          <span className='whitespace-nowrap'>
+            {record.created_at ? timestamp2string(record.created_at) : '—'}
           </span>
         ),
       },
@@ -208,18 +252,32 @@ const AuditPanel = () => {
         key: AUDIT_COLUMNS.USER,
         title: t('用户'),
         dataIndex: 'username',
-        width: 105,
-        render: (value, record) => (
-          <span>
-            {value || '-'}
-            {record.user_id ? (
-              <Typography.Text type='tertiary' size='small'>
-                {' '}
-                (#{record.user_id})
-              </Typography.Text>
-            ) : null}
-          </span>
-        ),
+        width: 130,
+        render: (_value, record) => {
+          const value = record.username;
+          return (
+            <Button
+              theme='borderless'
+              type='tertiary'
+              size='small'
+              className='!h-auto !p-0'
+              aria-label={`${t('用户信息')} ${value || record.user_id}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                setUserInfoEntry(record);
+              }}
+            >
+              <Avatar
+                size='extra-small'
+                color={stringToColor(value || '')}
+                style={{ marginRight: 4 }}
+              >
+                {value?.slice(0, 1) || '?'}
+              </Avatar>
+              {value || `#${record.user_id}`}
+            </Button>
+          );
+        },
       });
     }
     list.push(
@@ -229,10 +287,10 @@ const AuditPanel = () => {
         dataIndex: 'action',
         width: 130,
         ellipsis: true,
-        render: (value, record) => {
-          const action = value || getAuditListFields(record).action;
+        render: (_value, record) => {
+          const action = record.action || getAuditListFields(record).action;
           return action ? (
-            <Tag size='small' color='white' className='font-mono text-xs'>
+            <Tag size='small' color='grey' shape='circle'>
               {action}
             </Tag>
           ) : (
@@ -246,9 +304,9 @@ const AuditPanel = () => {
         dataIndex: 'content',
         ellipsis: true,
         minWidth: 180,
-        render: (value, record) => (
+        render: (_value, record) => (
           <Typography.Text ellipsis={{ showTooltip: true }}>
-            {value || getAuditListFields(record).action || '-'}
+            {record.content || getAuditListFields(record).action || '-'}
           </Typography.Text>
         ),
       },
@@ -262,26 +320,58 @@ const AuditPanel = () => {
           const fields = getAuditListFields(record);
           const method = fields.verificationMethod || fields.loginMethod;
           if (!method) return '—';
-          return fields.provider && !fields.loginMethod
-            ? `${method} · ${fields.provider}`
-            : method;
+          const label =
+            fields.provider && !fields.loginMethod
+              ? `${method} · ${fields.provider}`
+              : method;
+          return (
+            <Tag size='small' color='blue' shape='circle'>
+              {label}
+            </Tag>
+          );
         },
       },
       {
         key: AUDIT_COLUMNS.CATEGORY,
         title: t('分类'),
         dataIndex: 'category',
-        width: 90,
-        render: (value) => <Tag size='small'>{value || '-'}</Tag>,
+        width: 110,
+        render: (_value, record) => {
+          const value = record.category || '';
+          const category = AUDIT_CATEGORIES.find(
+            (item) => item.value === value,
+          );
+          const colors: Record<string, TagColor> = {
+            login: 'green',
+            security: 'violet',
+            operation: 'blue',
+            access_token: 'cyan',
+          };
+          return (
+            <Tag size='small' shape='circle' color={colors[value] || 'grey'}>
+              {category ? t(category.label) : value || '—'}
+            </Tag>
+          );
+        },
       },
       {
         key: AUDIT_COLUMNS.IP,
         title: 'IP',
         dataIndex: 'ip',
-        width: 125,
-        render: (value) => (
-          <span className='font-mono text-xs'>{value || '—'}</span>
-        ),
+        width: 180,
+        render: (_value, record) =>
+          record.ip ? (
+            <Tag size='small' color='orange' shape='circle'>
+              <Typography.Text
+                ellipsis={{ showTooltip: true }}
+                style={{ maxWidth: 160 }}
+              >
+                {record.ip}
+              </Typography.Text>
+            </Tag>
+          ) : (
+            '—'
+          ),
       },
       {
         key: AUDIT_COLUMNS.REQUEST,
@@ -331,14 +421,15 @@ const AuditPanel = () => {
         title: t('结果'),
         dataIndex: 'success',
         width: 90,
-        render: (value) => {
+        render: (_value, record) => {
+          const value = record.success;
           if (typeof value !== 'boolean') return '—';
           return value ? (
-            <Tag color='green' size='small'>
+            <Tag color='green' size='small' shape='circle'>
               {t('成功')}
             </Tag>
           ) : (
-            <Tag color='red' size='small'>
+            <Tag color='red' size='small' shape='circle'>
               {t('失败')}
             </Tag>
           );
@@ -348,17 +439,45 @@ const AuditPanel = () => {
         key: AUDIT_COLUMNS.DETAILS,
         title: t('详情'),
         dataIndex: 'details',
-        width: 80,
+        width: 210,
         fixed: 'right',
-        render: (_, record) => (
-          <Button
-            size='small'
-            theme='borderless'
-            onClick={() => setDetail(record)}
-          >
-            {t('查看')}
-          </Button>
-        ),
+        render: (_, record) => {
+          const fields = getAuditListFields(record);
+          return (
+            <div className='text-xs'>
+              <Typography.Paragraph
+                ellipsis={{
+                  rows: 2,
+                  showTooltip: {
+                    type: 'popover',
+                    opts: { style: { width: 240 } },
+                  },
+                }}
+                style={{ maxWidth: 200, marginBottom: 0 }}
+              >
+                {record.content || fields.action || '—'}
+              </Typography.Paragraph>
+              {fields.provider && (
+                <Typography.Text type='tertiary' className='text-xs'>
+                  {fields.provider}{' '}
+                  {fields.providerUsername || fields.providerUserId}
+                </Typography.Text>
+              )}
+              <Button
+                size='small'
+                theme='borderless'
+                type='tertiary'
+                className='!h-auto !px-0'
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setDetail(record);
+                }}
+              >
+                {t('审计详情')}
+              </Button>
+            </div>
+          );
+        },
       },
     );
     return list;
@@ -370,17 +489,17 @@ const AuditPanel = () => {
         .filter((column) => visibleColumns[column.key])
         .map((column) => {
           if (!compactMode || !column.fixed) return column;
-          const { fixed, ...rest } = column;
+          const { fixed: _fixed, ...rest } = column;
           return rest;
         }),
     [columns, compactMode, visibleColumns],
   );
 
-  const handleColumnVisibilityChange = (key, checked) => {
+  const handleColumnVisibilityChange = (key: string, checked: boolean) => {
     setVisibleColumns((previous) => ({ ...previous, [key]: checked }));
   };
 
-  const handleSelectAllColumns = (checked) => {
+  const handleSelectAllColumns = (checked: boolean) => {
     setVisibleColumns((previous) => ({
       ...previous,
       ...Object.fromEntries(columns.map((column) => [column.key, checked])),
@@ -406,7 +525,13 @@ const AuditPanel = () => {
           <div className='flex flex-col md:flex-row justify-between items-start md:items-center gap-2 w-full'>
             <div className='flex flex-wrap items-center gap-2'>
               {canReadAll && !accessRevoked ? (
-                <Tabs type='button' activeKey={scope} onChange={setScope}>
+                <Tabs
+                  type='button'
+                  activeKey={scope}
+                  onChange={(key) => {
+                    if (key === 'all' || key === 'self') setScope(key);
+                  }}
+                >
                   <Tabs.TabPane tab={t('全部')} itemKey='all' />
                   <Tabs.TabPane tab={t('仅我的')} itemKey='self' />
                 </Tabs>
@@ -435,8 +560,12 @@ const AuditPanel = () => {
           currentPage: page,
           pageSize,
           total,
-          onPageChange: (nextPage) => load(nextPage, pageSize, applied),
-          onPageSizeChange: (nextSize) => load(1, nextSize, applied),
+          onPageChange: (nextPage) => {
+            void load(nextPage, pageSize, applied);
+          },
+          onPageSizeChange: (nextSize) => {
+            void load(1, nextSize, applied);
+          },
           isMobile,
           pageSizeOpts: [10, 20, 50, 100],
           t,
@@ -471,15 +600,63 @@ const AuditPanel = () => {
           columns={tableColumns}
           dataSource={items}
           rowKey='event_id'
+          expandedRowRender={(record) => {
+            if (!record) return null;
+            const detail = buildAuditDetails(record);
+            const fields = getAuditListFields(record);
+            const rows = [
+              { key: t('动作'), value: detail.action || '—' },
+              {
+                key: t('角色'),
+                value: t(auditRoleName(record.actor_role)) || '—',
+              },
+              { key: t('认证方式'), value: detail.authentication || '—' },
+              { key: t('请求 ID'), value: record.request_id || '—' },
+              { key: t('事件 ID'), value: record.event_id || '—' },
+              {
+                key: t('客户端'),
+                value: fields.userAgent || record.user_agent || '—',
+              },
+              ...detail.paramsFields.map((field) => ({
+                key: field.label,
+                value:
+                  typeof field.value === 'object'
+                    ? JSON.stringify(field.value)
+                    : serviceText(field.value ?? '—'),
+              })),
+            ];
+            return (
+              <Descriptions
+                data={rows.map((row) => ({
+                  ...row,
+                  value: (
+                    <span className='block min-w-0 whitespace-pre-wrap break-all'>
+                      {row.value}
+                    </span>
+                  ),
+                }))}
+                column={isMobile ? 1 : 2}
+                className='min-w-0 [&_td]:align-top'
+              />
+            );
+          }}
+          expandRowByClick
+          rowExpandable={(record) => Boolean(record?.event_id)}
           loading={loading}
           size='small'
-          tableLayout='fixed'
           scroll={compactMode ? undefined : { x: 'max-content' }}
           empty={<EmptyState />}
           hidePagination
-          className='overflow-hidden'
+          className='rounded-xl overflow-hidden'
         />
       </CardPro>
+      {userInfoEntry && (
+        <AuditUserInfoModal
+          key={userInfoEntry.event_id}
+          entry={userInfoEntry}
+          onClose={() => setUserInfoEntry(null)}
+        />
+      )}
       <AuditDetailsModal
         entry={detail}
         visible={!!detail}

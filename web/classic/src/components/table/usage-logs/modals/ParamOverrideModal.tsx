@@ -18,19 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useMemo } from 'react';
-import {
-  Modal,
-  Button,
-  Empty,
-  Divider,
-  Typography,
-} from '@douyinfe/semi-ui';
+import type { LogsData } from '../../../../hooks/usage-logs/useUsageLogsData';
+import type { TFunction } from 'i18next';
+import { Modal, Button, Empty, Divider, Typography } from '@douyinfe/semi-ui';
 import { IconCopy } from '@douyinfe/semi-icons';
 import { copy, showError, showSuccess } from '../../../../helpers';
 
 const { Text } = Typography;
 
-const parseAuditLine = (line) => {
+const parseAuditLine = (line: string) => {
   if (typeof line !== 'string') {
     return null;
   }
@@ -44,7 +40,7 @@ const parseAuditLine = (line) => {
   };
 };
 
-const getActionLabel = (action, t) => {
+const getActionLabel = (action: string, t: TFunction) => {
   switch ((action || '').toLowerCase()) {
     case 'set':
       return t('设置');
@@ -100,7 +96,13 @@ const ParamOverrideModal = ({
   setShowParamOverrideModal,
   paramOverrideTarget,
   t,
-}) => {
+}: Pick<
+  LogsData,
+  | 'showParamOverrideModal'
+  | 'setShowParamOverrideModal'
+  | 'paramOverrideTarget'
+  | 't'
+>) => {
   const lines = Array.isArray(paramOverrideTarget?.lines)
     ? paramOverrideTarget.lines
     : [];
@@ -180,7 +182,9 @@ const ParamOverrideModal = ({
             theme='borderless'
             type='tertiary'
             size='small'
-            onClick={copyAll}
+            onClick={() => {
+              void copyAll();
+            }}
             disabled={lines.length === 0}
           >
             {t('复制')}

@@ -172,7 +172,7 @@ export function useAuditLogColumns(
         meta: { label: t('Result'), mobileBadge: true },
       },
       {
-        id: 'details',
+        id: 'actions',
         header: t('Details'),
         size: 70,
         enableHiding: false,

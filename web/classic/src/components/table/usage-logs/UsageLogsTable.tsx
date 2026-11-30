@@ -18,12 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useMemo } from 'react';
+import type { LogsData } from '../../../hooks/usage-logs/useUsageLogsData';
+import type { UsageLogRow } from '../../../types/logs';
 import { Descriptions } from '@douyinfe/semi-ui';
 import EmptyState from '../../common/EmptyState';
 import CardTable from '../../common/ui/CardTable';
 import { getLogsColumns } from './UsageLogsColumnDefs';
 
-const LogsTable = (logsData) => {
+const LogsTable = (logsData: LogsData) => {
   const {
     logs,
     expandData,
@@ -77,12 +79,12 @@ const LogsTable = (logsData) => {
 
   const tableColumns = useMemo(() => {
     return compactMode
-      ? visibleColumnsList.map(({ fixed, ...rest }) => rest)
+      ? visibleColumnsList.map(({ fixed: _fixed, ...rest }) => rest)
       : visibleColumnsList;
   }, [compactMode, visibleColumnsList]);
 
-  const expandRowRender = (record, index) => {
-    return <Descriptions data={expandData[record.key]} />;
+  const expandRowRender = (record?: UsageLogRow) => {
+    return record ? <Descriptions data={expandData[record.key]} /> : null;
   };
 
   return (
@@ -91,8 +93,12 @@ const LogsTable = (logsData) => {
       {...(hasExpandableRows() && {
         expandedRowRender: expandRowRender,
         expandRowByClick: true,
-        rowExpandable: (record) =>
-          expandData[record.key] && expandData[record.key].length > 0,
+        rowExpandable: (record?: UsageLogRow) =>
+          Boolean(
+            record &&
+            expandData[record.key] &&
+            expandData[record.key].length > 0,
+          ),
       })}
       dataSource={logs}
       rowKey='key'
@@ -105,10 +111,10 @@ const LogsTable = (logsData) => {
         currentPage: activePage,
         pageSize: pageSize,
         total: logCount,
-        pageSizeOptions: [10, 20, 50, 100],
+        pageSizeOpts: [10, 20, 50, 100],
         showSizeChanger: true,
         onPageSizeChange: (size) => {
-          handlePageSizeChange(size);
+          void handlePageSizeChange(size);
         },
         onPageChange: handlePageChange,
       }}

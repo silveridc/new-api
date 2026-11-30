@@ -1330,7 +1330,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
             {other.stream_status.end_error && (
               <DetailRow
                 label={t('End Error')}
-                value={other.stream_status.end_error}
+                value={translateServerText(t, other.stream_status.end_error)}
               />
             )}
             {Array.isArray(other.stream_status.errors) &&

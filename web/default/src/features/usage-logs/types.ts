@@ -209,6 +209,8 @@ export interface LogOtherData {
     local_count_tokens?: boolean
     usage_billing_path?: UsageBillingPath | string
     channel_affinity?: ChannelAffinityInfo
+    // Historical final-channel upstream multiplier, absent when not recorded.
+    channel_ratio?: number
     // Top-up audit fields (type=1, admin only)
     payment_method?: string
     callback_payment_method?: string
@@ -347,6 +349,9 @@ export interface LogOtherData {
   violation_fee_code?: string
   violation_fee_marker?: string
   fee_quota?: number
+  // Task settlement log rows contain a difference, not the entire request cost.
+  actual_quota?: number
+  pre_consumed_quota?: number
   // Task-related fields (for refund logs, type=6)
   is_task?: boolean
   // The submitting request returned the task result itself (an immediate

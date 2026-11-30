@@ -18,19 +18,22 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { LogsData } from '../../../../hooks/usage-logs/useUsageLogsData';
+import type { LogDetailRow } from '../../../../types/logs';
+import { isObject, serviceText } from '../../../../services/dto';
 import { Modal, Descriptions, Spin, Typography } from '@douyinfe/semi-ui';
 import { API, showError, timestamp2string } from '../../../../helpers';
 
 const { Text } = Typography;
 
-function formatRate(hit, total) {
+function formatRate(hit: number, total: number) {
   if (!total || total <= 0) return '-';
   const r = (Number(hit || 0) / Number(total || 0)) * 100;
   if (!Number.isFinite(r)) return '-';
   return `${r.toFixed(2)}%`;
 }
 
-function formatTokenRate(n, d) {
+function formatTokenRate(n: number, d: number) {
   const nn = Number(n || 0);
   const dd = Number(d || 0);
   if (!dd || dd <= 0) return '-';
@@ -39,7 +42,11 @@ function formatTokenRate(n, d) {
   return `${r.toFixed(2)}%`;
 }
 
-function formatCachedTokenRate(cachedTokens, promptTokens, mode) {
+function formatCachedTokenRate(
+  cachedTokens: number,
+  promptTokens: number,
+  mode: string,
+) {
   if (mode === 'cached_over_prompt_plus_cached') {
     const denominator = Number(promptTokens || 0) + Number(cachedTokens || 0);
     return formatTokenRate(cachedTokens, denominator);
@@ -50,7 +57,7 @@ function formatCachedTokenRate(cachedTokens, promptTokens, mode) {
   return '-';
 }
 
-function hasTextValue(value) {
+function hasTextValue(value: string) {
   return typeof value === 'string' && value.trim() !== '';
 }
 
@@ -59,18 +66,24 @@ const ChannelAffinityUsageCacheModal = ({
   showChannelAffinityUsageCacheModal,
   setShowChannelAffinityUsageCacheModal,
   channelAffinityUsageCacheTarget,
-}) => {
+}: Pick<
+  LogsData,
+  | 't'
+  | 'showChannelAffinityUsageCacheModal'
+  | 'setShowChannelAffinityUsageCacheModal'
+  | 'channelAffinityUsageCacheTarget'
+>) => {
   const [loading, setLoading] = useState(false);
-  const [stats, setStats] = useState(null);
+  const [stats, setStats] = useState<Record<string, unknown> | null>(null);
   const requestSeqRef = useRef(0);
 
   const params = useMemo(() => {
-    const x = channelAffinityUsageCacheTarget || {};
+    const x = channelAffinityUsageCacheTarget;
     return {
-      rule_name: (x.rule_name || '').trim(),
-      using_group: (x.using_group || '').trim(),
-      key_hint: (x.key_hint || '').trim(),
-      key_fp: (x.key_fp || '').trim(),
+      rule_name: (x?.rule_name || '').trim(),
+      using_group: (x?.using_group || '').trim(),
+      key_hint: (x?.key_hint || '').trim(),
+      key_fp: (x?.key_fp || '').trim(),
     };
   }, [channelAffinityUsageCacheTarget]);
 
@@ -90,21 +103,23 @@ const ChannelAffinityUsageCacheModal = ({
     const reqSeq = (requestSeqRef.current += 1);
     setStats(null);
     setLoading(true);
-    (async () => {
+    void (async () => {
       try {
         const res = await API.get('/api/log/channel_affinity_usage_cache', {
           params,
           disableDuplicate: true,
         });
         if (reqSeq !== requestSeqRef.current) return;
-        const { success, message, data } = res.data || {};
+        const { success, message, data } = isObject(res.data) ? res.data : {};
         if (!success) {
           setStats(null);
-          showError(t(message || '请求失败'));
+          showError(
+            t(typeof message === 'string' && message ? message : '请求失败'),
+          );
           return;
         }
-        setStats(data || {});
-      } catch (e) {
+        setStats(isObject(data) ? data : {});
+      } catch {
         if (reqSeq !== requestSeqRef.current) return;
         setStats(null);
         showError(t('请求失败'));
@@ -133,17 +148,21 @@ const ChannelAffinityUsageCacheModal = ({
     const totalTokens = Number(s.total_tokens || 0);
     const cachedTokens = Number(s.cached_tokens || 0);
     const promptCacheHitTokens = Number(s.prompt_cache_hit_tokens || 0);
-    const cachedTokenRateMode = String(s.cached_token_rate_mode || '').trim();
+    const cachedTokenRateMode = serviceText(
+      s.cached_token_rate_mode || '',
+    ).trim();
     const supportsTokenStats =
       cachedTokenRateMode === 'cached_over_prompt' ||
       cachedTokenRateMode === 'cached_over_prompt_plus_cached' ||
       cachedTokenRateMode === 'mixed';
 
-    const data = [];
-    const ruleName = String(s.rule_name || params.rule_name || '').trim();
-    const usingGroup = String(s.using_group || params.using_group || '').trim();
+    const data: LogDetailRow[] = [];
+    const ruleName = serviceText(s.rule_name || params.rule_name || '').trim();
+    const usingGroup = serviceText(
+      s.using_group || params.using_group || '',
+    ).trim();
     const keyHint = String(params.key_hint || '').trim();
-    const keyFp = String(s.key_fp || params.key_fp || '').trim();
+    const keyFp = serviceText(s.key_fp || params.key_fp || '').trim();
 
     if (hasTextValue(ruleName)) {
       data.push({ key: t('规则'), value: ruleName });
@@ -161,7 +180,10 @@ const ChannelAffinityUsageCacheModal = ({
       data.push({ key: t('TTL（秒）'), value: windowSeconds });
     }
     if (total > 0) {
-      data.push({ key: t('命中率'), value: `${hit}/${total} (${formatRate(hit, total)})` });
+      data.push({
+        key: t('命中率'),
+        value: `${hit}/${total} (${formatRate(hit, total)})`,
+      });
     }
     if (lastSeenAt > 0) {
       data.push({ key: t('最近一次'), value: timestamp2string(lastSeenAt) });
@@ -178,7 +200,10 @@ const ChannelAffinityUsageCacheModal = ({
         });
       }
       if (promptCacheHitTokens > 0) {
-        data.push({ key: t('Prompt cache hit tokens'), value: promptCacheHitTokens });
+        data.push({
+          key: t('Prompt cache hit tokens'),
+          value: promptCacheHitTokens,
+        });
       }
       if (completionTokens > 0) {
         data.push({ key: t('Completion tokens'), value: completionTokens });
@@ -207,18 +232,15 @@ const ChannelAffinityUsageCacheModal = ({
           <Text type='tertiary' size='small'>
             {t(
               '命中判定：usage 中存在 cached tokens（例如 cached_tokens/prompt_cache_hit_tokens）即视为命中。',
-            )}
-            {' '}
+            )}{' '}
             {t(
               'Cached tokens 占比口径由后端返回：Claude 语义按 cached/(prompt+cached)，其余按 cached/prompt。',
+            )}{' '}
+            {t(
+              '当前仅 OpenAI / Claude 语义支持缓存 token 统计，其他通道将隐藏 token 相关字段。',
             )}
-            {' '}
-            {t('当前仅 OpenAI / Claude 语义支持缓存 token 统计，其他通道将隐藏 token 相关字段。')}
             {stats && !supportsTokenStats ? (
-              <>
-                {' '}
-                {t('该记录不包含可用的 token 统计口径。')}
-              </>
+              <> {t('该记录不包含可用的 token 统计口径。')}</>
             ) : null}
           </Text>
         </div>

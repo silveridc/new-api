@@ -18,9 +18,23 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { TFunction } from 'i18next';
+import type { LogColumn } from '../../types/logs';
+import type { AuditLogEntry } from '../../services/auditLogs';
 import { Button, Checkbox, Modal } from '@douyinfe/semi-ui';
 
-const AuditColumnSelectorModal = (props) => {
+interface AuditColumnSelectorProps {
+  columns: LogColumn<AuditLogEntry>[];
+  visible: boolean;
+  onClose: () => void;
+  visibleColumns: Record<string, boolean>;
+  canReadAll: boolean;
+  onColumnVisibilityChange: (key: string, checked: boolean) => void;
+  onSelectAll: (checked: boolean) => void;
+  onReset: () => void;
+  t: TFunction;
+}
+const AuditColumnSelectorModal = (props: AuditColumnSelectorProps) => {
   const selectableColumns = props.columns.filter(
     (column) => column.key !== 'username' || props.canReadAll,
   );
@@ -50,7 +64,7 @@ const AuditColumnSelectorModal = (props) => {
         <Checkbox
           checked={allSelected}
           indeterminate={someSelected && !allSelected}
-          onChange={(event) => props.onSelectAll(event.target.checked)}
+          onChange={(event) => props.onSelectAll(Boolean(event.target.checked))}
         >
           {props.t('全选')}
         </Checkbox>
@@ -64,7 +78,10 @@ const AuditColumnSelectorModal = (props) => {
             <Checkbox
               checked={Boolean(props.visibleColumns[column.key])}
               onChange={(event) =>
-                props.onColumnVisibilityChange(column.key, event.target.checked)
+                props.onColumnVisibilityChange(
+                  column.key,
+                  Boolean(event.target.checked),
+                )
               }
             >
               {column.title}

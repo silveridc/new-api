@@ -99,6 +99,59 @@ export function isViolationFeeLog(other: LogOtherData | null): boolean {
   )
 }
 
+/** Derive only an approximate pre-group spend from this log's historical charge. */
+export function getLogCostBreakdown(
+  logType: number,
+  quota: number,
+  other: LogOtherData | null
+): { groupRatio: number | null; originalQuota: number | null } | null {
+  if (
+    logType !== 2 ||
+    isViolationFeeLog(other) ||
+    other?.actual_quota != null ||
+    other?.pre_consumed_quota != null ||
+    !Number.isFinite(quota) ||
+    quota < 0
+  ) {
+    return null
+  }
+
+  const exclusive = other?.user_group_ratio
+  const group = other?.group_ratio
+  let groupRatio: number | null = null
+  if (
+    typeof exclusive === 'number' &&
+    Number.isFinite(exclusive) &&
+    exclusive >= 0
+  ) {
+    groupRatio = exclusive
+  } else if (
+    typeof group === 'number' &&
+    Number.isFinite(group) &&
+    group >= 0
+  ) {
+    groupRatio = group
+  }
+  let originalQuota: number | null = null
+  if (
+    groupRatio != null &&
+    groupRatio > 0 &&
+    !other?.admin_info?.quota_saturation
+  ) {
+    const derived = quota / groupRatio
+    if (Number.isFinite(derived)) originalQuota = derived
+  }
+  return { groupRatio, originalQuota }
+}
+
+/** Never substitute today's channel configuration for an absent log snapshot. */
+export function getLogChannelRatio(other: LogOtherData | null): number | null {
+  const ratio = other?.admin_info?.channel_ratio
+  return typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0
+    ? ratio
+    : null
+}
+
 function isPositiveFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
 }

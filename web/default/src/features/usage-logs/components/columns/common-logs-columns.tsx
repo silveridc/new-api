@@ -21,9 +21,11 @@ import { GitBranch, Sparkles, KeyRound } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
@@ -73,6 +75,7 @@ import {
   isPerCallBilling,
 } from '../../lib/utils'
 import type { LogOtherData } from '../../types'
+import { ChannelRatioDetails } from '../channel-ratio-details'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
 import { ModelBadge } from '../model-badge'
@@ -355,6 +358,7 @@ export function useCommonLogsColumns(
   showBillingSource = false
 ): ColumnDef<UsageLog>[] {
   const { t } = useTranslation()
+  const [dialogLogId, setDialogLogId] = useState<number | null>(null)
   const currency = useSystemConfigStore((state) => state.config.currency)
   return useMemo(() => {
     const columns: ColumnDef<UsageLog>[] = [
@@ -421,7 +425,6 @@ export function useCommonLogsColumns(
               ? `${log.channel_name} #${log.channel}`
               : `#${log.channel}`
             const channelIdDisplay = `#${log.channel}`
-            const channelName = sensitiveVisible ? log.channel_name : '••••'
             const multiKeyIndex = other?.admin_info?.multi_key_index
             const showMultiKeyIndex =
               other?.admin_info?.is_multi_key === true &&
@@ -437,14 +440,52 @@ export function useCommonLogsColumns(
                     }
                   >
                     <div className='relative inline-flex w-fit items-center gap-1'>
-                      <StatusBadge
-                        label={channelIdDisplay}
-                        autoColor={String(log.channel)}
-                        copyText={String(log.channel)}
-                        size='sm'
-                        showDot={false}
-                        className='font-mono'
-                      />
+                      {sensitiveVisible ? (
+                        <Popover>
+                          <PopoverTrigger
+                            render={
+                              <Button
+                                variant='ghost'
+                                size='xs'
+                                className='h-auto rounded-full p-0'
+                                aria-label={`${t('Channel ratio (recorded)')}: ${channelIdDisplay}`}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            }
+                          >
+                            <StatusBadge
+                              label={channelIdDisplay}
+                              autoColor={String(log.channel)}
+                              copyable={false}
+                              size='sm'
+                              showDot={false}
+                              className='font-mono'
+                            />
+                          </PopoverTrigger>
+                          <PopoverContent
+                            side='top'
+                            align='start'
+                            className='w-60'
+                          >
+                            <div className='flex min-w-0 items-center justify-between gap-2'>
+                              <span className='min-w-0 text-xs break-words'>
+                                {log.channel_name || channelIdDisplay}
+                              </span>
+                              <CopyButton value={String(log.channel)} />
+                            </div>
+                            <ChannelRatioDetails other={other} />
+                          </PopoverContent>
+                        </Popover>
+                      ) : (
+                        <StatusBadge
+                          label={channelIdDisplay}
+                          autoColor={String(log.channel)}
+                          copyText={String(log.channel)}
+                          size='sm'
+                          showDot={false}
+                          className='font-mono'
+                        />
+                      )}
                       {showMultiKeyIndex && (
                         <StatusBadge
                           label={String(multiKeyIndex)}
@@ -509,11 +550,6 @@ export function useCommonLogsColumns(
                         </button>
                       )}
                     </div>
-                    {log.channel_name && (
-                      <span className='text-muted-foreground/70 truncate [font-family:var(--font-body)] !text-xs'>
-                        {channelName}
-                      </span>
-                    )}
                   </TooltipTrigger>
                   <TooltipContent>
                     <div className='space-y-1'>
@@ -788,6 +824,7 @@ export function useCommonLogsColumns(
           return (
             <LogCostDisplay
               quota={quota}
+              logType={log.type}
               other={other}
               showBillingSource={showBillingSource}
             />
@@ -821,7 +858,6 @@ export function useCommonLogsColumns(
         header: t('Details'),
         cell: function DetailsCell({ row }) {
           const { t, i18n } = useTranslation()
-          const [dialogOpen, setDialogOpen] = useState(false)
           const log = row.original
           const other = parseLogOther(log.other)
 
@@ -884,7 +920,7 @@ export function useCommonLogsColumns(
               <button
                 type='button'
                 className='group flex max-w-[200px] items-center gap-1 text-left text-xs'
-                onClick={() => setDialogOpen(true)}
+                onClick={() => setDialogLogId(log.id)}
                 title={t('Click to view full details')}
               >
                 {detailPreview}
@@ -893,8 +929,8 @@ export function useCommonLogsColumns(
                 log={log}
                 isAdmin={isAdmin}
                 isRoot={isRoot}
-                open={dialogOpen}
-                onOpenChange={setDialogOpen}
+                open={dialogLogId === log.id}
+                onOpenChange={(open) => setDialogLogId(open ? log.id : null)}
               />
             </>
           )
@@ -907,5 +943,5 @@ export function useCommonLogsColumns(
     return columns
     // Log formatters read currency settings from the store.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, isAdmin, isRoot, showBillingSource, currency])
+  }, [t, isAdmin, isRoot, showBillingSource, currency, dialogLogId])
 }

@@ -38,6 +38,7 @@ import {
   isDisplayableLogType,
   isTimingLogType,
 } from '../lib/utils'
+import { ChannelRatioDetails } from './channel-ratio-details'
 import { ModelBadge, ResponseModelDetails } from './model-badge'
 import { StreamTpsCell, TimingMetricsCell } from './timing-metrics-cell'
 import { useUsageLogsContext } from './usage-logs-provider'
@@ -230,6 +231,15 @@ export function CommonLogMobileCard<TData>(props: {
                   className='max-w-full text-sm'
                 />
               )
+            } else if (id === 'channel') {
+              fieldContent = (
+                <StatusBadge
+                  label={`#${log.channel}`}
+                  autoColor={String(log.channel)}
+                  copyable={false}
+                  className='font-mono'
+                />
+              )
             } else if (id === 'token') {
               fieldContent = (
                 <StatusBadge
@@ -265,7 +275,7 @@ export function CommonLogMobileCard<TData>(props: {
                 {context.sensitiveVisible ? (
                   <Button
                     variant='ghost'
-                    aria-label={`${field.label}: ${field.value}`}
+                    aria-label={`${field.label}: ${id === 'channel' ? `#${log.channel}` : field.value}`}
                     aria-haspopup='dialog'
                     onClick={() => setSelectedField(id)}
                     className='text-foreground h-auto min-h-8 min-w-0 flex-1 shrink justify-start px-0 py-1 text-left text-sm font-normal'
@@ -366,7 +376,8 @@ export function CommonLogMobileCard<TData>(props: {
                 </div>
               )}
             {selectedField === 'channel' && channelCell && (
-              <div>
+              <div className='space-y-3'>
+                <ChannelRatioDetails other={other} />
                 {flexRender(
                   channelCell.column.columnDef.cell,
                   channelCell.getContext()

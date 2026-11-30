@@ -361,6 +361,31 @@ it('renders the channel update as a readable summary and compact operation rows 
   expect(dialog).not.toHaveTextContent('changed_fields')
 })
 
+it('uses the usage-log dialog height and one scrolling body for long request details', async () => {
+  const { dialog } = await openDetails({
+    ...entry,
+    request_id: `request-${'x'.repeat(100)}`,
+  })
+  expect(dialog.style.getPropertyValue('--dialog-content-height')).toBe(
+    'min(72dvh, 720px)'
+  )
+  expect(dialog).toHaveClass('overflow-hidden', 'max-sm:p-4')
+  const value = within(dialog).getByText(userAgent)
+  const scroller = value.closest('.overflow-y-auto')
+  expect(scroller).toHaveClass(
+    'min-h-0',
+    'overflow-x-hidden',
+    'overscroll-contain'
+  )
+  expect(scroller?.firstElementChild).toHaveClass('pr-2', 'sm:pr-4')
+  const requestSection = within(dialog).getByText('Request').parentElement
+  expect(requestSection?.lastElementChild).toHaveClass(
+    'rounded-md',
+    'border',
+    'max-sm:p-2'
+  )
+})
+
 it('aligns every request field in the same label and value columns', async () => {
   const { dialog } = await openDetails({
     ...entry,

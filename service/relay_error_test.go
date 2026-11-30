@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -227,6 +229,36 @@ func TestDecideRelayRetryReasons(t *testing.T) {
 			decision := DecideRelayRetry(c, tc.err, tc.retries)
 			assert.Equal(t, tc.want, decision)
 			assert.Equal(t, tc.want.Action == "retry", ShouldRetryRelayError(c, tc.err, tc.retries))
+		})
+	}
+}
+
+func TestChannelRatioLogSnapshotIsAdminOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings kitdto.ChannelOtherSettings
+		want     float64
+	}{
+		{name: "unconfigured"},
+		{name: "channel default", settings: kitdto.ChannelOtherSettings{UpstreamRatio: 0.8}, want: 0.8},
+		{name: "model override", settings: kitdto.ChannelOtherSettings{UpstreamRatio: 0.8, ModelUpstreamRatios: []kitdto.ChannelUpstreamRatio{{Model: "gpt-test", Multiplier: 0.5}}}, want: 0.5},
+		{name: "zero override is unset", settings: kitdto.ChannelOtherSettings{UpstreamRatio: 0.8, ModelUpstreamRatios: []kitdto.ChannelUpstreamRatio{{Model: "gpt-test", Multiplier: 0}}}},
+		{name: "invalid", settings: kitdto.ChannelOtherSettings{UpstreamRatio: math.Inf(1)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			info := &relaycommon.RelayInfo{OriginModelName: "gpt-test", ChannelMeta: &relaycommon.ChannelMeta{ChannelOtherSettings: tc.settings}}
+			other := model.NewLogOther()
+			AppendRelayLogAdminInfo(c, info, other)
+			snapshot := other.Snapshot()
+			admin, ok := snapshot["admin_info"].(map[string]any)
+			require.True(t, ok)
+			assert.NotContains(t, snapshot, "channel_ratio")
+			if tc.want > 0 {
+				assert.Equal(t, tc.want, admin["channel_ratio"])
+			} else {
+				assert.NotContains(t, admin, "channel_ratio")
+			}
 		})
 	}
 }
