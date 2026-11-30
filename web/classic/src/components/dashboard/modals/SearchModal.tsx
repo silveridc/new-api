@@ -17,8 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useRef } from 'react';
+import React from 'react';
 import { Modal, Form } from '@douyinfe/semi-ui';
+import type { TFunction } from 'i18next';
+import type { DashboardInputs } from '../../../types/dashboard-hooks';
+
+interface SearchModalProps {
+  searchModalVisible: boolean;
+  handleSearchConfirm: () => void | Promise<void>;
+  handleCloseModal: () => void;
+  isMobile: boolean;
+  isAdminUser: boolean;
+  inputs: DashboardInputs;
+  dataExportDefaultTime: string;
+  timeOptions: { label: string; value: string }[];
+  handleInputChange: (value: string, name: keyof DashboardInputs) => void;
+  t: TFunction;
+}
 
 const SearchModal = ({
   searchModalVisible,
@@ -31,18 +46,12 @@ const SearchModal = ({
   timeOptions,
   handleInputChange,
   t,
-}) => {
-  const formRef = useRef();
-
+}: SearchModalProps) => {
   const FORM_FIELD_PROPS = {
     className: 'w-full mb-2 !rounded-lg',
   };
 
-  const createFormField = (Component, props) => (
-    <Component {...FORM_FIELD_PROPS} {...props} />
-  );
-
-  const { start_timestamp, end_timestamp, username } = inputs;
+  const { start_timestamp, end_timestamp } = inputs;
 
   return (
     <Modal
@@ -54,47 +63,69 @@ const SearchModal = ({
       size={isMobile ? 'full-width' : 'small'}
       centered
     >
-      <Form ref={formRef} layout='vertical' className='w-full'>
-        {createFormField(Form.DatePicker, {
-          field: 'start_timestamp',
-          label: t('起始时间'),
-          initValue: start_timestamp,
-          value: start_timestamp,
-          type: 'dateTime',
-          name: 'start_timestamp',
-          onChange: (value) => handleInputChange(value, 'start_timestamp'),
-        })}
-
-        {createFormField(Form.DatePicker, {
-          field: 'end_timestamp',
-          label: t('结束时间'),
-          initValue: end_timestamp,
-          value: end_timestamp,
-          type: 'dateTime',
-          name: 'end_timestamp',
-          onChange: (value) => handleInputChange(value, 'end_timestamp'),
-        })}
-
-        {createFormField(Form.Select, {
-          field: 'data_export_default_time',
-          label: t('时间粒度'),
-          initValue: dataExportDefaultTime,
-          placeholder: t('时间粒度'),
-          name: 'data_export_default_time',
-          optionList: timeOptions,
-          onChange: (value) =>
-            handleInputChange(value, 'data_export_default_time'),
-        })}
-
-        {isAdminUser &&
-          createFormField(Form.Input, {
-            field: 'username',
-            label: t('用户名称'),
-            value: username,
-            placeholder: t('可选值'),
-            name: 'username',
-            onChange: (value) => handleInputChange(value, 'username'),
-          })}
+      <Form<
+        Pick<
+          DashboardInputs,
+          | 'start_timestamp'
+          | 'end_timestamp'
+          | 'username'
+          | 'data_export_default_time'
+        >
+      >
+        layout='vertical'
+        className='w-full'
+      >
+        <Form.DatePicker
+          {...FORM_FIELD_PROPS}
+          field='start_timestamp'
+          label={t('起始时间')}
+          initValue={start_timestamp}
+          type='dateTime'
+          name='start_timestamp'
+          onChange={(value) =>
+            handleInputChange(
+              typeof value === 'string' ? value : String(value ?? ''),
+              'start_timestamp',
+            )
+          }
+        />
+        <Form.DatePicker
+          {...FORM_FIELD_PROPS}
+          field='end_timestamp'
+          label={t('结束时间')}
+          initValue={end_timestamp}
+          type='dateTime'
+          name='end_timestamp'
+          onChange={(value) =>
+            handleInputChange(
+              typeof value === 'string' ? value : String(value ?? ''),
+              'end_timestamp',
+            )
+          }
+        />
+        <Form.Select
+          {...FORM_FIELD_PROPS}
+          field='data_export_default_time'
+          label={t('时间粒度')}
+          initValue={dataExportDefaultTime}
+          placeholder={t('时间粒度')}
+          name='data_export_default_time'
+          optionList={timeOptions}
+          onChange={(value) => {
+            if (typeof value === 'string')
+              handleInputChange(value, 'data_export_default_time');
+          }}
+        />
+        {isAdminUser && (
+          <Form.Input
+            {...FORM_FIELD_PROPS}
+            field='username'
+            label={t('用户名称')}
+            placeholder={t('可选值')}
+            name='username'
+            onChange={(value) => handleInputChange(value, 'username')}
+          />
+        )}
       </Form>
     </Modal>
   );

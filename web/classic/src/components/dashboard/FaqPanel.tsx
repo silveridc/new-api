@@ -27,6 +27,13 @@ import {
   IllustrationConstructionDark,
 } from '@douyinfe/semi-illustrations';
 import ScrollableContainer from '../common/ui/ScrollableContainer';
+import type { DashboardPanelProps } from '../../types/dashboard-hooks';
+import type { StatusFaq } from '../../types/status';
+
+interface FaqPanelProps extends DashboardPanelProps {
+  faqData: StatusFaq[];
+  FLEX_CENTER_GAP2: string;
+}
 
 const FaqPanel = ({
   faqData,
@@ -34,7 +41,7 @@ const FaqPanel = ({
   FLEX_CENTER_GAP2,
   ILLUSTRATION_SIZE,
   t,
-}) => {
+}: FaqPanelProps) => {
   return (
     <Card
       {...CARD_PROPS}

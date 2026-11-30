@@ -257,7 +257,72 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			assert.Len(t, dashboard.Models, 2)
 			require.NotNil(t, dashboard.Summary)
 			assert.Equal(t, 33.33, dashboard.Summary.SuccessRate)
+
+			t.Run("explicit performance ranges preserve group isolation", func(t *testing.T) {
+				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Public"}`))
+				const hour int64 = 1_700_000_000 - 1_700_000_000%3600
+				require.NoError(t, db.Create(&[]model.PerfMetric{
+					{ModelName: "ranged", Group: "default", BucketTs: hour + 7, RequestCount: 2, SuccessCount: 2, TotalLatencyMs: 200},
+					{ModelName: "ranged", Group: "default", BucketTs: hour + 19, RequestCount: 1, TotalLatencyMs: 400},
+					{ModelName: "ranged", Group: "internal", BucketTs: hour + 12, RequestCount: 1, TotalLatencyMs: 1000},
+					{ModelName: "ranged", Group: "default", BucketTs: hour + 6, RequestCount: 100},
+					{ModelName: "outside-range", Group: "default", BucketTs: hour + 20, RequestCount: 100},
+				}).Error)
+				query := fmt.Sprintf("?hours=1&start_timestamp=%d&end_timestamp=%d", hour+7, hour+19)
+				detail := modelSquareData[perfmetrics.QueryResult](t, GetPerfMetrics, "/api/perf-metrics"+query+"&model=ranged", "")
+				require.NotNil(t, detail.Summary)
+				assert.Equal(t, perfmetrics.Summary{AvgLatencyMs: 200, SuccessRate: 66.67}, *detail.Summary)
+				assert.Equal(t, hour+7, detail.WindowStart)
+				assert.Equal(t, hour+19, detail.WindowEnd)
+				assert.Len(t, detail.Series, 2)
+				summary := modelSquareData[perfmetrics.SummaryAllResult](t, GetPerfMetricsSummary, "/api/perf-metrics/summary"+query+"&recent_model=ranged&recent_model=outside-range", "")
+				assert.Equal(t, detail.Summary, summary.Summary)
+				require.Len(t, summary.Models, 1)
+				assert.Equal(t, "ranged", summary.Models[0].ModelName)
+				assert.NotContains(t, summary.RecentSuccessSeries, "outside-range")
+				denied := modelSquareData[perfmetrics.QueryResult](t, GetPerfMetrics, "/api/perf-metrics"+query+"&model=ranged&group=internal", "")
+				assert.Nil(t, denied.Summary)
+				dashboard := modelSquareData[perfmetrics.SummaryAllResult](t, GetDashboardPerfMetricsSummary, "/api/data/perf-metrics/summary"+query, "")
+				require.NotNil(t, dashboard.Summary)
+				assert.Equal(t, perfmetrics.Summary{AvgLatencyMs: 400, SuccessRate: 50}, *dashboard.Summary)
+				assert.Equal(t, detail.WindowStart, dashboard.WindowStart)
+				assert.Equal(t, detail.WindowEnd, dashboard.WindowEnd)
+			})
 		})
+	}
+}
+
+func TestPerfMetricRangesRejectInvalidRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, endpoint := range []struct {
+		path    string
+		handler gin.HandlerFunc
+	}{
+		{"/api/perf-metrics?model=test&", GetPerfMetrics},
+		{"/api/perf-metrics/summary?", GetPerfMetricsSummary},
+		{"/api/data/perf-metrics/summary?", GetDashboardPerfMetricsSummary},
+	} {
+		for _, query := range []string{
+			"start_timestamp=1", "end_timestamp=2",
+			"start_timestamp=&end_timestamp=2", "start_timestamp=1&end_timestamp=",
+			"start_timestamp=bad&end_timestamp=2", "start_timestamp=1&end_timestamp=bad",
+			"start_timestamp=1.5&end_timestamp=2", "start_timestamp=-1&end_timestamp=2",
+			"start_timestamp=2&end_timestamp=1", "start_timestamp=0&end_timestamp=-1",
+			"start_timestamp=1&end_timestamp=9223372036854775808",
+			"start_timestamp=1&start_timestamp=1&end_timestamp=2",
+			"start_timestamp=1&end_timestamp=2&end_timestamp=2",
+		} {
+			t.Run(endpoint.path+query, func(t *testing.T) {
+				recorder := httptest.NewRecorder()
+				ctx, _ := gin.CreateTestContext(recorder)
+				ctx.Request = httptest.NewRequest(http.MethodGet, endpoint.path+query, nil)
+				endpoint.handler(ctx)
+				assert.Equal(t, http.StatusBadRequest, recorder.Code)
+				var response struct{ Success bool }
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+				assert.False(t, response.Success)
+			})
+		}
 	}
 }
 

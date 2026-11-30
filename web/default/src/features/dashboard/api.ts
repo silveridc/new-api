@@ -46,7 +46,7 @@ export async function getUserQuotaDates(
   const endpoint = isAdmin ? '/api/data' : '/api/data/self'
   const res = await api.get<{ success: boolean; data: QuotaDataItem[] }>(
     endpoint,
-    { params }
+    { params, disableDuplicate: true }
   )
   return res.data
 }
@@ -80,7 +80,7 @@ export async function getFlowQuotaDates(
     success: boolean
     data?: FlowQuotaDataItem[]
     message?: string
-  }>(endpoint, { params })
+  }>(endpoint, { params, disableDuplicate: true })
   return res.data
 }
 

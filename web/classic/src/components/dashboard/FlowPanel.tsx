@@ -17,9 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, Empty, Select, Spin, Tag, Typography } from '@douyinfe/semi-ui';
+import {
+  Button,
+  Card,
+  Empty,
+  Select,
+  Tag,
+  Typography,
+} from '@douyinfe/semi-ui';
 import { IconRefresh } from '@douyinfe/semi-icons';
 import { VChart } from '@visactor/react-vchart';
 import { initVChartSemiTheme } from '@visactor/vchart-semi-theme';
@@ -32,33 +39,41 @@ import {
   getFlowData,
   MIN_FLOW_STAGES,
 } from '../../services/flow';
+import type {
+  FlowGraph,
+  FlowMetric,
+  FlowQuotaData,
+  FlowStage,
+} from '../../services/flow';
+import type { ISankeyChartSpec } from '@visactor/vchart';
+import type { TFunction } from 'i18next';
+import type { DashboardChartPanelProps } from '../../types/dashboard-hooks';
 
 const { Text } = Typography;
 
 const CHART_HEIGHT = 420;
 
-// 时间范围与调用次数/消费指标切换
-const RANGE_OPTIONS = [
-  { value: 24, label: '近 24 小时', defaultTime: 'hour' },
-  { value: 168, label: '近 7 天', defaultTime: 'day' },
-  { value: 720, label: '近 30 天', defaultTime: 'day' },
-];
-
 /**
  * VChart sankey 的 datum 会把原始数据嵌套在 datum.datum（数组，按层级），
  * 样式回调需经此包装读取自定义字段。
  */
-function datumSource(datum) {
-  const nested = datum && datum.datum;
+function datumSource(value: unknown): Record<string, unknown> {
+  const datum = value !== null && typeof value === 'object' ? { ...value } : {};
+  const nested: unknown = Reflect.get(datum, 'datum');
   if (Array.isArray(nested)) {
-    const depth = Number(datum.depth) || 0;
-    return nested[depth] || nested[0] || datum;
+    const depth = Number(Reflect.get(datum, 'depth')) || 0;
+    const source: unknown = nested[depth] || nested[0] || datum;
+    return source !== null && typeof source === 'object' ? { ...source } : {};
   }
-  return nested || datum;
+  const source = nested || datum;
+  return source !== null && typeof source === 'object' ? { ...source } : {};
 }
 
 /** 桑基图 spec；values 由 buildFlowGraph 产出。 */
-function buildSankeySpec(flow, t) {
+function buildSankeySpec(
+  flow: FlowGraph,
+  t: TFunction,
+): ISankeyChartSpec | null {
   if (!flow.nodes.length || !flow.links.length) return null;
   const isQuota = flow.metric === 'quota';
   return {
@@ -85,6 +100,7 @@ function buildSankeySpec(flow, t) {
       },
     ],
     categoryField: 'name',
+    nameKey: 'name',
     sourceField: 'source',
     targetField: 'target',
     valueField: 'value',
@@ -95,6 +111,11 @@ function buildSankeySpec(flow, t) {
     nodeWidth: 16,
     minLinkHeight: 2,
     minNodeHeight: 8,
+    emphasis: {
+      enable: true,
+      trigger: 'hover',
+      effect: 'related',
+    },
     legends: { visible: false },
     label: {
       visible: true,
@@ -106,27 +127,45 @@ function buildSankeySpec(flow, t) {
     title: { visible: false },
     tooltip: {
       mark: {
-        title: { value: (datum) => String(datum?.name ?? '') },
+        title: {
+          value: (datum: { name?: string } | undefined) => datum?.name ?? '',
+        },
         content: [
           {
             key: isQuota ? t('消费') : t('调用次数'),
-            value: (datum) =>
-              isQuota ? renderQuota(Number(datum?.value) || 0, 6) : String(Number(datum?.value) || 0),
+            value: (datum: { value?: number } | undefined) =>
+              isQuota
+                ? String(renderQuota(Number(datum?.value) || 0, 6))
+                : String(Number(datum?.value) || 0),
           },
         ],
       },
     },
     node: {
       interactive: true,
+      state: {
+        selected: { fillOpacity: 1, stroke: '#1e293b', lineWidth: 1 },
+        blur: { fillOpacity: 0.14 },
+      },
       style: {
         // VChart sankey 的 datum 把原始数据嵌套在 datum.datum[depth]，需包装读取
-        fill: (datum) => String(datumSource(datum).color || '#475569'),
+        fill: (datum: unknown) => {
+          const color = datumSource(datum).color;
+          return typeof color === 'string' && color ? color : '#475569';
+        },
         fillOpacity: 0.92,
       },
     },
     link: {
+      state: {
+        selected: { fillOpacity: 0.82 },
+        blur: { fillOpacity: 0.035 },
+      },
       style: {
-        fill: (datum) => String(datumSource(datum).linkColor || '#94a3b8'),
+        fill: (datum: unknown) => {
+          const color = datumSource(datum).linkColor;
+          return typeof color === 'string' && color ? color : '#94a3b8';
+        },
         fillOpacity: 0.28,
       },
     },
@@ -138,16 +177,20 @@ function buildSankeySpec(flow, t) {
  * 流量分析（桑基图）。数据来自 /api/data/flow（管理员，含用户/节点维度）
  * 或 /api/data/flow/self（普通用户，令牌→分组→模型）。
  */
-const FlowPanel = ({ t: tProp, isAdminUser = false }) => {
+const FlowPanel = ({
+  t: tProp,
+  isAdminUser = false,
+  appliedQuery,
+}: Omit<DashboardChartPanelProps, 't'> & { t?: TFunction }) => {
   const { t: tI18n } = useTranslation();
   const t = tProp || tI18n;
   // 角色决定桑基图阶段链：root 含节点维度，admin 不含用户/节点
   const flowRole = isAdminUser ? (isRoot() ? 'root' : 'admin') : 'user';
 
-  const [rangeHours, setRangeHours] = useState(24);
-  const [metric, setMetric] = useState('quota');
-  const [hiddenStages, setHiddenStages] = useState([]);
-  const [rows, setRows] = useState([]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [metric, setMetric] = useState<FlowMetric>('quota');
+  const [hiddenStages, setHiddenStages] = useState<FlowStage[]>([]);
+  const [rows, setRows] = useState<FlowQuotaData[]>([]);
   const [loading, setLoading] = useState(false);
 
   // 初始化 Semi 主题（本组件不经 dashboard 的 useDashboardCharts）
@@ -161,38 +204,45 @@ const FlowPanel = ({ t: tProp, isAdminUser = false }) => {
     [allStages, hiddenStages],
   );
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const end = Math.floor(Date.now() / 1000);
-      const start = end - Number(rangeHours) * 3600;
-      const defaultTime = rangeHours <= 24 ? 'hour' : 'day';
-      const data = await getFlowData({
-        isAdminUser,
-        startTimestamp: start,
-        endTimestamp: end,
-        defaultTime,
-      });
-      setRows(data);
-    } catch (error) {
-      showError(error.message || t('获取流量数据失败'));
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rangeHours, isAdminUser, t]);
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (!appliedQuery) return;
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      try {
+        const data = await getFlowData({
+          isAdminUser,
+          startTimestamp: appliedQuery.startTimestamp,
+          endTimestamp: appliedQuery.endTimestamp,
+          defaultTime: appliedQuery.defaultTime,
+          username: isAdminUser ? appliedQuery.username : '',
+        });
+        if (!cancelled) setRows(data);
+      } catch (error) {
+        if (!cancelled) {
+          showError(
+            error instanceof Error && error.message
+              ? error.message
+              : t('获取流量数据失败'),
+          );
+          setRows([]);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [appliedQuery, refreshKey, isAdminUser, t]);
 
   const flow = useMemo(
     () => buildFlowGraph(rows, { stages, metric }),
     [rows, stages, metric],
   );
 
-  const toggleStage = (stage) => {
+  const toggleStage = (stage: FlowStage): void => {
     setHiddenStages((prev) => {
       const next = prev.includes(stage)
         ? prev.filter((item) => item !== stage)
@@ -213,10 +263,19 @@ const FlowPanel = ({ t: tProp, isAdminUser = false }) => {
         </div>
       }
       headerExtraContent={
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            alignItems: 'center',
+          }}
+        >
           <Select
             value={metric}
-            onChange={setMetric}
+            onChange={(value) => {
+              if (value === 'quota' || value === 'count') setMetric(value);
+            }}
             optionList={[
               { value: 'quota', label: t('按消费') },
               { value: 'count', label: t('按调用次数') },
@@ -224,21 +283,24 @@ const FlowPanel = ({ t: tProp, isAdminUser = false }) => {
             style={{ width: 120 }}
             size='small'
           />
-          <Select
-            value={rangeHours}
-            onChange={setRangeHours}
-            optionList={RANGE_OPTIONS.map((option) => ({
-              ...option,
-              label: t(option.label),
-            }))}
-            style={{ width: 120 }}
+          <Button
             size='small'
+            icon={<IconRefresh />}
+            loading={loading}
+            onClick={() => setRefreshKey((key) => key + 1)}
           />
-          <Button size='small' icon={<IconRefresh />} loading={loading} onClick={loadData} />
         </div>
       }
     >
-      <div style={{ marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+      <div
+        style={{
+          marginBottom: 12,
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 6,
+          alignItems: 'center',
+        }}
+      >
         {allStages.map((stage) => {
           const visible = !hiddenStages.includes(stage);
           return (
@@ -261,9 +323,16 @@ const FlowPanel = ({ t: tProp, isAdminUser = false }) => {
       </div>
       <div style={{ height: CHART_HEIGHT }}>
         {spec ? (
-          <VChart spec={spec} option={{ mode: 'desktop-browser' }} />
+          <VChart spec={spec} options={{ mode: 'desktop-browser' }} />
         ) : (
-          <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div
+            style={{
+              height: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             <Empty description={t('当前时间范围内暂无调用数据')} />
           </div>
         )}

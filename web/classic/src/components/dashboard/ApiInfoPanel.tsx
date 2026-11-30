@@ -25,6 +25,35 @@ import {
   IllustrationConstructionDark,
 } from '@douyinfe/semi-illustrations';
 import ScrollableContainer from '../common/ui/ScrollableContainer';
+import type { DashboardPanelProps } from '../../types/dashboard-hooks';
+import type { StatusApiInfo } from '../../types/status';
+import type { ComponentProps } from 'react';
+
+interface ApiInfoPanelProps extends DashboardPanelProps {
+  apiInfoData: StatusApiInfo[];
+  handleCopyUrl: (url: string) => void | Promise<void>;
+  handleSpeedTest: (url: string) => void;
+  FLEX_CENTER_GAP2: string;
+}
+
+const avatarColors: NonNullable<ComponentProps<typeof Avatar>['color']>[] = [
+  'amber',
+  'blue',
+  'cyan',
+  'green',
+  'grey',
+  'indigo',
+  'light-blue',
+  'light-green',
+  'lime',
+  'orange',
+  'pink',
+  'purple',
+  'red',
+  'teal',
+  'violet',
+  'yellow',
+];
 
 const ApiInfoPanel = ({
   apiInfoData,
@@ -34,7 +63,7 @@ const ApiInfoPanel = ({
   FLEX_CENTER_GAP2,
   ILLUSTRATION_SIZE,
   t,
-}) => {
+}: ApiInfoPanelProps) => {
   return (
     <Card
       {...CARD_PROPS}
@@ -53,7 +82,10 @@ const ApiInfoPanel = ({
             <React.Fragment key={api.id}>
               <div className='flex p-2 hover:bg-white rounded-lg transition-colors cursor-pointer'>
                 <div className='flex-shrink-0 mr-3'>
-                  <Avatar size='extra-small' color={api.color}>
+                  <Avatar
+                    size='extra-small'
+                    color={avatarColors.find((color) => color === api.color)}
+                  >
                     {api.route.substring(0, 2)}
                   </Avatar>
                 </div>
@@ -90,14 +122,18 @@ const ApiInfoPanel = ({
                   <div className='flex items-center gap-1 mb-1'>
                     <span
                       className='!text-semi-color-primary break-all cursor-pointer hover:underline'
-                      onClick={() => handleCopyUrl(api.url)}
+                      onClick={() => {
+                        void handleCopyUrl(api.url);
+                      }}
                     >
                       {api.url}
                     </span>
                     <Copy
                       size={14}
                       className='flex-shrink-0 text-gray-400 hover:text-semi-color-primary cursor-pointer transition-colors'
-                      onClick={() => handleCopyUrl(api.url)}
+                      onClick={() => {
+                        void handleCopyUrl(api.url);
+                      }}
                     />
                   </div>
                   <div className='text-gray-500'>{api.description}</div>

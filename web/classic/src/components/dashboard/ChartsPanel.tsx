@@ -23,6 +23,31 @@ import { PieChart } from 'lucide-react';
 import { VChart } from '@visactor/react-vchart';
 import FlowPanel from './FlowPanel';
 import ModelLatencyPanel from './ModelLatencyPanel';
+import type { ComponentProps } from 'react';
+import type { TFunction } from 'i18next';
+import type { ISpec } from '@visactor/vchart';
+import type {
+  DashboardChartConfig,
+  DashboardQuery,
+} from '../../types/dashboard-hooks';
+
+interface ChartsPanelProps {
+  activeChartTab: string;
+  setActiveChartTab: (tab: string) => void;
+  spec_line?: ISpec;
+  spec_model_line?: ISpec;
+  spec_pie?: ISpec;
+  spec_rank_bar?: ISpec;
+  spec_user_rank?: ISpec;
+  spec_user_trend?: ISpec;
+  isAdminUser: boolean;
+  appliedQuery?: DashboardQuery;
+  CARD_PROPS: ComponentProps<typeof Card>;
+  CHART_CONFIG: DashboardChartConfig;
+  FLEX_CENTER_GAP2?: string;
+  hasApiInfoPanel?: boolean;
+  t: TFunction;
+}
 
 const ChartsPanel = ({
   activeChartTab,
@@ -34,12 +59,13 @@ const ChartsPanel = ({
   spec_user_rank,
   spec_user_trend,
   isAdminUser,
+  appliedQuery,
   CARD_PROPS,
   CHART_CONFIG,
   FLEX_CENTER_GAP2,
   hasApiInfoPanel,
   t,
-}) => {
+}: ChartsPanelProps) => {
   return (
     <Card
       {...CARD_PROPS}
@@ -77,29 +103,39 @@ const ChartsPanel = ({
         // 流量分析自带工具栏和 420px 图表，不能塞进 h-96（384px）的固定容器，
         // 否则卡片底部会把桑基图裁掉。
         <div className='p-2'>
-          <FlowPanel isAdminUser={isAdminUser} t={t} />
+          <FlowPanel
+            isAdminUser={isAdminUser}
+            appliedQuery={appliedQuery}
+            t={t}
+          />
         </div>
       ) : (
         <div className='h-96 p-2'>
           {activeChartTab === '1' && (
-            <VChart spec={spec_line} option={CHART_CONFIG} />
+            <VChart spec={spec_line} options={CHART_CONFIG} />
           )}
           {activeChartTab === '2' && (
-            <VChart spec={spec_model_line} option={CHART_CONFIG} />
+            <VChart spec={spec_model_line} options={CHART_CONFIG} />
           )}
           {activeChartTab === '3' && (
-            <VChart spec={spec_pie} option={CHART_CONFIG} />
+            <VChart spec={spec_pie} options={CHART_CONFIG} />
           )}
           {activeChartTab === '4' && (
-            <VChart spec={spec_rank_bar} option={CHART_CONFIG} />
+            <VChart spec={spec_rank_bar} options={CHART_CONFIG} />
           )}
           {activeChartTab === '5' && isAdminUser && (
-            <VChart spec={spec_user_rank} option={CHART_CONFIG} />
+            <VChart spec={spec_user_rank} options={CHART_CONFIG} />
           )}
           {activeChartTab === '6' && isAdminUser && (
-            <VChart spec={spec_user_trend} option={CHART_CONFIG} />
+            <VChart spec={spec_user_trend} options={CHART_CONFIG} />
           )}
-          {activeChartTab === '8' && <ModelLatencyPanel t={t} />}
+          {activeChartTab === '8' && (
+            <ModelLatencyPanel
+              isAdminUser={isAdminUser}
+              appliedQuery={appliedQuery}
+              t={t}
+            />
+          )}
         </div>
       )}
     </Card>

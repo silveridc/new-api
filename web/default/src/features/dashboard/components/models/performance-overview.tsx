@@ -23,6 +23,8 @@ import { useTranslation } from 'react-i18next'
 
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { getDefaultDays } from '@/features/dashboard/lib'
+import type { DashboardFilters } from '@/features/dashboard/types'
 import { getDashboardPerfMetricsSummary } from '@/features/performance-metrics/api'
 import {
   formatLatency,
@@ -33,18 +35,40 @@ import {
 } from '@/features/performance-metrics/lib/format'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { computeTimeRange } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
 const PERFORMANCE_WINDOW_HOURS = 24
 const TOP_MODEL_LIMIT = 6
 
-export function PerformanceOverview() {
+export function PerformanceOverview(props: {
+  filters?: DashboardFilters
+  queryRevision?: number
+}) {
   const { t } = useTranslation()
+  const timeRange = useMemo(
+    () =>
+      props.filters
+        ? computeTimeRange(
+            getDefaultDays(props.filters.time_granularity),
+            props.filters.start_timestamp,
+            props.filters.end_timestamp
+          )
+        : undefined,
+    [props.filters]
+  )
   const metricsQuery = useQuery({
-    queryKey: ['dashboard-perf-metrics-summary', PERFORMANCE_WINDOW_HOURS],
+    queryKey: [
+      'dashboard-perf-metrics-summary',
+      timeRange ?? PERFORMANCE_WINDOW_HOURS,
+      ...(timeRange ? [props.queryRevision ?? 0] : []),
+    ],
     queryFn: async () =>
       requireServerSuccess(
-        await getDashboardPerfMetricsSummary(PERFORMANCE_WINDOW_HOURS)
+        await getDashboardPerfMetricsSummary(
+          PERFORMANCE_WINDOW_HOURS,
+          timeRange
+        )
       ),
     staleTime: 60 * 1000,
     retry: false,

@@ -151,6 +151,76 @@ describe('server performance summaries', () => {
     }
   )
 
+  it('uses the applied dashboard range and replaces the summary when that range changes', async () => {
+    const request = vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          summary,
+          models: [{ ...groups[0], model_name: 'test-model' }],
+        },
+      },
+    })
+    const filters = {
+      start_timestamp: new Date('2026-11-20T09:12:34Z'),
+      end_timestamp: new Date('2026-11-21T14:56:07Z'),
+      time_granularity: 'day' as const,
+    }
+    const view = render(
+      <QueryClientProvider client={client}>
+        <PerformanceOverview filters={filters} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByText('99.01%')).toBeVisible()
+    expect(request).toHaveBeenLastCalledWith('/api/data/perf-metrics/summary', {
+      params: { start_timestamp: 1795165954, end_timestamp: 1795272967 },
+      disableDuplicate: true,
+    })
+
+    request.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          summary: { ...summary, success_rate: 97.5 },
+          models: [{ ...groups[0], model_name: 'test-model' }],
+        },
+      },
+    })
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <PerformanceOverview
+          filters={{
+            ...filters,
+            start_timestamp: new Date('2026-11-21T10:30:11Z'),
+          }}
+        />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByText('97.50%')).toBeVisible()
+    expect(request).toHaveBeenLastCalledWith('/api/data/perf-metrics/summary', {
+      params: { start_timestamp: 1795257011, end_timestamp: 1795272967 },
+      disableDuplicate: true,
+    })
+    expect(screen.queryByText('99.01%')).not.toBeInTheDocument()
+
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <PerformanceOverview
+          filters={{
+            ...filters,
+            start_timestamp: new Date('2026-11-21T10:30:11Z'),
+          }}
+          queryRevision={1}
+        />
+      </QueryClientProvider>
+    )
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+    expect(request).toHaveBeenLastCalledWith('/api/data/perf-metrics/summary', {
+      params: { start_timestamp: 1795257011, end_timestamp: 1795272967 },
+      disableDuplicate: true,
+    })
+  })
+
   it('shows the server summary and series incident count for model details instead of averaging groups', () => {
     renderModelDetails()
     expect(screen.getByText('99.01%')).toBeVisible()

@@ -97,9 +97,28 @@ func TestClientCancellationDuringUpstreamRead(t *testing.T) {
 
 func TestPerformanceWindowIncludesCurrentHour(t *testing.T) {
 	now := time.Date(2026, 9, 14, 12, 37, 0, 0, time.UTC)
-	start, end := queryWindow(now, 24)
-	assert.Equal(t, time.Date(2026, 9, 13, 13, 0, 0, 0, time.UTC).Unix(), start)
-	assert.Equal(t, now.Unix(), end)
+	hour := time.Date(2026, 9, 14, 12, 0, 0, 0, time.UTC).Unix()
+	for _, tc := range []struct {
+		hours     int
+		wantHours int64
+	}{{24, 24}, {1, 1}, {0, 24}, {-1, 24}, {1000, 720}} {
+		start, end := queryWindow(now, tc.hours)
+		assert.Equal(t, hour-(tc.wantHours-1)*3600, start, "hours=%d", tc.hours)
+		assert.Equal(t, now.Unix(), end)
+	}
+}
+
+func TestPerformanceRejectsInvalidRanges(t *testing.T) {
+	for _, timeRange := range []TimeRange{
+		{StartTimestamp: -1, EndTimestamp: 10},
+		{StartTimestamp: 0, EndTimestamp: -1},
+		{StartTimestamp: 20, EndTimestamp: 10},
+	} {
+		_, err := Query(QueryParams{Model: "test", Range: &timeRange})
+		require.EqualError(t, err, "Invalid parameters")
+		_, err = QuerySummary(SummaryQueryParams{Range: &timeRange})
+		require.EqualError(t, err, "Invalid parameters")
+	}
 }
 
 func TestHourlySuccessSeriesWeightsSmallerBuckets(t *testing.T) {
@@ -290,6 +309,91 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, 98.04, combined.Summary.SuccessRate)
 			assert.Equal(t, 99.01, combined.Models[0].SuccessRate)
+
+			t.Run("explicit ranges filter persisted and hot bucket timestamps", func(t *testing.T) {
+				const hour int64 = 1_700_000_000 - 1_700_000_000%3600
+				for _, row := range []model.PerfMetric{
+					{ModelName: "ranged", Group: "a", BucketTs: hour + 6, RequestCount: 100},
+					{ModelName: "ranged", Group: "a", BucketTs: hour + 7, RequestCount: 2, SuccessCount: 2, TotalLatencyMs: 200},
+					{ModelName: "ranged", Group: "a", BucketTs: hour + 12, RequestCount: 1, TotalLatencyMs: 400},
+					{ModelName: "ranged", Group: "a", BucketTs: hour + 19, RequestCount: 1, SuccessCount: 1, TotalLatencyMs: 300},
+					{ModelName: "ranged", Group: "a", BucketTs: hour + 20, RequestCount: 100},
+					{ModelName: "ranged", Group: "inactive", BucketTs: hour + 12, RequestCount: 100},
+					{ModelName: "outside-range", Group: "a", BucketTs: hour + 6, RequestCount: 100},
+				} {
+					require.NoError(t, model.UpsertPerfMetric(&row))
+				}
+				for _, key := range []bucketKey{
+					{model: "ranged", group: "b", bucketTs: hour + 19},
+					{model: "ranged", group: "b", bucketTs: hour + 6},
+					{model: "ranged", group: "b", bucketTs: hour + 20},
+					{model: "ranged", group: "inactive", bucketTs: hour + 12},
+				} {
+					bucket := &atomicBucket{}
+					bucket.add(Sample{Success: true, LatencyMs: 900})
+					hotBuckets.Store(key, bucket)
+				}
+				timeRange := &TimeRange{StartTimestamp: hour + 7, EndTimestamp: hour + 19}
+				params := QueryParams{Model: "ranged", Hours: 1, Range: timeRange, AllowedGroups: groups}
+				before, err := Query(params)
+				require.NoError(t, err)
+				require.NotNil(t, before.Summary)
+				assert.Equal(t, Summary{AvgLatencyMs: 360, SuccessRate: 80}, *before.Summary)
+				assert.Equal(t, timeRange.StartTimestamp, before.WindowStart)
+				assert.Equal(t, timeRange.EndTimestamp, before.WindowEnd)
+				require.Len(t, before.Series, 3)
+				assert.Equal(t, hour+7, before.Series[0].Ts)
+				assert.Equal(t, hour+19, before.Series[2].Ts)
+				assert.Len(t, before.Groups, 2)
+
+				summaryParams := SummaryQueryParams{
+					Hours: 1, Range: timeRange, AllowedGroups: groups,
+					RecentModels: []string{"ranged", "outside-range"},
+				}
+				summary, err := QuerySummary(summaryParams)
+				require.NoError(t, err)
+				assert.Equal(t, before.Summary, summary.Summary)
+				assert.Equal(t, before.WindowStart, summary.WindowStart)
+				assert.Equal(t, before.WindowEnd, summary.WindowEnd)
+				require.Len(t, summary.Models, 1)
+				assert.Equal(t, int64(5), summary.Models[0].RequestCount)
+				assert.Equal(t, []SuccessRatePoint{{Ts: hour, SuccessRate: 80}}, summary.RecentSuccessSeries["ranged"])
+				assert.NotContains(t, summary.RecentSuccessSeries, "outside-range")
+
+				params.Group = "inactive"
+				denied, err := Query(params)
+				require.NoError(t, err)
+				assert.Nil(t, denied.Summary)
+				assert.Empty(t, denied.Groups)
+				summaryParams.AllowedGroups = []string{}
+				empty, err := QuerySummary(summaryParams)
+				require.NoError(t, err)
+				assert.Nil(t, empty.Summary)
+				assert.Empty(t, empty.Models)
+				assert.Empty(t, empty.RecentSuccessSeries)
+
+				params.Group = ""
+				params.Range = &TimeRange{StartTimestamp: hour + 7, EndTimestamp: hour + 7}
+				exactSecond, err := Query(params)
+				require.NoError(t, err)
+				require.Len(t, exactSecond.Series, 1)
+				require.NotNil(t, exactSecond.Summary)
+				assert.Equal(t, Summary{AvgLatencyMs: 100, SuccessRate: 100}, *exactSecond.Summary)
+				params.Range = &TimeRange{StartTimestamp: 0, EndTimestamp: 0}
+				epoch, err := Query(params)
+				require.NoError(t, err)
+				assert.Nil(t, epoch.Summary)
+
+				flushCompletedBuckets()
+				params.Range = timeRange
+				after, err := Query(params)
+				require.NoError(t, err)
+				assert.Equal(t, before, after)
+				summaryParams.AllowedGroups = groups
+				persisted, err := QuerySummary(summaryParams)
+				require.NoError(t, err)
+				assert.Equal(t, summary, persisted)
+			})
 
 			t.Run("recent models are summarized over their status sample hours", func(t *testing.T) {
 				for i := range 26 {

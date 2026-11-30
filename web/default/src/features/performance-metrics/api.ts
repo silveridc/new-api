@@ -21,12 +21,14 @@ import { api } from '@/lib/api'
 import type { PerformanceMetricsData, PerfSummaryAllData } from './types'
 
 export async function getDashboardPerfMetricsSummary(
-  hours = 24
+  hours = 24,
+  timeRange?: { start_timestamp: number; end_timestamp: number }
 ): Promise<PerfSummaryAllData> {
   const res = await api.get<PerfSummaryAllData>(
     '/api/data/perf-metrics/summary',
     {
-      params: { hours },
+      params: timeRange ?? { hours },
+      ...(timeRange && { disableDuplicate: true }),
     }
   )
   return res.data

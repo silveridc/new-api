@@ -1,6 +1,10 @@
 package perfmetrics
 
-import "sync/atomic"
+import (
+	"sync/atomic"
+
+	"github.com/QuantumNous/new-api/common"
+)
 
 type Store interface {
 	Record(sample Sample)
@@ -18,13 +22,36 @@ type Sample struct {
 	GenerationMs int64
 }
 
+// TimeRange filters bucket start timestamps inclusively, without rounding to
+// hours. Aggregated buckets cannot be split into individual request timestamps.
+// A nil range preserves the legacy Hours window.
+type TimeRange struct {
+	StartTimestamp int64
+	EndTimestamp   int64
+}
+
+func (r TimeRange) Validate() error {
+	if r.StartTimestamp < 0 || r.EndTimestamp < r.StartTimestamp {
+		return common.NewMessage("Invalid parameters")
+	}
+	return nil
+}
+
 type QueryParams struct {
 	Model string
 	Group string
 	Hours int
+	Range *TimeRange
 	// AllowedGroups restricts both the per-group results and the model summary;
 	// nil allows every group.
 	AllowedGroups []string
+}
+
+type SummaryQueryParams struct {
+	Hours         int
+	Range         *TimeRange
+	AllowedGroups []string
+	RecentModels  []string
 }
 
 // Summary is the request-weighted aggregate over every bucket in the window.
@@ -80,8 +107,8 @@ type SummaryAllResult struct {
 	WindowStart int64          `json:"window_start"`
 	WindowEnd   int64          `json:"window_end"`
 	Models      []ModelSummary `json:"models"`
-	// RecentSuccessSeries contains up to 24 nonempty hours from the last 7 days,
-	// including requested models with no traffic in the summary window.
+	// RecentSuccessSeries contains up to 24 nonempty hours from the last 7 days
+	// in legacy Hours mode, or from the supplied explicit range.
 	RecentSuccessSeries map[string][]SuccessRatePoint `json:"recent_success_series,omitempty"`
 }
 

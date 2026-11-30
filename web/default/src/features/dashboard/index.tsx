@@ -32,6 +32,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { ROLE } from '@/lib/roles'
+import { computeTimeRange } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -211,6 +212,7 @@ export function Dashboard() {
   const [modelFilters, setModelFilters] = useState<DashboardFilters>(() =>
     buildDefaultDashboardFilters(getSavedChartPreferences())
   )
+  const [queryRevision, setQueryRevision] = useState(0)
   const [userChartsFilters, setUserChartsFilters] = useState<UserChartsFilters>(
     () => {
       const granularity = getSavedGranularity()
@@ -224,11 +226,22 @@ export function Dashboard() {
   const [flowSensitiveVisible, setFlowSensitiveVisible] = useState(true)
 
   const handleFilterChange = useCallback((filters: DashboardFilters) => {
-    setModelFilters(filters)
+    const timeRange = computeTimeRange(
+      getDefaultDays(filters.time_granularity),
+      filters.start_timestamp,
+      filters.end_timestamp
+    )
+    setModelFilters({
+      ...filters,
+      start_timestamp: new Date(timeRange.start_timestamp * 1000),
+      end_timestamp: new Date(timeRange.end_timestamp * 1000),
+    })
+    setQueryRevision((revision) => revision + 1)
   }, [])
 
   const handleResetFilters = useCallback(() => {
     setModelFilters(buildDefaultDashboardFilters(chartPreferences))
+    setQueryRevision((revision) => revision + 1)
   }, [chartPreferences])
 
   const handleDataUpdate = useCallback(
@@ -243,6 +256,7 @@ export function Dashboard() {
     (preferences: DashboardChartPreferences) => {
       setChartPreferences(preferences)
       setModelFilters(buildDefaultDashboardFilters(preferences))
+      setQueryRevision((revision) => revision + 1)
       saveChartPreferences(preferences)
     },
     []
@@ -364,7 +378,10 @@ export function Dashboard() {
               {isAdmin && (
                 <FadeIn delay={0.05}>
                   <Suspense fallback={<PerformanceOverviewFallback />}>
-                    <LazyPerformanceOverview />
+                    <LazyPerformanceOverview
+                      filters={modelFilters}
+                      queryRevision={queryRevision}
+                    />
                   </Suspense>
                 </FadeIn>
               )}
@@ -411,6 +428,7 @@ export function Dashboard() {
               <Suspense fallback={<ModelChartsFallback />}>
                 <LazyFlowCharts
                   filters={modelFilters}
+                  queryRevision={queryRevision}
                   sensitiveVisible={flowSensitiveVisible}
                 />
               </Suspense>

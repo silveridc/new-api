@@ -26,6 +26,27 @@ import {
   IllustrationConstructionDark,
 } from '@douyinfe/semi-illustrations';
 import ScrollableContainer from '../common/ui/ScrollableContainer';
+import type { ComponentProps } from 'react';
+import type { DashboardPanelProps } from '../../types/dashboard-hooks';
+import type { StatusAnnouncement } from '../../types/status';
+
+type AnnouncementType = ComponentProps<typeof Timeline.Item>['type'];
+interface AnnouncementsPanelProps extends DashboardPanelProps {
+  announcementData: (StatusAnnouncement & { time: string; relative: string })[];
+  announcementLegendData: { color: string; label: string }[];
+}
+
+function announcementType(value: unknown): AnnouncementType {
+  switch (value) {
+    case 'ongoing':
+    case 'success':
+    case 'warning':
+    case 'error':
+      return value;
+    default:
+      return 'default';
+  }
+}
 
 const AnnouncementsPanel = ({
   announcementData,
@@ -33,7 +54,7 @@ const AnnouncementsPanel = ({
   CARD_PROPS,
   ILLUSTRATION_SIZE,
   t,
-}) => {
+}: AnnouncementsPanelProps) => {
   return (
     <Card
       {...CARD_PROPS}
@@ -80,11 +101,14 @@ const AnnouncementsPanel = ({
         {announcementData.length > 0 ? (
           <Timeline mode='left'>
             {announcementData.map((item, idx) => {
-              const htmlExtra = item.extra ? marked.parse(item.extra) : '';
+              const htmlExtra =
+                typeof item.extra === 'string' && item.extra
+                  ? marked.parse(item.extra)
+                  : '';
               return (
                 <Timeline.Item
                   key={idx}
-                  type={item.type || 'default'}
+                  type={announcementType(item.type)}
                   time={`${item.relative ? item.relative + ' ' : ''}${item.time}`}
                   extra={
                     item.extra ? (

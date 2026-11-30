@@ -159,6 +159,12 @@ func queryWindow(now time.Time, hours int) (int64, int64) {
 
 func Query(params QueryParams) (QueryResult, error) {
 	startTs, endTs := queryWindow(time.Now(), params.Hours)
+	if params.Range != nil {
+		if err := params.Range.Validate(); err != nil {
+			return QueryResult{}, err
+		}
+		startTs, endTs = params.Range.StartTimestamp, params.Range.EndTimestamp
+	}
 	allowedGroups := allowedGroupSet(params.AllowedGroups)
 
 	merged := map[bucketKey]counters{}
@@ -210,17 +216,29 @@ func Query(params QueryParams) (QueryResult, error) {
 }
 
 func QuerySummaryAll(hours int, groups []string, recentModels ...string) (SummaryAllResult, error) {
-	if len(recentModels) > MaxRecentModels {
+	return QuerySummary(SummaryQueryParams{Hours: hours, AllowedGroups: groups, RecentModels: recentModels})
+}
+
+func QuerySummary(params SummaryQueryParams) (SummaryAllResult, error) {
+	if len(params.RecentModels) > MaxRecentModels {
 		return SummaryAllResult{}, common.NewMessage("Invalid parameters")
 	}
 	now := time.Now()
-	startTs, endTs := queryWindow(now, hours)
+	startTs, endTs := queryWindow(now, params.Hours)
 	recentStartTs, _ := queryWindow(now, recentSuccessHistoryHours)
+	if params.Range != nil {
+		if err := params.Range.Validate(); err != nil {
+			return SummaryAllResult{}, err
+		}
+		startTs, endTs = params.Range.StartTimestamp, params.Range.EndTimestamp
+		recentStartTs = startTs
+	}
+	groups := params.AllowedGroups
 	allowedGroups := allowedGroupSet(groups)
 	queryStartTs := startTs
 
-	recentBuckets := make(map[string]map[int64]counters, len(recentModels))
-	for _, name := range recentModels {
+	recentBuckets := make(map[string]map[int64]counters, len(params.RecentModels))
+	for _, name := range params.RecentModels {
 		if name == "" {
 			continue
 		}
@@ -233,7 +251,9 @@ func QuerySummaryAll(hours int, groups []string, recentModels ...string) (Summar
 			return SummaryAllResult{}, err
 		}
 		for _, bucket := range buckets {
-			queryStartTs = min(queryStartTs, bucket.BucketTs)
+			if params.Range == nil {
+				queryStartTs = min(queryStartTs, bucket.BucketTs)
+			}
 			mergeModelBucket(recentBuckets, name, bucket.BucketTs, counters{
 				requestCount: bucket.RequestCount,
 				successCount: bucket.SuccessCount,
@@ -291,11 +311,12 @@ func QuerySummaryAll(hours int, groups []string, recentModels ...string) (Summar
 		recentSeries[name] = points[max(0, len(points)-recentSuccessSampleLimit):]
 	}
 
-	// Requested models are summarized over the same hours as their status samples.
+	// Only the legacy hours mode lets recent-model status history extend totals
+	// outside the reporting window. An explicit range always controls all totals.
 	totals := map[string]counters{}
 	for name, buckets := range modelBuckets {
 		fromTs := startTs
-		if points, ok := recentSeries[name]; ok {
+		if points, ok := recentSeries[name]; ok && params.Range == nil {
 			fromTs = points[0].Ts
 		}
 		for bucketTs, value := range buckets {

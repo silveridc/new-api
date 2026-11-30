@@ -22,6 +22,20 @@ import { Card, Avatar, Skeleton, Tag } from '@douyinfe/semi-ui';
 import { VChart } from '@visactor/react-vchart';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import type { ComponentProps } from 'react';
+import type {
+  DashboardStatGroup,
+  DashboardChartConfig,
+} from '../../types/dashboard-hooks';
+import type { getTrendSpec as buildTrendSpec } from '../../helpers/dashboard';
+
+interface StatsCardsProps {
+  groupedStatsData: DashboardStatGroup[];
+  loading: boolean;
+  getTrendSpec: typeof buildTrendSpec;
+  CARD_PROPS: ComponentProps<typeof Card>;
+  CHART_CONFIG: DashboardChartConfig;
+}
 
 const StatsCards = ({
   groupedStatsData,
@@ -29,7 +43,7 @@ const StatsCards = ({
   getTrendSpec,
   CARD_PROPS,
   CHART_CONFIG,
-}) => {
+}: StatsCardsProps) => {
   const navigate = useNavigate();
   const { t } = useTranslation();
   return (
@@ -65,7 +79,6 @@ const StatsCards = ({
                           active
                           placeholder={
                             <Skeleton.Paragraph
-                              active
                               rows={1}
                               style={{
                                 width: '65px',
@@ -98,7 +111,7 @@ const StatsCards = ({
                       <div className='w-24 h-10'>
                         <VChart
                           spec={getTrendSpec(item.trendData, item.trendColor)}
-                          option={CHART_CONFIG}
+                          options={CHART_CONFIG}
                         />
                       </div>
                     )

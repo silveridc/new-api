@@ -55,7 +55,7 @@ import {
 const Dashboard = () => {
   // ========== Context ==========
   const [userState, userDispatch] = useContext(UserContext);
-  const [statusState, statusDispatch] = useContext(StatusContext);
+  const [statusState] = useContext(StatusContext);
 
   // ========== 主要数据管理 ==========
   const dashboardData = useDashboardData(userState, userDispatch, statusState);
@@ -147,7 +147,7 @@ const Dashboard = () => {
 
   // ========== Effects ==========
   useEffect(() => {
-    initChart();
+    void initChart();
   }, []);
 
   return (
@@ -197,6 +197,7 @@ const Dashboard = () => {
             spec_user_rank={dashboardCharts.spec_user_rank}
             spec_user_trend={dashboardCharts.spec_user_trend}
             isAdminUser={dashboardData.isAdminUser}
+            appliedQuery={dashboardData.appliedQuery}
             CARD_PROPS={CARD_PROPS}
             CHART_CONFIG={CHART_CONFIG}
             FLEX_CENTER_GAP2={FLEX_CENTER_GAP2}

@@ -33,6 +33,22 @@ import {
   IllustrationConstructionDark,
 } from '@douyinfe/semi-illustrations';
 import ScrollableContainer from '../common/ui/ScrollableContainer';
+import type { ReactNode } from 'react';
+import type {
+  DashboardPanelProps,
+  DashboardUptimeGroup,
+  DashboardUptimeMonitor,
+} from '../../types/dashboard-hooks';
+
+interface UptimePanelProps extends DashboardPanelProps {
+  uptimeData: DashboardUptimeGroup[];
+  uptimeLoading: boolean;
+  activeUptimeTab: string;
+  setActiveUptimeTab: (tab: string) => void;
+  loadUptimeData: () => Promise<void>;
+  uptimeLegendData: { color: string; label: string }[];
+  renderMonitorList: (monitors?: DashboardUptimeMonitor[]) => ReactNode;
+}
 
 const UptimePanel = ({
   uptimeData,
@@ -45,7 +61,7 @@ const UptimePanel = ({
   CARD_PROPS,
   ILLUSTRATION_SIZE,
   t,
-}) => {
+}: UptimePanelProps) => {
   return (
     <Card
       {...CARD_PROPS}
@@ -58,7 +74,9 @@ const UptimePanel = ({
           </div>
           <Button
             icon={<RefreshCw size={14} />}
-            onClick={loadUptimeData}
+            onClick={() => {
+              void loadUptimeData();
+            }}
             loading={uptimeLoading}
             size='small'
             theme='borderless'

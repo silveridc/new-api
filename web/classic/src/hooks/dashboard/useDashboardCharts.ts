@@ -18,6 +18,23 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useState, useCallback, useEffect } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import type { TFunction } from 'i18next';
+import type {
+  IPieChartSpec,
+  IBarChartSpec,
+  ILineChartSpec,
+  IAreaChartSpec,
+} from '@visactor/vchart';
+import { chartColor } from '../../helpers/chartSpec';
+import type {
+  DashboardQuotaRow,
+  DashboardUserQuotaRow,
+  DashboardTrendData,
+  DashboardPieDatum,
+  DashboardLineDatum,
+  DashboardCountDatum,
+} from '../../types/dashboard-hooks';
 import { initVChartSemiTheme } from '@visactor/vchart-semi-theme';
 import {
   modelColorMap,
@@ -37,24 +54,42 @@ import {
   processUserData,
 } from '../../helpers/dashboard';
 
+function tooltipField(
+  datum: Record<string, unknown> | undefined,
+  field: string,
+): string | number | undefined {
+  const value = datum?.[field];
+  return typeof value === 'string' || typeof value === 'number'
+    ? value
+    : undefined;
+}
+
 const USER_COLORS = [
-  '#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6',
-  '#ec4899', '#06b6d4', '#f97316', '#6366f1', '#14b8a6',
+  '#3b82f6',
+  '#ef4444',
+  '#10b981',
+  '#f59e0b',
+  '#8b5cf6',
+  '#ec4899',
+  '#06b6d4',
+  '#f97316',
+  '#6366f1',
+  '#14b8a6',
 ];
 
 export const useDashboardCharts = (
-  dataExportDefaultTime,
-  setTrendData,
-  setConsumeQuota,
-  setTimes,
-  setConsumeTokens,
-  setPieData,
-  setLineData,
-  setModelColors,
-  t,
+  dataExportDefaultTime: string,
+  setTrendData: Dispatch<SetStateAction<DashboardTrendData>>,
+  setConsumeQuota: Dispatch<SetStateAction<number>>,
+  setTimes: Dispatch<SetStateAction<number>>,
+  setConsumeTokens: Dispatch<SetStateAction<number>>,
+  setPieData: Dispatch<SetStateAction<DashboardPieDatum[]>>,
+  setLineData: Dispatch<SetStateAction<DashboardLineDatum[]>>,
+  setModelColors: Dispatch<SetStateAction<Record<string, string>>>,
+  t: TFunction,
 ) => {
   // ========== 图表规格状态 ==========
-  const [spec_pie, setSpecPie] = useState({
+  const [spec_pie, setSpecPie] = useState<IPieChartSpec>({
     type: 'pie',
     data: [
       {
@@ -100,18 +135,18 @@ export const useDashboardCharts = (
       mark: {
         content: [
           {
-            key: (datum) => datum['type'],
-            value: (datum) => renderNumber(datum['value']),
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'type') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(renderNumber(Number(datum?.value))),
           },
         ],
       },
     },
-    color: {
-      specified: modelColorMap,
-    },
+    color: chartColor({ specified: modelColorMap }),
   });
 
-  const [spec_line, setSpecLine] = useState({
+  const [spec_line, setSpecLine] = useState<IBarChartSpec>({
     type: 'bar',
     data: [
       {
@@ -144,48 +179,59 @@ export const useDashboardCharts = (
       mark: {
         content: [
           {
-            key: (datum) => datum['Model'],
-            value: (datum) => renderQuota(datum['rawQuota'] || 0, 4),
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'Model') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(renderQuota(Number(datum?.rawQuota || 0), 4)),
           },
         ],
       },
       dimension: {
         content: [
           {
-            key: (datum) => datum['Model'],
-            value: (datum) => datum['rawQuota'] || 0,
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'Model') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'rawQuota') || 0),
           },
         ],
-        updateContent: (array) => {
-          array.sort((a, b) => b.value - a.value);
+        updateContent: (array = []) => {
+          array.sort((a, b) => Number(b.value) - Number(a.value));
           let sum = 0;
           for (let i = 0; i < array.length; i++) {
             if (array[i].key == '其他') {
               continue;
             }
-            let value = parseFloat(array[i].value);
+            const displayValue = array[i].value;
+            let value = parseFloat(
+              typeof displayValue === 'string' ? displayValue : 'NaN',
+            );
             if (isNaN(value)) {
               value = 0;
             }
-            if (array[i].datum && array[i].datum.TimeSum) {
-              sum = array[i].datum.TimeSum;
+            const datum: unknown = array[i].datum;
+            if (
+              datum !== null &&
+              typeof datum === 'object' &&
+              'TimeSum' in datum &&
+              datum.TimeSum
+            ) {
+              sum = Number(datum.TimeSum);
             }
-            array[i].value = renderQuota(value, 4);
+            array[i].value = String(renderQuota(value, 4));
           }
           array.unshift({
             key: t('总计'),
-            value: renderQuota(sum, 4),
+            value: String(renderQuota(sum, 4)),
           });
           return array;
         },
       },
     },
-    color: {
-      specified: modelColorMap,
-    },
+    color: chartColor({ specified: modelColorMap }),
   });
 
-  const [spec_model_line, setSpecModelLine] = useState({
+  const [spec_model_line, setSpecModelLine] = useState<ILineChartSpec>({
     type: 'line',
     data: [
       {
@@ -209,41 +255,46 @@ export const useDashboardCharts = (
       mark: {
         content: [
           {
-            key: (datum) => datum['Model'],
-            value: (datum) => renderNumber(datum['Count']),
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'Model') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(renderNumber(Number(datum?.Count))),
           },
         ],
       },
       dimension: {
         content: [
           {
-            key: (datum) => datum['Model'],
-            value: (datum) => datum['Count'] || 0,
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'Model') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'Count') || 0),
           },
         ],
-        updateContent: (array) => {
-          array.sort((a, b) => b.value - a.value);
+        updateContent: (array = []) => {
+          array.sort((a, b) => Number(b.value) - Number(a.value));
           let sum = 0;
           for (let i = 0; i < array.length; i++) {
-            let value = parseFloat(array[i].value);
+            const displayValue = array[i].value;
+            let value = parseFloat(
+              typeof displayValue === 'string' ? displayValue : 'NaN',
+            );
             if (isNaN(value)) value = 0;
             sum += value;
-            array[i].value = renderNumber(value);
+            array[i].value = String(renderNumber(value));
           }
           array.unshift({
             key: t('总计'),
-            value: renderNumber(sum),
+            value: String(renderNumber(sum)),
           });
           return array;
         },
       },
     },
-    color: {
-      specified: modelColorMap,
-    },
+    color: chartColor({ specified: modelColorMap }),
   });
 
-  const [spec_rank_bar, setSpecRankBar] = useState({
+  const [spec_rank_bar, setSpecRankBar] = useState<IBarChartSpec>({
     type: 'bar',
     data: [
       {
@@ -275,19 +326,19 @@ export const useDashboardCharts = (
       mark: {
         content: [
           {
-            key: (datum) => datum['Model'],
-            value: (datum) => renderNumber(datum['Count']),
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'Model') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(renderNumber(Number(datum?.Count))),
           },
         ],
       },
     },
-    color: {
-      specified: modelColorMap,
-    },
+    color: chartColor({ specified: modelColorMap }),
   });
 
   // ========== Admin: 用户消耗排行 ==========
-  const [spec_user_rank, setSpecUserRank] = useState({
+  const [spec_user_rank, setSpecUserRank] = useState<IBarChartSpec>({
     type: 'bar',
     data: [{ id: 'userRankData', values: [] }],
     xField: 'rawQuota',
@@ -306,30 +357,38 @@ export const useDashboardCharts = (
     label: {
       visible: true,
       position: 'outside',
-      formatMethod: (value, datum) => renderQuota(datum['rawQuota'] || 0, 2),
+      formatMethod: (_value, datum: Record<string, unknown> | undefined) =>
+        String(renderQuota(Number(datum?.rawQuota || 0), 2)),
     },
-    axes: [{
-      orient: 'left',
-      type: 'band',
-      label: { visible: true },
-    }, {
-      orient: 'bottom',
-      type: 'linear',
-      visible: false,
-    }],
+    axes: [
+      {
+        orient: 'left',
+        type: 'band',
+        label: { visible: true },
+      },
+      {
+        orient: 'bottom',
+        type: 'linear',
+        visible: false,
+      },
+    ],
     tooltip: {
       mark: {
-        content: [{
-          key: (datum) => datum['User'],
-          value: (datum) => renderQuota(datum['rawQuota'] || 0, 4),
-        }],
+        content: [
+          {
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'User') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(renderQuota(Number(datum?.rawQuota || 0), 4)),
+          },
+        ],
       },
     },
-    color: { type: 'ordinal', range: USER_COLORS },
+    color: chartColor({ type: 'ordinal', range: USER_COLORS }),
   });
 
   // ========== Admin: 用户消耗趋势 ==========
-  const [spec_user_trend, setSpecUserTrend] = useState({
+  const [spec_user_trend, setSpecUserTrend] = useState<IAreaChartSpec>({
     type: 'area',
     data: [{ id: 'userTrendData', values: [] }],
     xField: 'Time',
@@ -342,61 +401,80 @@ export const useDashboardCharts = (
       text: t('用户消耗趋势'),
       subtext: '',
     },
-    axes: [{
-      orient: 'left',
-      label: {
-        formatMethod: (value) => renderQuota(value, 2),
+    axes: [
+      {
+        orient: 'left',
+        label: {
+          formatMethod: (value) => String(renderQuota(Number(value), 2)),
+        },
       },
-    }],
+    ],
     area: { style: { fillOpacity: 0.15 } },
     line: { style: { lineWidth: 2 } },
     point: { visible: false },
     tooltip: {
       mark: {
-        content: [{
-          key: (datum) => datum['User'],
-          value: (datum) => renderQuota(datum['rawQuota'] || 0, 4),
-        }],
+        content: [
+          {
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'User') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(renderQuota(Number(datum?.rawQuota || 0), 4)),
+          },
+        ],
       },
       dimension: {
-        content: [{
-          key: (datum) => datum['User'],
-          value: (datum) => datum['rawQuota'] || 0,
-        }],
-        updateContent: (array) => {
-          array.sort((a, b) => b.value - a.value);
+        content: [
+          {
+            key: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'User') ?? ''),
+            value: (datum: Record<string, unknown> | undefined) =>
+              String(tooltipField(datum, 'rawQuota') || 0),
+          },
+        ],
+        updateContent: (array = []) => {
+          array.sort((a, b) => Number(b.value) - Number(a.value));
           let sum = 0;
           for (let i = 0; i < array.length; i++) {
-            let value = parseFloat(array[i].value);
+            const displayValue = array[i].value;
+            let value = parseFloat(
+              typeof displayValue === 'string' ? displayValue : 'NaN',
+            );
             if (isNaN(value)) value = 0;
             sum += value;
-            array[i].value = renderQuota(value, 4);
+            array[i].value = String(renderQuota(value, 4));
           }
           array.unshift({
             key: t('总计'),
-            value: renderQuota(sum, 4),
+            value: String(renderQuota(sum, 4)),
           });
           return array;
         },
       },
     },
-    color: { type: 'ordinal', range: USER_COLORS },
+    color: chartColor({ type: 'ordinal', range: USER_COLORS }),
   });
 
   // ========== 数据处理函数 ==========
-  const generateModelColors = useCallback((uniqueModels, modelColors) => {
-    const newModelColors = {};
-    Array.from(uniqueModels).forEach((modelName) => {
-      newModelColors[modelName] =
-        modelColorMap[modelName] ||
-        modelColors[modelName] ||
-        modelToColor(modelName);
-    });
-    return newModelColors;
-  }, []);
+  const generateModelColors = useCallback(
+    (
+      uniqueModels: Set<string>,
+      modelColors: Record<string, string>,
+    ): Record<string, string> => {
+      const newModelColors: Record<string, string> = {};
+      Array.from(uniqueModels).forEach((modelName) => {
+        newModelColors[modelName] =
+          modelColorMap[modelName] ||
+          modelColors[modelName] ||
+          modelToColor(modelName);
+      });
+      return newModelColors;
+    },
+    [],
+  );
 
   const updateChartData = useCallback(
-    (data) => {
+    (data: DashboardQuotaRow[]) => {
       const processedData = processRawData(
         data,
         dataExportDefaultTime,
@@ -432,8 +510,8 @@ export const useDashboardCharts = (
         dataExportDefaultTime,
       );
 
-      const modelTotals = new Map();
-      for (let [_, value] of aggregatedData) {
+      const modelTotals = new Map<string, number>();
+      for (const value of aggregatedData.values()) {
         updateMapValue(modelTotals, value.model, value.count);
       }
 
@@ -450,7 +528,7 @@ export const useDashboardCharts = (
         dataExportDefaultTime,
       );
 
-      let newLineData = [];
+      const newLineData: DashboardLineDatum[] = [];
 
       chartTimePoints.forEach((time) => {
         let timeData = Array.from(uniqueModels).map((model) => {
@@ -491,7 +569,7 @@ export const useDashboardCharts = (
       );
 
       // ===== 模型调用次数折线图 =====
-      let modelLineData = [];
+      const modelLineData: DashboardCountDatum[] = [];
       chartTimePoints.forEach((time) => {
         const timeData = Array.from(uniqueModels).map((model) => {
           const key = `${time}-${model}`;
@@ -515,7 +593,7 @@ export const useDashboardCharts = (
         }))
         .sort((a, b) => b.Count - a.Count);
 
-      let rankData;
+      let rankData: { Model: string; Count: number }[];
       if (allRankData.length > MAX_RANK_MODELS) {
         const topModels = allRankData.slice(0, MAX_RANK_MODELS);
         const otherCount = allRankData
@@ -564,18 +642,20 @@ export const useDashboardCharts = (
 
   // ========== 用户维度图表数据处理 ==========
   const updateUserChartData = useCallback(
-    (data) => {
+    (data: DashboardUserQuotaRow[]) => {
       const { rankingData, trendData: userTrend } = processUserData(
         data,
         dataExportDefaultTime,
         10,
       );
 
-      const userRankValues = rankingData.map((item) => ({
-        User: item.User,
-        rawQuota: item.Quota,
-        Quota: getQuotaWithUnit(item.Quota, 4),
-      })).sort((a, b) => b.rawQuota - a.rawQuota);
+      const userRankValues = rankingData
+        .map((item) => ({
+          User: item.User,
+          rawQuota: item.Quota,
+          Quota: getQuotaWithUnit(item.Quota, 4),
+        }))
+        .sort((a, b) => b.rawQuota - a.rawQuota);
 
       const totalUserQuota = rankingData.reduce((s, i) => s + i.Quota, 0);
 

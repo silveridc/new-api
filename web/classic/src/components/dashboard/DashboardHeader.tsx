@@ -20,6 +20,16 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Button } from '@douyinfe/semi-ui';
 import { RefreshCw, Search } from 'lucide-react';
+import type { TFunction } from 'i18next';
+
+interface DashboardHeaderProps {
+  getGreeting: string;
+  greetingVisible: boolean;
+  showSearchModal: () => void;
+  refresh: () => void | Promise<void>;
+  loading: boolean;
+  t: TFunction;
+}
 
 const DashboardHeader = ({
   getGreeting,
@@ -27,8 +37,8 @@ const DashboardHeader = ({
   showSearchModal,
   refresh,
   loading,
-  t,
-}) => {
+  t: _t,
+}: DashboardHeaderProps) => {
   const ICON_BUTTON_CLASS = 'text-white hover:bg-opacity-80 !rounded-full';
 
   return (
@@ -49,7 +59,9 @@ const DashboardHeader = ({
         <Button
           type='tertiary'
           icon={<RefreshCw size={16} />}
-          onClick={refresh}
+          onClick={() => {
+            void refresh();
+          }}
           loading={loading}
           className={`bg-blue-500 hover:bg-blue-600 ${ICON_BUTTON_CLASS}`}
         />

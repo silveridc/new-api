@@ -18,6 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useMemo } from 'react';
+import type { TFunction } from 'i18next';
+import type { NavigateFunction } from 'react-router-dom';
+import type { UserState } from '../../context/User/reducer';
+import type {
+  DashboardStatGroup,
+  DashboardTrendData,
+  DashboardPerformanceMetrics,
+} from '../../types/dashboard-hooks';
 import { Wallet, Activity, Zap, Gauge } from 'lucide-react';
 import {
   IconMoneyExchangeStroked,
@@ -33,16 +41,16 @@ import { renderQuota } from '../../helpers';
 import { createSectionTitle } from '../../helpers/dashboard';
 
 export const useDashboardStats = (
-  userState,
-  consumeQuota,
-  consumeTokens,
-  times,
-  trendData,
-  performanceMetrics,
-  navigate,
-  t,
+  userState: UserState,
+  consumeQuota: number,
+  consumeTokens: number,
+  times: number,
+  trendData: DashboardTrendData,
+  performanceMetrics: DashboardPerformanceMetrics,
+  navigate: NavigateFunction,
+  t: TFunction,
 ) => {
-  const groupedStatsData = useMemo(
+  const groupedStatsData = useMemo<DashboardStatGroup[]>(
     () => [
       {
         title: createSectionTitle(Wallet, t('账户数据')),
@@ -50,7 +58,7 @@ export const useDashboardStats = (
         items: [
           {
             title: t('当前余额'),
-            value: renderQuota(userState?.user?.quota),
+            value: renderQuota(Number(userState?.user?.quota)),
             icon: <IconMoneyExchangeStroked />,
             avatarColor: 'blue',
             trendData: [],
@@ -58,7 +66,7 @@ export const useDashboardStats = (
           },
           {
             title: t('历史消耗'),
-            value: renderQuota(userState?.user?.used_quota),
+            value: renderQuota(Number(userState?.user?.used_quota)),
             icon: <IconHistogram />,
             avatarColor: 'purple',
             trendData: [],
@@ -72,7 +80,11 @@ export const useDashboardStats = (
         items: [
           {
             title: t('请求次数'),
-            value: userState.user?.request_count,
+            value:
+              typeof userState.user?.request_count === 'number' ||
+              typeof userState.user?.request_count === 'string'
+                ? userState.user.request_count
+                : undefined,
             icon: <IconSend />,
             avatarColor: 'green',
             trendData: [],
