@@ -18,22 +18,28 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useCallback } from 'react';
+import type { ClassicMessage } from '../../types/playground-message';
+import type {
+  MessageSend,
+  SaveMessages,
+  StateSetter,
+} from '../../types/playground-pages';
 import { Toast, Modal } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
 import { getTextContent } from '../../helpers';
 import { ERROR_MESSAGES } from '../../constants/playground.constants';
 
 export const useMessageActions = (
-  message,
-  setMessage,
-  onMessageSend,
-  saveMessages,
+  message: ClassicMessage[],
+  setMessage: StateSetter<ClassicMessage[]>,
+  onMessageSend: MessageSend,
+  saveMessages: SaveMessages,
 ) => {
   const { t } = useTranslation();
 
   // 复制消息
   const handleMessageCopy = useCallback(
-    (targetMessage) => {
+    (targetMessage: ClassicMessage) => {
       const textToCopy = getTextContent(targetMessage);
 
       if (!textToCopy) {
@@ -44,7 +50,7 @@ export const useMessageActions = (
         return;
       }
 
-      const copyToClipboard = async (text) => {
+      const copyToClipboard = async (text: string) => {
         if (navigator.clipboard?.writeText) {
           try {
             await navigator.clipboard.writeText(text);
@@ -61,7 +67,7 @@ export const useMessageActions = (
         }
       };
 
-      const fallbackCopy = (text) => {
+      const fallbackCopy = (text: string) => {
         try {
           const textArea = document.createElement('textarea');
           textArea.value = text;
@@ -110,14 +116,14 @@ export const useMessageActions = (
         }
       };
 
-      copyToClipboard(textToCopy);
+      void copyToClipboard(textToCopy);
     },
     [t],
   );
 
   // 重新生成消息
   const handleMessageReset = useCallback(
-    (targetMessage) => {
+    (targetMessage: ClassicMessage) => {
       setMessage((prevMessages) => {
         // 使用引用查找索引，防止重复 id 造成误匹配
         let messageIndex = prevMessages.findIndex(
@@ -175,7 +181,7 @@ export const useMessageActions = (
 
   // 删除消息
   const handleMessageDelete = useCallback(
-    (targetMessage) => {
+    (targetMessage: ClassicMessage) => {
       Modal.confirm({
         title: t('确认删除'),
         content: t('确定要删除这条消息吗？'),
@@ -246,10 +252,10 @@ export const useMessageActions = (
 
   // 切换角色
   const handleRoleToggle = useCallback(
-    (targetMessage) => {
-      if (
-        !(targetMessage.role === 'assistant' || targetMessage.role === 'system')
-      ) {
+    (targetMessage: ClassicMessage) => {
+      if (!(
+        targetMessage.role === 'assistant' || targetMessage.role === 'system'
+      )) {
         return;
       }
 

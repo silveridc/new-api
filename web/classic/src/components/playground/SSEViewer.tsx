@@ -36,6 +36,21 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { copy } from '../../helpers';
+import {
+  chatCompletionView,
+  playgroundErrorMessage,
+} from '../../types/playground-pages';
+import type { ChatCompletionView } from '../../types/playground-pages';
+
+interface ParsedSSEItem {
+  index: number;
+  raw: string;
+  parsed: unknown;
+  view: ChatCompletionView;
+  error: string | null;
+  isDone: boolean;
+  key: string;
+}
 
 /**
  * SSEViewer component for displaying Server-Sent Events in an interactive format
@@ -43,9 +58,9 @@ import { copy } from '../../helpers';
  * @param {Array} props.sseData - Array of SSE messages to display
  * @returns {JSX.Element} Rendered SSE viewer component
  */
-const SSEViewer = ({ sseData }) => {
+const SSEViewer = ({ sseData }: { sseData: string[]; title?: string }) => {
   const { t } = useTranslation();
-  const [expandedKeys, setExpandedKeys] = useState([]);
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
 
   const parsedSSEData = useMemo(() => {
@@ -53,9 +68,9 @@ const SSEViewer = ({ sseData }) => {
       return [];
     }
 
-    return sseData.map((item, index) => {
-      let parsed = null;
-      let error = null;
+    return sseData.map((item, index): ParsedSSEItem => {
+      let parsed: unknown = null;
+      let error: string | null = null;
       let isDone = false;
 
       if (item === '[DONE]') {
@@ -64,7 +79,7 @@ const SSEViewer = ({ sseData }) => {
         try {
           parsed = typeof item === 'string' ? JSON.parse(item) : item;
         } catch (e) {
-          error = e.message;
+          error = playgroundErrorMessage(e);
         }
       }
 
@@ -72,6 +87,7 @@ const SSEViewer = ({ sseData }) => {
         index,
         raw: item,
         parsed,
+        view: chatCompletionView(parsed),
         error,
         isDone,
         key: `sse-${index}`,
@@ -117,21 +133,21 @@ const SSEViewer = ({ sseData }) => {
   }, [parsedSSEData, t]);
 
   const handleCopySingle = useCallback(
-    async (item) => {
+    async (item: ParsedSSEItem) => {
       try {
         const textToCopy = item.parsed
           ? JSON.stringify(item.parsed, null, 2)
           : item.raw;
         await copy(textToCopy);
         Toast.success(t('已复制'));
-      } catch (err) {
+      } catch {
         Toast.error(t('复制失败'));
       }
     },
     [t],
   );
 
-  const renderSSEItem = (item) => {
+  const renderSSEItem = (item: ParsedSSEItem) => {
     if (item.isDone) {
       return (
         <div className='flex items-center gap-2 p-3 bg-green-50 dark:bg-green-900/20 rounded-lg'>
@@ -170,32 +186,34 @@ const SSEViewer = ({ sseData }) => {
             icon={<Copy size={12} />}
             size='small'
             theme='borderless'
-            onClick={() => handleCopySingle(item)}
+            onClick={() => {
+              void handleCopySingle(item);
+            }}
             className='absolute top-2 right-2 !bg-gray-800/80 !text-gray-300 hover:!bg-gray-700'
           />
         </div>
 
         {/* 关键信息摘要 */}
-        {item.parsed?.choices?.[0] && (
+        {item.view?.choices?.[0] && (
           <div className='flex flex-wrap gap-2 text-xs'>
-            {item.parsed.choices[0].delta?.content && (
+            {item.view.choices[0].delta?.content && (
               <Badge
-                count={`${t('内容')}: "${String(item.parsed.choices[0].delta.content).substring(0, 20)}..."`}
+                count={`${t('内容')}: "${(typeof item.view.choices[0].delta.content === 'string' ? item.view.choices[0].delta.content : '').substring(0, 20)}..."`}
                 type='primary'
               />
             )}
-            {item.parsed.choices[0].delta?.reasoning_content && (
+            {item.view.choices[0].delta?.reasoning_content && (
               <Badge count={t('有 Reasoning')} type='warning' />
             )}
-            {item.parsed.choices[0].finish_reason && (
+            {item.view.choices[0].finish_reason && (
               <Badge
-                count={`${t('完成')}: ${item.parsed.choices[0].finish_reason}`}
+                count={`${t('完成')}: ${item.view.choices[0].finish_reason}`}
                 type='success'
               />
             )}
-            {item.parsed.usage && (
+            {item.view.usage && (
               <Badge
-                count={`${t('令牌')}: ${item.parsed.usage.prompt_tokens || 0}/${item.parsed.usage.completion_tokens || 0}`}
+                count={`${t('令牌')}: ${item.view.usage.prompt_tokens || 0}/${item.view.usage.completion_tokens || 0}`}
                 type='tertiary'
               />
             )}
@@ -231,7 +249,9 @@ const SSEViewer = ({ sseData }) => {
             <Button
               icon={<Copy size={14} />}
               size='small'
-              onClick={handleCopyAll}
+              onClick={() => {
+                void handleCopyAll();
+              }}
               theme='borderless'
             >
               {copied ? t('已复制') : t('复制全部')}
@@ -268,13 +288,17 @@ const SSEViewer = ({ sseData }) => {
       <div className='flex-1 overflow-auto p-4'>
         <Collapse
           activeKey={expandedKeys}
-          onChange={setExpandedKeys}
+          onChange={(keys) =>
+            setExpandedKeys(
+              Array.isArray(keys) ? keys.map(String) : [String(keys)],
+            )
+          }
           accordion={false}
           className='bg-white dark:bg-gray-800 rounded-lg'
         >
           {parsedSSEData.map((item) => (
             <Collapse.Panel
-              key={item.key}
+              {...{ key: item.key, itemKey: item.key }}
               header={
                 <div className='flex items-center gap-2'>
                   <Badge count={`#${item.index + 1}`} type='tertiary' />
@@ -285,15 +309,13 @@ const SSEViewer = ({ sseData }) => {
                   ) : (
                     <>
                       <span className='text-gray-600'>
-                        {item.parsed?.id ||
-                          item.parsed?.object ||
-                          t('SSE 事件')}
+                        {item.view?.id || item.view?.object || t('SSE 事件')}
                       </span>
-                      {item.parsed?.choices?.[0]?.delta && (
+                      {item.view?.choices?.[0]?.delta && (
                         <span className='text-xs text-gray-400'>
                           •{' '}
-                          {Object.keys(item.parsed.choices[0].delta)
-                            .filter((k) => item.parsed.choices[0].delta[k])
+                          {Object.keys(item.view.choices[0].delta)
+                            .filter((k) => item.view.choices?.[0]?.delta?.[k])
                             .join(', ')}
                         </span>
                       )}

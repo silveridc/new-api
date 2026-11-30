@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useState, useMemo, useCallback } from 'react';
+import type { CSSProperties } from 'react';
 import { Button, Tooltip, Toast } from '@douyinfe/semi-ui';
 import { Copy, ChevronDown, ChevronUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -89,9 +90,9 @@ const codeThemeStyles = {
     alignItems: 'center',
     gap: '8px',
   },
-};
+} satisfies Record<string, CSSProperties>;
 
-const escapeHtml = (str) => {
+const escapeHtml = (str: string): string => {
   return str
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -100,7 +101,7 @@ const escapeHtml = (str) => {
     .replace(/'/g, '&#039;');
 };
 
-const highlightJson = (str) => {
+const highlightJson = (str: string): string => {
   const tokenRegex =
     /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g;
 
@@ -131,7 +132,7 @@ const highlightJson = (str) => {
 
 const linkRegex = /(https?:\/\/(?:[^\s<"'\]),;&}]|&amp;)+)/g;
 
-const linkifyHtml = (html) => {
+const linkifyHtml = (html: string): string => {
   const parts = html.split(/(<[^>]+>)/g);
   return parts
     .map((part) => {
@@ -144,7 +145,7 @@ const linkifyHtml = (html) => {
     .join('');
 };
 
-const isJsonLike = (content, language) => {
+const isJsonLike = (content: string, language: string): boolean => {
   if (language === 'json') return true;
   const trimmed = content.trim();
   return (
@@ -153,30 +154,45 @@ const isJsonLike = (content, language) => {
   );
 };
 
-const formatContent = (content) => {
+const formatContent = (content: unknown): string => {
   if (!content) return '';
 
   if (typeof content === 'object') {
     try {
       return JSON.stringify(content, null, 2);
-    } catch (e) {
-      return String(content);
+    } catch {
+      return Object.prototype.toString.call(content);
     }
   }
 
   if (typeof content === 'string') {
     try {
-      const parsed = JSON.parse(content);
+      const parsed: unknown = JSON.parse(content);
       return JSON.stringify(parsed, null, 2);
-    } catch (e) {
+    } catch {
       return content;
     }
   }
 
-  return String(content);
+  if (
+    typeof content === 'number' ||
+    typeof content === 'boolean' ||
+    typeof content === 'bigint' ||
+    typeof content === 'symbol'
+  )
+    return String(content);
+  return '';
 };
 
-const CodeViewer = ({ content, title, language = 'json' }) => {
+const CodeViewer = ({
+  content,
+  title,
+  language = 'json',
+}: {
+  content: unknown;
+  title: string;
+  language?: string;
+}) => {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [isHoveringCopy, setIsHoveringCopy] = useState(false);
@@ -226,7 +242,9 @@ const CodeViewer = ({ content, title, language = 'json' }) => {
       const textToCopy =
         typeof content === 'object' && content !== null
           ? JSON.stringify(content, null, 2)
-          : content;
+          : typeof content === 'string'
+            ? content
+            : formatContent(content);
 
       const success = await copy(textToCopy);
       setCopied(true);
@@ -255,12 +273,12 @@ const CodeViewer = ({ content, title, language = 'json' }) => {
   }, [isExpanded, contentMetrics.isVeryLarge]);
 
   if (!content) {
-    const placeholderText =
-      {
-        preview: t('正在构造请求体预览...'),
-        request: t('暂无请求数据'),
-        response: t('暂无响应数据'),
-      }[title] || t('暂无数据');
+    const placeholders: Record<string, string> = {
+      preview: t('正在构造请求体预览...'),
+      request: t('暂无请求数据'),
+      response: t('暂无响应数据'),
+    };
+    const placeholderText = placeholders[title] || t('暂无数据');
 
     return (
       <div style={codeThemeStyles.noContent}>
@@ -300,7 +318,9 @@ const CodeViewer = ({ content, title, language = 'json' }) => {
         <Tooltip content={copied ? t('已复制') : t('复制代码')}>
           <Button
             icon={<Copy size={14} />}
-            onClick={handleCopy}
+            onClick={() => {
+              void handleCopy();
+            }}
             size='small'
             theme='borderless'
             style={{

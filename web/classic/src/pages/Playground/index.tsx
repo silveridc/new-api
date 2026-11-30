@@ -17,10 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useContext, useEffect, useCallback, useRef } from 'react';
+import React, { useContext, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Layout, Toast, Modal } from '@douyinfe/semi-ui';
+import { Layout, Toast } from '@douyinfe/semi-ui';
 
 // Context
 import { UserContext } from '../../context/User';
@@ -60,9 +60,12 @@ import {
 import ChatArea from '../../components/playground/ChatArea';
 import FloatingButtons from '../../components/playground/FloatingButtons';
 import { PlaygroundProvider } from '../../contexts/PlaygroundContext';
+import type { ChatRenderProps } from '../../types/playground-pages';
+import type { FileItem } from '@douyinfe/semi-ui/lib/es/upload';
+import { isPlaygroundRecord } from '../../types/playground-pages';
 
 // 生成头像
-const generateAvatarDataUrl = (username) => {
+const generateAvatarDataUrl = (username?: string): string => {
   if (!username) {
     return 'https://lf3-static.bytednsdoc.com/obj/eden-cn/ptlz_zlp/ljhwZthlaukjlkulzlp/docs-icon.png';
   }
@@ -94,7 +97,6 @@ const Playground = () => {
     showSettings,
     models,
     groups,
-    status,
     message,
     debugData,
     activeDebugTab,
@@ -110,7 +112,6 @@ const Playground = () => {
     setShowSettings,
     setModels,
     setGroups,
-    setStatus,
     setMessage,
     setDebugData,
     setActiveDebugTab,
@@ -163,8 +164,15 @@ const Playground = () => {
   // 角色信息
   const roleInfo = {
     user: {
-      name: userState?.user?.username || 'User',
-      avatar: generateAvatarDataUrl(userState?.user?.username),
+      name:
+        typeof userState.user?.username === 'string' && userState.user.username
+          ? userState.user.username
+          : 'User',
+      avatar: generateAvatarDataUrl(
+        typeof userState.user?.username === 'string'
+          ? userState.user.username
+          : undefined,
+      ),
     },
     assistant: {
       name: 'Assistant',
@@ -190,22 +198,21 @@ const Playground = () => {
       // 如果是自定义请求体模式且有自定义内容，直接返回解析后的自定义请求体
       if (customRequestMode && customRequestBody && customRequestBody.trim()) {
         try {
-          return JSON.parse(customRequestBody);
+          const payload: unknown = JSON.parse(customRequestBody);
+          return payload;
         } catch (parseError) {
           console.warn('自定义请求体JSON解析失败，回退到默认预览:', parseError);
         }
       }
 
       // 默认预览逻辑
-      let messages = [...message];
+      const messages = [...message];
 
       // 如果存在用户消息
-      if (
-        !(
-          messages.length === 0 ||
-          messages.every((msg) => msg.role !== MESSAGE_ROLES.USER)
-        )
-      ) {
+      if (!(
+        messages.length === 0 ||
+        messages.every((msg) => msg.role !== MESSAGE_ROLES.USER)
+      )) {
         // 处理最后一个用户消息的图片
         for (let i = messages.length - 1; i >= 0; i--) {
           if (messages[i].role === MESSAGE_ROLES.USER) {
@@ -236,7 +243,7 @@ const Playground = () => {
   }, [inputs, parameterEnabled, message, customRequestMode, customRequestBody]);
 
   // 发送消息
-  function onMessageSend(content, attachment) {
+  function onMessageSend(content: string, attachment?: FileItem[]): void {
     console.log('attachment: ', attachment);
 
     // 创建用户消息和加载消息
@@ -246,13 +253,17 @@ const Playground = () => {
     // 如果是自定义请求体模式
     if (customRequestMode && customRequestBody) {
       try {
-        const customPayload = JSON.parse(customRequestBody);
+        const customPayload: unknown = JSON.parse(customRequestBody);
 
         setMessage((prevMessage) => {
           const newMessages = [...prevMessage, userMessage, loadingMessage];
 
           // 发送自定义请求体
-          sendRequest(customPayload, customPayload.stream !== false);
+          sendRequest(
+            customPayload,
+            !isPlaygroundRecord(customPayload) ||
+              customPayload.stream !== false,
+          );
 
           // 发送消息后保存，传入新消息列表
           setTimeout(() => saveMessagesImmediately(newMessages), 0);
@@ -307,7 +318,7 @@ const Playground = () => {
 
   // 切换推理展开状态
   const toggleReasoningExpansion = useCallback(
-    (messageId) => {
+    (messageId: string) => {
       setMessage((prevMessages) =>
         prevMessages.map((msg) =>
           msg.id === messageId && msg.role === MESSAGE_ROLES.ASSISTANT
@@ -321,7 +332,7 @@ const Playground = () => {
 
   // 渲染函数
   const renderCustomChatContent = useCallback(
-    ({ message, className }) => {
+    ({ message, className }: ChatRenderProps) => {
       const isCurrentlyEditing = editingMessageId === message.id;
 
       return (
@@ -350,7 +361,7 @@ const Playground = () => {
   );
 
   const renderChatBoxAction = useCallback(
-    (props) => {
+    (props: ChatRenderProps) => {
       const { message: currentMessage } = props;
       const isAnyMessageGenerating = message.some(
         (msg) => msg.status === 'loading' || msg.status === 'incomplete',
@@ -439,7 +450,7 @@ const Playground = () => {
 
   // 处理粘贴图片
   const handlePasteImage = useCallback(
-    (base64Data) => {
+    (base64Data: string) => {
       if (!inputs.imageEnabled) {
         return;
       }
@@ -471,7 +482,7 @@ const Playground = () => {
                   : 'relative z-[1] w-80 h-[calc(100vh-66px)]'
               }
             `}
-              width={isMobile ? '100%' : 320}
+              {...{ width: isMobile ? '100%' : 320 }}
             >
               <OptimizedSettingsPanel
                 inputs={inputs}

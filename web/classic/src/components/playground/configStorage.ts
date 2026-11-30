@@ -22,6 +22,17 @@ import {
   DEFAULT_CONFIG,
 } from '../../constants/playground.constants';
 import { getUserIdFromLocalStorage } from '../../helpers';
+import type { ClassicMessage } from '../../types/playground-message';
+import type {
+  ImportedPlaygroundConfig,
+  PlaygroundConfigSnapshot,
+} from '../../types/playground-pages';
+import {
+  isClassicMessages,
+  isPlaygroundRecord,
+  parsePlaygroundConfig,
+  playgroundErrorMessage,
+} from '../../types/playground-pages';
 
 const MESSAGES_STORAGE_KEY = 'playground_messages';
 
@@ -30,7 +41,7 @@ const MESSAGES_STORAGE_KEY = 'playground_messages';
  * 避免换账号后看到上一个人的对话（上游 06dd76a9d 同款处理）；未登录返回
  * null，此时读写一律跳过。
  */
-function getStorageKey(key) {
+function getStorageKey(key: string): string | null {
   localStorage.removeItem(STORAGE_KEYS.CONFIG);
   localStorage.removeItem(MESSAGES_STORAGE_KEY);
   const userId = Number(getUserIdFromLocalStorage());
@@ -44,7 +55,7 @@ function getStorageKey(key) {
  * 保存配置到 localStorage
  * @param {Object} config - 要保存的配置对象
  */
-export const saveConfig = (config) => {
+export const saveConfig = (config: PlaygroundConfigSnapshot): void => {
   try {
     const configToSave = {
       ...config,
@@ -62,7 +73,7 @@ export const saveConfig = (config) => {
  * 保存消息到 localStorage
  * @param {Array} messages - 要保存的消息数组
  */
-export const saveMessages = (messages) => {
+export const saveMessages = (messages: ClassicMessage[]): void => {
   try {
     const messagesToSave = {
       messages,
@@ -80,14 +91,18 @@ export const saveMessages = (messages) => {
  * 从 localStorage 加载配置
  * @returns {Object} 配置对象，如果不存在则返回默认配置
  */
-export const loadConfig = () => {
+export const loadConfig = (): PlaygroundConfigSnapshot => {
   try {
     const storageKey = getStorageKey(STORAGE_KEYS.CONFIG);
     if (!storageKey) return DEFAULT_CONFIG;
     const savedConfig = localStorage.getItem(storageKey);
     if (savedConfig) {
-      const parsedConfig = JSON.parse(savedConfig);
-      const parsedMaxTokens = parseInt(parsedConfig?.inputs?.max_tokens, 10);
+      const rawConfig: unknown = JSON.parse(savedConfig);
+      const parsedConfig = parsePlaygroundConfig(rawConfig);
+      const parsedMaxTokens = parseInt(
+        String(parsedConfig.inputs?.max_tokens),
+        10,
+      );
 
       const mergedConfig = {
         inputs: {
@@ -128,8 +143,11 @@ export const loadMessages = () => {
     if (!storageKey) return null;
     const savedMessages = localStorage.getItem(storageKey);
     if (savedMessages) {
-      const parsedMessages = JSON.parse(savedMessages);
-      return parsedMessages.messages || null;
+      const parsedMessages: unknown = JSON.parse(savedMessages);
+      return isPlaygroundRecord(parsedMessages) &&
+        isClassicMessages(parsedMessages.messages)
+        ? parsedMessages.messages
+        : null;
     }
   } catch (error) {
     console.error('加载消息失败:', error);
@@ -180,14 +198,17 @@ export const hasStoredConfig = () => {
  * 获取配置的最后保存时间
  * @returns {string|null} 最后保存时间的 ISO 字符串
  */
-export const getConfigTimestamp = () => {
+export const getConfigTimestamp = (): string | null => {
   try {
     const storageKey = getStorageKey(STORAGE_KEYS.CONFIG);
-    if (!storageKey) return DEFAULT_CONFIG;
+    if (!storageKey) return null;
     const savedConfig = localStorage.getItem(storageKey);
     if (savedConfig) {
-      const parsedConfig = JSON.parse(savedConfig);
-      return parsedConfig.timestamp || null;
+      const parsedConfig: unknown = JSON.parse(savedConfig);
+      return isPlaygroundRecord(parsedConfig) &&
+        typeof parsedConfig.timestamp === 'string'
+        ? parsedConfig.timestamp || null
+        : null;
     }
   } catch (error) {
     console.error('获取配置时间戳失败:', error);
@@ -200,7 +221,10 @@ export const getConfigTimestamp = () => {
  * @param {Object} config - 要导出的配置
  * @param {Array} messages - 要导出的消息
  */
-export const exportConfig = (config, messages = null) => {
+export const exportConfig = (
+  config: PlaygroundConfigSnapshot,
+  messages: ClassicMessage[] | null = null,
+): void => {
   try {
     const configToExport = {
       ...config,
@@ -228,13 +252,16 @@ export const exportConfig = (config, messages = null) => {
  * @param {File} file - 包含配置的 JSON 文件
  * @returns {Promise<Object>} 导入的配置对象
  */
-export const importConfig = (file) => {
+export const importConfig = (file: File): Promise<ImportedPlaygroundConfig> => {
   return new Promise((resolve, reject) => {
     try {
       const reader = new FileReader();
-      reader.onload = (e) => {
+      reader.onload = () => {
         try {
-          const importedConfig = JSON.parse(e.target.result);
+          if (typeof reader.result !== 'string')
+            throw new Error('配置文件格式无效');
+          const rawConfig: unknown = JSON.parse(reader.result);
+          const importedConfig = parsePlaygroundConfig(rawConfig);
 
           if (importedConfig.inputs && importedConfig.parameterEnabled) {
             // 如果导入的配置包含消息，也一起导入
@@ -250,13 +277,17 @@ export const importConfig = (file) => {
             reject(new Error('配置文件格式无效'));
           }
         } catch (parseError) {
-          reject(new Error('解析配置文件失败: ' + parseError.message));
+          reject(
+            new Error(
+              '解析配置文件失败: ' + playgroundErrorMessage(parseError),
+            ),
+          );
         }
       };
       reader.onerror = () => reject(new Error('读取文件失败'));
       reader.readAsText(file);
     } catch (error) {
-      reject(new Error('导入配置失败: ' + error.message));
+      reject(new Error('导入配置失败: ' + playgroundErrorMessage(error)));
     }
   });
 };

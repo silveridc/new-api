@@ -32,19 +32,40 @@ import {
   processIncompleteThinkTags,
 } from '../../helpers';
 import { ensureAuthHeaders } from '../../helpers/authSession';
+import type {
+  ClassicMessage,
+  DebugTab,
+  MessageStatus,
+} from '../../types/playground-message';
+import type {
+  PlaygroundDebugData,
+  SaveMessages,
+  StateSetter,
+  StreamSourceRef,
+} from '../../types/playground-pages';
+import {
+  chatCompletionView,
+  isPlaygroundRecord,
+  playgroundErrorMessage,
+} from '../../types/playground-pages';
+
+class PlaygroundRequestError extends Error {
+  errorCode: string | number | null = null;
+  errorType: string | null = null;
+}
 
 export const useApiRequest = (
-  setMessage,
-  setDebugData,
-  setActiveDebugTab,
-  sseSourceRef,
-  saveMessages,
+  setMessage: StateSetter<ClassicMessage[]>,
+  setDebugData: StateSetter<PlaygroundDebugData>,
+  setActiveDebugTab: StateSetter<DebugTab>,
+  sseSourceRef: StreamSourceRef,
+  saveMessages: SaveMessages,
 ) => {
   const { t } = useTranslation();
 
   // 处理消息自动关闭逻辑的公共函数
   const applyAutoCollapseLogic = useCallback(
-    (message, isThinkingComplete = true) => {
+    (message: ClassicMessage, isThinkingComplete = true) => {
       const shouldAutoCollapse =
         isThinkingComplete && !message.hasAutoCollapsed;
       return {
@@ -60,7 +81,7 @@ export const useApiRequest = (
 
   // 流式消息更新
   const streamMessageUpdate = useCallback(
-    (textChunk, type) => {
+    (textChunk: string, type: 'reasoning' | 'content') => {
       setMessage((prevMessage) => {
         const lastMessage = prevMessage[prevMessage.length - 1];
         if (!lastMessage) return prevMessage;
@@ -84,11 +105,11 @@ export const useApiRequest = (
               isThinkingComplete: false,
             };
           } else if (type === 'content') {
-            const shouldCollapseReasoning =
-              !lastMessage.content && lastMessage.reasoningContent;
-            const newContent = (lastMessage.content || '') + textChunk;
+            const newContent =
+              (typeof lastMessage.content === 'string'
+                ? lastMessage.content
+                : '') + textChunk;
 
-            let shouldCollapseFromThinkTag = false;
             let thinkingCompleteFromTags = lastMessage.isThinkingComplete;
 
             if (
@@ -102,7 +123,6 @@ export const useApiRequest = (
                 thinkCloseMatches &&
                 thinkCloseMatches.length >= thinkMatches.length
               ) {
-                shouldCollapseFromThinkTag = true;
                 thinkingCompleteFromTags = true; // think标签闭合也标记思考完成
               }
             }
@@ -115,7 +135,7 @@ export const useApiRequest = (
 
             const autoCollapseState = applyAutoCollapseLogic(
               lastMessage,
-              isThinkingComplete,
+              Boolean(isThinkingComplete),
             );
 
             newMessage = {
@@ -137,9 +157,10 @@ export const useApiRequest = (
 
   // 完成消息
   const completeMessage = useCallback(
-    (status = MESSAGE_STATUS.COMPLETE) => {
+    (status: MessageStatus = MESSAGE_STATUS.COMPLETE) => {
       setMessage((prevMessage) => {
         const lastMessage = prevMessage[prevMessage.length - 1];
+        if (!lastMessage) return prevMessage;
         if (
           lastMessage.status === MESSAGE_STATUS.COMPLETE ||
           lastMessage.status === MESSAGE_STATUS.ERROR
@@ -149,7 +170,7 @@ export const useApiRequest = (
 
         const autoCollapseState = applyAutoCollapseLogic(lastMessage, true);
 
-        const updatedMessages = [
+        const updatedMessages: ClassicMessage[] = [
           ...prevMessage.slice(0, -1),
           {
             ...lastMessage,
@@ -174,7 +195,12 @@ export const useApiRequest = (
 
   // 非流式请求
   const handleNonStreamRequest = useCallback(
-    async (payload) => {
+    async (payload: unknown) => {
+      const userId = getUserIdFromLocalStorage();
+      const userHeader =
+        typeof userId === 'number' || typeof userId === 'string'
+          ? String(userId)
+          : '-1';
       setDebugData((prev) => ({
         ...prev,
         request: payload,
@@ -190,7 +216,7 @@ export const useApiRequest = (
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'New-Api-User': getUserIdFromLocalStorage(),
+            'New-Api-User': userHeader,
             // 裸 fetch 不经过 API 客户端，需手动附带访问令牌（带过期前刷新）
             ...(await ensureAuthHeaders()),
           },
@@ -199,14 +225,12 @@ export const useApiRequest = (
 
         if (!response.ok) {
           let errorBody = '';
-          let parsedError = null;
+          let parsedError: ReturnType<typeof chatCompletionView>['error'];
           try {
             errorBody = await response.text();
-            const errorJson = JSON.parse(errorBody);
-            if (errorJson?.error) {
-              parsedError = errorJson.error;
-            }
-          } catch (e) {
+            const errorJson: unknown = JSON.parse(errorBody);
+            parsedError = chatCompletionView(errorJson).error;
+          } catch {
             if (!errorBody) {
               errorBody = '无法读取错误响应体';
             }
@@ -225,7 +249,7 @@ export const useApiRequest = (
           }));
           setActiveDebugTab(DEBUG_TABS.RESPONSE);
 
-          const err = new Error(
+          const err = new PlaygroundRequestError(
             parsedError?.message ||
               `HTTP error! status: ${response.status}, body: ${errorBody}`,
           );
@@ -234,7 +258,8 @@ export const useApiRequest = (
           throw err;
         }
 
-        const data = await response.json();
+        const data: unknown = await response.json();
+        const view = chatCompletionView(data);
 
         setDebugData((prev) => ({
           ...prev,
@@ -242,15 +267,18 @@ export const useApiRequest = (
         }));
         setActiveDebugTab(DEBUG_TABS.RESPONSE);
 
-        if (data.choices?.[0]) {
-          const choice = data.choices[0];
-          let content = choice.message?.content || '';
-          let reasoningContent =
+        if (view.choices?.[0]) {
+          const choice = view.choices[0];
+          const content = choice.message?.content || '';
+          const reasoningContent =
             choice.message?.reasoning_content ||
             choice.message?.reasoning ||
             '';
 
-          const processed = processThinkTags(content, reasoningContent);
+          const processed =
+            typeof content === 'string'
+              ? processThinkTags(content, reasoningContent)
+              : { content, reasoningContent };
 
           setMessage((prevMessage) => {
             const newMessages = [...prevMessage];
@@ -290,8 +318,11 @@ export const useApiRequest = (
 
             newMessages[newMessages.length - 1] = {
               ...lastMessage,
-              content: t('请求发生错误: ') + error.message,
-              errorCode: error.errorCode || null,
+              content: t('请求发生错误: ') + playgroundErrorMessage(error),
+              errorCode:
+                error instanceof PlaygroundRequestError
+                  ? error.errorCode || null
+                  : null,
               status: MESSAGE_STATUS.ERROR,
               ...autoCollapseState,
             };
@@ -305,7 +336,12 @@ export const useApiRequest = (
 
   // SSE请求
   const handleSSE = useCallback(
-    async (payload) => {
+    async (payload: unknown) => {
+      const userId = getUserIdFromLocalStorage();
+      const userHeader =
+        typeof userId === 'number' || typeof userId === 'string'
+          ? String(userId)
+          : '-1';
       setDebugData((prev) => ({
         ...prev,
         request: payload,
@@ -322,7 +358,7 @@ export const useApiRequest = (
       const source = new SSE(API_ENDPOINTS.CHAT_COMPLETIONS, {
         headers: {
           'Content-Type': 'application/json',
-          'New-Api-User': getUserIdFromLocalStorage(),
+          'New-Api-User': userHeader,
           ...authHeaders,
         },
         method: 'POST',
@@ -335,8 +371,11 @@ export const useApiRequest = (
       let hasReceivedFirstResponse = false;
       let isStreamComplete = false; // 添加标志位跟踪流是否正常完成
 
-      source.addEventListener('message', (e) => {
-        if (e.data === '[DONE]') {
+      source.addEventListener('message', (event: unknown) => {
+        if (!isPlaygroundRecord(event) || typeof event.data !== 'string')
+          return;
+        const data = event.data;
+        if (data === '[DONE]') {
           isStreamComplete = true; // 标记流正常完成
           source.close();
           sseSourceRef.current = null;
@@ -351,8 +390,9 @@ export const useApiRequest = (
         }
 
         try {
-          const payload = JSON.parse(e.data);
-          responseData += e.data + '\n';
+          const rawPayload: unknown = JSON.parse(data);
+          const payload = chatCompletionView(rawPayload);
+          responseData += data + '\n';
 
           if (!hasReceivedFirstResponse) {
             setActiveDebugTab(DEBUG_TABS.RESPONSE);
@@ -362,7 +402,7 @@ export const useApiRequest = (
           // 新增：将 SSE 消息添加到数组
           setDebugData((prev) => ({
             ...prev,
-            sseMessages: [...(prev.sseMessages || []), e.data],
+            sseMessages: [...(prev.sseMessages || []), data],
           }));
 
           const delta = payload.choices?.[0]?.delta;
@@ -373,18 +413,18 @@ export const useApiRequest = (
             if (delta.reasoning) {
               streamMessageUpdate(delta.reasoning, 'reasoning');
             }
-            if (delta.content) {
+            if (typeof delta.content === 'string' && delta.content) {
               streamMessageUpdate(delta.content, 'content');
             }
           }
         } catch (error) {
           console.error('Failed to parse SSE message:', error);
-          const errorInfo = `解析错误: ${error.message}`;
+          const errorInfo = `解析错误: ${playgroundErrorMessage(error)}`;
 
           setDebugData((prev) => ({
             ...prev,
             response: responseData + `\n\nError: ${errorInfo}`,
-            sseMessages: [...(prev.sseMessages || []), e.data], // 即使解析失败也保存原始数据
+            sseMessages: [...(prev.sseMessages || []), data], // 即使解析失败也保存原始数据
             isStreaming: false,
           }));
           setActiveDebugTab(DEBUG_TABS.RESPONSE);
@@ -394,27 +434,34 @@ export const useApiRequest = (
         }
       });
 
-      source.addEventListener('error', (e) => {
+      source.addEventListener('error', (event: unknown) => {
+        const data =
+          isPlaygroundRecord(event) && typeof event.data === 'string'
+            ? event.data
+            : '';
         // 只有在流没有正常完成且连接状态异常时才处理错误
         if (!isStreamComplete && source.readyState !== 2) {
-          console.error('SSE Error:', e);
-          let errorMessage = e.data || t('请求发生错误');
-          let errorCode = null;
+          console.error('SSE Error:', data);
+          let errorMessage = data || t('请求发生错误');
+          let errorCode: string | number | null = null;
 
-          if (e.data) {
+          if (data) {
             try {
-              const errorJson = JSON.parse(e.data);
-              if (errorJson?.error) {
-                errorMessage = errorJson.error.message || errorMessage;
-                errorCode = errorJson.error.code || null;
+              const errorJson: unknown = JSON.parse(data);
+              const error = chatCompletionView(errorJson).error;
+              if (error) {
+                errorMessage = error.message || errorMessage;
+                errorCode = error.code || null;
               }
-            } catch (_) {
+            } catch {
               // not JSON, use raw data as error message
             }
           }
 
-          const errorInfo = handleApiError(new Error(errorMessage));
-          errorInfo.readyState = source.readyState;
+          const errorInfo = {
+            ...handleApiError(new Error(errorMessage)),
+            readyState: source.readyState,
+          };
 
           setDebugData((prev) => ({
             ...prev,
@@ -428,10 +475,17 @@ export const useApiRequest = (
           setMessage((prevMessage) => {
             const newMessages = [...prevMessage];
             const lastMessage = newMessages[newMessages.length - 1];
-            if (lastMessage && lastMessage.status !== MESSAGE_STATUS.COMPLETE && lastMessage.status !== MESSAGE_STATUS.ERROR) {
+            if (
+              lastMessage &&
+              lastMessage.status !== MESSAGE_STATUS.COMPLETE &&
+              lastMessage.status !== MESSAGE_STATUS.ERROR
+            ) {
               newMessages[newMessages.length - 1] = {
                 ...lastMessage,
-                content: (lastMessage.content || '') + errorMessage,
+                content:
+                  (typeof lastMessage.content === 'string'
+                    ? lastMessage.content
+                    : '') + errorMessage,
                 errorCode: errorCode,
                 status: MESSAGE_STATUS.ERROR,
               };
@@ -443,17 +497,23 @@ export const useApiRequest = (
         }
       });
 
-      source.addEventListener('readystatechange', (e) => {
+      source.addEventListener('readystatechange', (event: unknown) => {
+        if (!isPlaygroundRecord(event) || typeof event.readyState !== 'number')
+          return;
         // 检查 HTTP 状态错误，但避免与正常关闭重复处理
+        const sourceStatus: unknown =
+          'status' in source ? source.status : undefined;
         if (
-          e.readyState >= 2 &&
-          source.status !== undefined &&
-          source.status !== 200 &&
+          event.readyState >= 2 &&
+          typeof sourceStatus === 'number' &&
+          sourceStatus !== 200 &&
           !isStreamComplete
         ) {
-          const errorInfo = handleApiError(new Error('HTTP状态错误'));
-          errorInfo.status = source.status;
-          errorInfo.readyState = source.readyState;
+          const errorInfo = {
+            ...handleApiError(new Error('HTTP状态错误')),
+            status: sourceStatus,
+            readyState: source.readyState,
+          };
 
           setDebugData((prev) => ({
             ...prev,
@@ -514,14 +574,20 @@ export const useApiRequest = (
         lastMessage.status === MESSAGE_STATUS.LOADING ||
         lastMessage.status === MESSAGE_STATUS.INCOMPLETE
       ) {
-        const processed = processIncompleteThinkTags(
-          lastMessage.content || '',
-          lastMessage.reasoningContent || '',
-        );
+        const processed =
+          typeof lastMessage.content === 'string'
+            ? processIncompleteThinkTags(
+                lastMessage.content,
+                lastMessage.reasoningContent || '',
+              )
+            : {
+                content: lastMessage.content,
+                reasoningContent: lastMessage.reasoningContent || '',
+              };
 
         const autoCollapseState = applyAutoCollapseLogic(lastMessage, true);
 
-        const updatedMessages = [
+        const updatedMessages: ClassicMessage[] = [
           ...prevMessage.slice(0, -1),
           {
             ...lastMessage,
@@ -543,11 +609,11 @@ export const useApiRequest = (
 
   // 发送请求
   const sendRequest = useCallback(
-    (payload, isStream) => {
+    (payload: unknown, isStream: boolean) => {
       if (isStream) {
-        handleSSE(payload);
+        void handleSSE(payload);
       } else {
-        handleNonStreamRequest(payload);
+        void handleNonStreamRequest(payload);
       }
     },
     [handleSSE, handleNonStreamRequest],

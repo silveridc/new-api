@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useState, useEffect } from 'react';
+import type { CustomRequestEditorProps } from '../../types/playground-pages';
+import { playgroundErrorMessage } from '../../types/playground-pages';
 import {
   TextArea,
   Typography,
@@ -34,7 +36,7 @@ const CustomRequestEditor = ({
   onCustomRequestModeChange,
   onCustomRequestBodyChange,
   defaultPayload,
-}) => {
+}: CustomRequestEditorProps) => {
   const { t } = useTranslation();
   const [isValid, setIsValid] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -68,7 +70,7 @@ const CustomRequestEditor = ({
   }, [customRequestBody]);
 
   // 验证JSON格式
-  const validateJson = (value) => {
+  const validateJson = (value: string) => {
     if (!value.trim()) {
       setIsValid(true);
       setErrorMessage('');
@@ -82,19 +84,19 @@ const CustomRequestEditor = ({
       return true;
     } catch (error) {
       setIsValid(false);
-      setErrorMessage(`${t('JSON格式错误')}: ${error.message}`);
+      setErrorMessage(`${t('JSON格式错误')}: ${playgroundErrorMessage(error)}`);
       return false;
     }
   };
 
-  const handleValueChange = (value) => {
+  const handleValueChange = (value: string) => {
     setLocalValue(value);
     validateJson(value);
     // 始终保存用户输入，让预览逻辑处理JSON解析错误
     onCustomRequestBodyChange(value);
   };
 
-  const handleModeToggle = (enabled) => {
+  const handleModeToggle = (enabled: boolean) => {
     onCustomRequestModeChange(enabled);
     if (enabled && defaultPayload) {
       const defaultJson = JSON.stringify(defaultPayload, null, 2);
@@ -105,13 +107,13 @@ const CustomRequestEditor = ({
 
   const formatJson = () => {
     try {
-      const parsed = JSON.parse(localValue);
+      const parsed: unknown = JSON.parse(localValue);
       const formatted = JSON.stringify(parsed, null, 2);
       setLocalValue(formatted);
       onCustomRequestBodyChange(formatted);
       setIsValid(true);
       setErrorMessage('');
-    } catch (error) {
+    } catch {
       // 如果格式化失败，保持原样
     }
   };

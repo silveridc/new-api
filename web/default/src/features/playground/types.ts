@@ -65,7 +65,14 @@ export interface ContentPart {
   }
 }
 
-export interface ChatCompletionRequest {
+// The transport accepts custom upstream fields without treating them as chat UI messages.
+export interface PlaygroundRequest {
+  model: string
+  messages: readonly unknown[]
+  stream: boolean
+}
+
+export interface ChatCompletionRequest extends PlaygroundRequest {
   model: string
   group?: string
   messages: ChatCompletionMessage[]

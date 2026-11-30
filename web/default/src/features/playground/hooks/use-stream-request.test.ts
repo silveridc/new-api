@@ -197,3 +197,30 @@ describe('latest-wins stream request coordination', () => {
     expect(updates).toEqual(['current'])
   })
 })
+
+test('captures current raw frames and ignores frames after stop or completion', async () => {
+  const sources: FakeStreamSource[] = []
+  const frames: string[] = []
+  const controller = createStreamRequestController({
+    getHeaders: async () => ({}),
+    createSource: () => {
+      const source = new FakeStreamSource()
+      sources.push(source)
+      return source
+    },
+    setStreaming: () => undefined,
+  })
+  const callbacks = {
+    ...noopCallbacks,
+    onFrame: (data: string) => frames.push(data),
+  }
+  const chunk = JSON.stringify({ choices: [{ delta: { content: 'hi' } }] })
+  await controller.send(payload, callbacks)
+  sources[0]?.emit('message', chunk)
+  controller.stop()
+  sources[0]?.emit('message', 'stale')
+  await controller.send(payload, callbacks)
+  sources[1]?.emit('message', '[DONE]')
+  sources[1]?.emit('message', 'stale')
+  expect(frames).toEqual([chunk, '[DONE]'])
+})

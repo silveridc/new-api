@@ -39,6 +39,9 @@ import type { Message, PlaygroundConfig, ParameterEnabled } from '../types'
 import { useStreamRequest } from './use-stream-request'
 
 interface UseChatHandlerOptions {
+  onRequest?: (payload: ReturnType<typeof buildChatCompletionPayload>) => void
+  onResponse?: (value: unknown) => void
+  onFrame?: (data: string) => void
   config: PlaygroundConfig
   parameterEnabled: ParameterEnabled
   onMessageUpdate: (updater: (prev: Message[]) => Message[]) => void
@@ -71,6 +74,9 @@ export function useChatHandler({
   config,
   parameterEnabled,
   onMessageUpdate,
+  onRequest,
+  onResponse,
+  onFrame,
 }: UseChatHandlerOptions) {
   const { t } = useTranslation()
   const { sendStreamRequest, stopStream, isStreaming } = useStreamRequest()
@@ -226,6 +232,7 @@ export function useChatHandler({
       flushStreamUpdates(generation)
       setIsRequesting(false)
       const displayError = getDisplayError(error)
+      onResponse?.({ error: displayError, code: errorCode })
       handleServerError(new Error(displayError))
       const errorTitle = t(ERROR_MESSAGES.API_REQUEST_ERROR)
       onMessageUpdate((prev) => {
@@ -238,7 +245,7 @@ export function useChatHandler({
         )
       })
     },
-    [flushStreamUpdates, getDisplayError, onMessageUpdate, t]
+    [flushStreamUpdates, getDisplayError, onMessageUpdate, onResponse, t]
   )
 
   // Send streaming chat request
@@ -255,17 +262,21 @@ export function useChatHandler({
         config,
         parameterEnabled
       )
+      onRequest?.(payload)
       void sendStreamRequest(
         payload,
         (type, chunk) => handleStreamUpdate(generation, type, chunk),
         () => handleStreamComplete(generation),
-        (error, errorCode) => handleStreamError(generation, error, errorCode)
+        (error, errorCode) => handleStreamError(generation, error, errorCode),
+        onFrame
       )
     },
     [
       config,
       parameterEnabled,
       sendStreamRequest,
+      onRequest,
+      onFrame,
       discardPendingStreamUpdates,
       handleStreamUpdate,
       handleStreamComplete,
@@ -290,6 +301,7 @@ export function useChatHandler({
       abortControllerRef.current?.abort()
       abortControllerRef.current = abortController
 
+      onRequest?.(payload)
       try {
         setIsRequesting(true)
         const response = await sendChatCompletion(
@@ -303,6 +315,7 @@ export function useChatHandler({
           return
         }
 
+        onResponse?.(response)
         if (!hasChatCompletionChoice(response)) {
           handleStreamError(generation, ERROR_MESSAGES.API_REQUEST_ERROR)
           return
@@ -340,6 +353,8 @@ export function useChatHandler({
       config,
       parameterEnabled,
       stopStream,
+      onRequest,
+      onResponse,
       discardPendingStreamUpdates,
       onMessageUpdate,
       handleStreamError,

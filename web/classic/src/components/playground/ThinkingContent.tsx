@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useEffect, useRef } from 'react';
+import type { ThinkingContentProps } from '../../types/playground-pages';
 import { Typography } from '@douyinfe/semi-ui';
 import LazyMarkdownRenderer from '../common/markdown/LazyMarkdownRenderer';
 import { ChevronRight, ChevronUp, Brain, Loader2 } from 'lucide-react';
@@ -29,9 +30,9 @@ const ThinkingContent = ({
   thinkingSource,
   styleState,
   onToggleReasoningExpansion,
-}) => {
+}: ThinkingContentProps) => {
   const { t } = useTranslation();
-  const scrollRef = useRef(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastContentRef = useRef('');
 
   const isThinkingStatus =

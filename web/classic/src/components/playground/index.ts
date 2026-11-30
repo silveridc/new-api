@@ -28,9 +28,30 @@ export { default as ParameterControl } from './ParameterControl';
 export { default as ImageUrlInput } from './ImageUrlInput';
 export { default as FloatingButtons } from './FloatingButtons';
 export { default as ConfigManager } from './ConfigManager';
+export { default as CodeViewer } from './CodeViewer';
+export { default as CustomRequestEditor } from './CustomRequestEditor';
+export { default as ThinkingContent } from './ThinkingContent';
+export {
+  OptimizedSettingsPanel,
+  OptimizedDebugPanel,
+  OptimizedMessageContent,
+  OptimizedMessageActions,
+} from './OptimizedComponents';
+export type {
+  ChatAreaProps,
+  DebugPanelProps,
+  MessageContentProps,
+  MessageActionsProps,
+  SettingsPanelProps,
+  ParameterControlProps,
+  PlaygroundConfigSnapshot,
+} from '../../types/playground-pages';
 
 export {
   saveConfig,
+  saveMessages,
+  loadMessages,
+  clearMessages,
   loadConfig,
   clearConfig,
   hasStoredConfig,

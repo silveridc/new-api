@@ -21,17 +21,18 @@ import React, { useRef, useEffect, useCallback } from 'react';
 import { Toast } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
 import { usePlayground } from '../../contexts/PlaygroundContext';
+import type { RenderInputAreaProps } from '@douyinfe/semi-ui/lib/es/chat/interface';
+import type { StyledChatNodeProps } from '../../types/playground-pages';
 
-const CustomInputRender = (props) => {
+const CustomInputRender = (props: RenderInputAreaProps) => {
   const { t } = useTranslation();
   const { onPasteImage, imageEnabled } = usePlayground();
-  const { detailProps } = props;
-  const { clearContextNode, uploadNode, inputNode, sendNode, onClick } =
-    detailProps;
-  const containerRef = useRef(null);
+  const { clearContextNode, inputNode, sendNode, onClick } =
+    props.detailProps || {};
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   const handlePaste = useCallback(
-    async (e) => {
+    (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
 
@@ -53,8 +54,9 @@ const CustomInputRender = (props) => {
               }
 
               const reader = new FileReader();
-              reader.onload = (event) => {
-                const base64 = event.target.result;
+              reader.onload = () => {
+                const base64 = reader.result;
+                if (typeof base64 !== 'string') return;
 
                 if (onPasteImage) {
                   onPasteImage(base64);
@@ -103,7 +105,9 @@ const CustomInputRender = (props) => {
   }, [handlePaste]);
 
   // 清空按钮
-  const styledClearNode = clearContextNode
+  const styledClearNode = React.isValidElement<StyledChatNodeProps>(
+    clearContextNode,
+  )
     ? React.cloneElement(clearContextNode, {
         className: `!rounded-full !bg-gray-100 hover:!bg-red-500 hover:!text-white flex-shrink-0 transition-all ${clearContextNode.props.className || ''}`,
         style: {
@@ -120,26 +124,28 @@ const CustomInputRender = (props) => {
     : null;
 
   // 发送按钮
-  const styledSendNode = React.cloneElement(sendNode, {
-    className: `!rounded-full !bg-purple-500 hover:!bg-purple-600 flex-shrink-0 transition-all ${sendNode.props.className || ''}`,
-    style: {
-      ...sendNode.props.style,
-      width: '32px',
-      height: '32px',
-      minWidth: '32px',
-      padding: 0,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-  });
+  const styledSendNode = React.isValidElement<StyledChatNodeProps>(sendNode)
+    ? React.cloneElement(sendNode, {
+        className: `!rounded-full !bg-purple-500 hover:!bg-purple-600 flex-shrink-0 transition-all ${sendNode.props.className || ''}`,
+        style: {
+          ...sendNode.props.style,
+          width: '32px',
+          height: '32px',
+          minWidth: '32px',
+          padding: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
+      })
+    : sendNode;
 
   return (
     <div className='p-2 sm:p-4' ref={containerRef}>
       <div
         className='flex items-center gap-2 sm:gap-3 p-2 bg-gray-50 rounded-xl sm:rounded-2xl shadow-sm hover:shadow-md transition-shadow'
         style={{ border: '1px solid var(--semi-color-border)' }}
-        onClick={onClick}
+        onClick={(event) => onClick?.(event.nativeEvent)}
         title={t('支持 Ctrl+V 粘贴图片')}
       >
         {/* 清空对话按钮 - 左边 */}

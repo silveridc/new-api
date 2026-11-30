@@ -18,9 +18,24 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useState, useCallback, useRef, useEffect } from 'react';
+import type { Chat } from '@douyinfe/semi-ui';
+import type { SSE } from 'sse.js';
+import type {
+  ClassicMessage,
+  DebugTab,
+  GroupOption,
+  ModelOption,
+  ParameterEnabled,
+  PlaygroundInputs,
+} from '../../types/playground-message';
+import type {
+  ConfigCallbacks,
+  InputChange,
+  PlaygroundDebugData,
+  SaveMessages,
+} from '../../types/playground-pages';
 import { useTranslation } from 'react-i18next';
 import {
-  DEFAULT_MESSAGES,
   getDefaultMessages,
   DEFAULT_CONFIG,
   DEBUG_TABS,
@@ -63,10 +78,10 @@ export const usePlaygroundState = () => {
   });
 
   // 基础配置状态
-  const [inputs, setInputs] = useState(
+  const [inputs, setInputs] = useState<PlaygroundInputs>(
     savedConfig.inputs || DEFAULT_CONFIG.inputs,
   );
-  const [parameterEnabled, setParameterEnabled] = useState(
+  const [parameterEnabled, setParameterEnabled] = useState<ParameterEnabled>(
     savedConfig.parameterEnabled || DEFAULT_CONFIG.parameterEnabled,
   );
   const [showDebugPanel, setShowDebugPanel] = useState(
@@ -81,12 +96,12 @@ export const usePlaygroundState = () => {
 
   // UI状态
   const [showSettings, setShowSettings] = useState(false);
-  const [models, setModels] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [status, setStatus] = useState({});
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [groups, setGroups] = useState<GroupOption[]>([]);
+  const [status, setStatus] = useState<Record<string, unknown>>({});
 
   // 消息相关状态 - 使用加载的消息或默认消息初始化
-  const [message, setMessage] = useState(
+  const [message, setMessage] = useState<ClassicMessage[]>(
     () => initialMessages || getDefaultMessages(t),
   );
 
@@ -99,40 +114,46 @@ export const usePlaygroundState = () => {
   }, [t, initialMessages]); // 当语言改变时
 
   // 调试状态
-  const [debugData, setDebugData] = useState({
+  const [debugData, setDebugData] = useState<PlaygroundDebugData>({
     request: null,
     response: null,
     timestamp: null,
     previewRequest: null,
     previewTimestamp: null,
   });
-  const [activeDebugTab, setActiveDebugTab] = useState(DEBUG_TABS.PREVIEW);
-  const [previewPayload, setPreviewPayload] = useState(null);
+  const [activeDebugTab, setActiveDebugTab] = useState<DebugTab>(
+    DEBUG_TABS.PREVIEW,
+  );
+  const [previewPayload, setPreviewPayload] = useState<unknown>(null);
 
   // 编辑状态
-  const [editingMessageId, setEditingMessageId] = useState(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
 
   // Refs
-  const sseSourceRef = useRef(null);
-  const chatRef = useRef(null);
-  const saveConfigTimeoutRef = useRef(null);
-  const saveMessagesTimeoutRef = useRef(null);
+  const sseSourceRef = useRef<SSE | null>(null);
+  const chatRef = useRef<Chat | null>(null);
+  const saveConfigTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   // 配置更新函数
-  const handleInputChange = useCallback((name, value) => {
+  const handleInputChange = useCallback<InputChange>((name, value) => {
     setInputs((prev) => ({ ...prev, [name]: value }));
   }, []);
 
-  const handleParameterToggle = useCallback((paramName) => {
-    setParameterEnabled((prev) => ({
-      ...prev,
-      [paramName]: !prev[paramName],
-    }));
-  }, []);
+  const handleParameterToggle = useCallback(
+    (paramName: keyof ParameterEnabled) => {
+      setParameterEnabled((prev) => ({
+        ...prev,
+        [paramName]: !prev[paramName],
+      }));
+    },
+    [],
+  );
 
   // 消息保存函数 - 改为立即保存，可以接受参数
-  const saveMessagesImmediately = useCallback(
+  const saveMessagesImmediately = useCallback<SaveMessages>(
     (messagesToSave) => {
       // 如果提供了参数，使用参数；否则使用当前状态
       saveMessages(messagesToSave || message);
@@ -165,55 +186,62 @@ export const usePlaygroundState = () => {
   ]);
 
   // 配置导入/重置
-  const handleConfigImport = useCallback((importedConfig) => {
-    if (importedConfig.inputs) {
-      const parsedMaxTokens = parseInt(importedConfig.inputs.max_tokens, 10);
-      setInputs((prev) => ({
-        ...prev,
-        ...importedConfig.inputs,
-        max_tokens: Number.isNaN(parsedMaxTokens)
-          ? importedConfig.inputs.max_tokens
-          : parsedMaxTokens,
-      }));
-    }
-    if (importedConfig.parameterEnabled) {
-      setParameterEnabled((prev) => ({
-        ...prev,
-        ...importedConfig.parameterEnabled,
-      }));
-    }
-    if (typeof importedConfig.showDebugPanel === 'boolean') {
-      setShowDebugPanel(importedConfig.showDebugPanel);
-    }
-    if (importedConfig.customRequestMode) {
-      setCustomRequestMode(importedConfig.customRequestMode);
-    }
-    if (importedConfig.customRequestBody) {
-      setCustomRequestBody(importedConfig.customRequestBody);
-    }
-    // 如果导入的配置包含消息，也恢复消息
-    if (importedConfig.messages && Array.isArray(importedConfig.messages)) {
-      setMessage(importedConfig.messages);
-    }
-  }, []);
+  const handleConfigImport = useCallback<ConfigCallbacks['onConfigImport']>(
+    (importedConfig) => {
+      if (importedConfig.inputs) {
+        const importedInputs = importedConfig.inputs;
+        const parsedMaxTokens = parseInt(String(importedInputs.max_tokens), 10);
+        setInputs((prev) => ({
+          ...prev,
+          ...importedInputs,
+          max_tokens: Number.isNaN(parsedMaxTokens)
+            ? importedInputs.max_tokens
+            : parsedMaxTokens,
+        }));
+      }
+      if (importedConfig.parameterEnabled) {
+        setParameterEnabled((prev) => ({
+          ...prev,
+          ...importedConfig.parameterEnabled,
+        }));
+      }
+      if (typeof importedConfig.showDebugPanel === 'boolean') {
+        setShowDebugPanel(importedConfig.showDebugPanel);
+      }
+      if (importedConfig.customRequestMode) {
+        setCustomRequestMode(importedConfig.customRequestMode);
+      }
+      if (importedConfig.customRequestBody) {
+        setCustomRequestBody(importedConfig.customRequestBody);
+      }
+      // 如果导入的配置包含消息，也恢复消息
+      if (importedConfig.messages && Array.isArray(importedConfig.messages)) {
+        setMessage(importedConfig.messages);
+      }
+    },
+    [],
+  );
 
-  const handleConfigReset = useCallback((options = {}) => {
-    const { resetMessages = false } = options;
+  const handleConfigReset = useCallback<ConfigCallbacks['onConfigReset']>(
+    (options = {}) => {
+      const { resetMessages = false } = options;
 
-    setInputs(DEFAULT_CONFIG.inputs);
-    setParameterEnabled(DEFAULT_CONFIG.parameterEnabled);
-    setShowDebugPanel(DEFAULT_CONFIG.showDebugPanel);
-    setCustomRequestMode(DEFAULT_CONFIG.customRequestMode);
-    setCustomRequestBody(DEFAULT_CONFIG.customRequestBody);
+      setInputs(DEFAULT_CONFIG.inputs);
+      setParameterEnabled(DEFAULT_CONFIG.parameterEnabled);
+      setShowDebugPanel(DEFAULT_CONFIG.showDebugPanel);
+      setCustomRequestMode(DEFAULT_CONFIG.customRequestMode);
+      setCustomRequestBody(DEFAULT_CONFIG.customRequestBody);
 
-    // 只有在明确指定时才重置消息
-    if (resetMessages) {
-      setMessage([]);
-      setTimeout(() => {
-        setMessage(getDefaultMessages(t));
-      }, 0);
-    }
-  }, []);
+      // 只有在明确指定时才重置消息
+      if (resetMessages) {
+        setMessage([]);
+        setTimeout(() => {
+          setMessage(getDefaultMessages(t));
+        }, 0);
+      }
+    },
+    [t],
+  );
 
   // 清理定时器
   useEffect(() => {
@@ -233,12 +261,18 @@ export const usePlaygroundState = () => {
       lastMsg.status === MESSAGE_STATUS.LOADING ||
       lastMsg.status === MESSAGE_STATUS.INCOMPLETE
     ) {
-      const processed = processIncompleteThinkTags(
-        lastMsg.content || '',
-        lastMsg.reasoningContent || '',
-      );
+      const processed =
+        typeof lastMsg.content === 'string'
+          ? processIncompleteThinkTags(
+              lastMsg.content,
+              lastMsg.reasoningContent || '',
+            )
+          : {
+              content: lastMsg.content,
+              reasoningContent: lastMsg.reasoningContent || '',
+            };
 
-      const fixedLastMsg = {
+      const fixedLastMsg: ClassicMessage = {
         ...lastMsg,
         status: MESSAGE_STATUS.COMPLETE,
         content: processed.content,

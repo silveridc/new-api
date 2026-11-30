@@ -18,6 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useRef } from 'react';
+import type { ChangeEvent, ComponentProps } from 'react';
+import type { ConfigManagerProps } from '../../types/playground-pages';
+import { playgroundErrorMessage } from '../../types/playground-pages';
 import { Button, Typography, Toast, Modal, Dropdown } from '@douyinfe/semi-ui';
 import { Download, Upload, RotateCcw, Settings2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -35,9 +38,9 @@ const ConfigManager = ({
   onConfigReset,
   styleState,
   messages,
-}) => {
+}: ConfigManagerProps) => {
   const { t } = useTranslation();
-  const fileInputRef = useRef(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleExport = () => {
     try {
@@ -58,7 +61,7 @@ const ConfigManager = ({
       });
     } catch (error) {
       Toast.error({
-        content: t('导出配置失败: ') + error.message,
+        content: t('导出配置失败: ') + playgroundErrorMessage(error),
         duration: 3,
       });
     }
@@ -68,8 +71,8 @@ const ConfigManager = ({
     fileInputRef.current?.click();
   };
 
-  const handleFileChange = async (event) => {
-    const file = event.target.files[0];
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
 
     try {
@@ -90,7 +93,7 @@ const ConfigManager = ({
       });
     } catch (error) {
       Toast.error({
-        content: t('导入配置失败: ') + error.message,
+        content: t('导入配置失败: ') + playgroundErrorMessage(error),
         duration: 3,
       });
     } finally {
@@ -155,7 +158,7 @@ const ConfigManager = ({
     return t('暂无保存的配置');
   };
 
-  const dropdownItems = [
+  const dropdownItems: ComponentProps<typeof Dropdown>['menu'] = [
     {
       node: 'item',
       name: 'export',
@@ -217,7 +220,9 @@ const ConfigManager = ({
           ref={fileInputRef}
           type='file'
           accept='.json'
-          onChange={handleFileChange}
+          onChange={(event) => {
+            void handleFileChange(event);
+          }}
           style={{ display: 'none' }}
         />
       </>
@@ -271,7 +276,9 @@ const ConfigManager = ({
         ref={fileInputRef}
         type='file'
         accept='.json'
-        onChange={handleFileChange}
+        onChange={(event) => {
+          void handleFileChange(event);
+        }}
         style={{ display: 'none' }}
       />
     </div>

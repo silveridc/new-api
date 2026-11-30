@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { MessageActionsProps } from '../../types/playground-pages';
 import { Button, Tooltip } from '@douyinfe/semi-ui';
 import { RefreshCw, Copy, Trash2, UserCheck, Edit } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -32,7 +33,7 @@ const MessageActions = ({
   onMessageEdit,
   isAnyMessageGenerating = false,
   isEditing = false,
-}) => {
+}: MessageActionsProps) => {
   const { t } = useTranslation();
 
   const isLoading =
@@ -90,7 +91,7 @@ const MessageActions = ({
             type='tertiary'
             size='small'
             icon={<Edit size={styleState.isMobile ? 12 : 14} />}
-            onClick={() => !shouldDisableActions && onMessageEdit(message)}
+            onClick={() => !shouldDisableActions && onMessageEdit?.(message)}
             disabled={shouldDisableActions}
             className={`!rounded-full ${shouldDisableActions ? '!text-gray-300 !cursor-not-allowed' : '!text-gray-400 hover:!text-yellow-600 hover:!bg-yellow-50'} ${styleState.isMobile ? '!w-6 !h-6' : '!w-7 !h-7'} !p-0 transition-all`}
             aria-label={t('编辑')}

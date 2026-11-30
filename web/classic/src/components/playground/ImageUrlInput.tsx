@@ -18,9 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { ImageUrlInputProps } from '../../types/playground-pages';
 import { Input, Typography, Button, Switch } from '@douyinfe/semi-ui';
 import { IconFile } from '@douyinfe/semi-icons';
-import { FileText, Plus, X, Image } from 'lucide-react';
+import { Plus, X, Image } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 const ImageUrlInput = ({
@@ -29,20 +30,20 @@ const ImageUrlInput = ({
   onImageUrlsChange,
   onImageEnabledChange,
   disabled = false,
-}) => {
+}: ImageUrlInputProps) => {
   const { t } = useTranslation();
   const handleAddImageUrl = () => {
     const newUrls = [...imageUrls, ''];
     onImageUrlsChange(newUrls);
   };
 
-  const handleUpdateImageUrl = (index, value) => {
+  const handleUpdateImageUrl = (index: number, value: string) => {
     const newUrls = [...imageUrls];
     newUrls[index] = value;
     onImageUrlsChange(newUrls);
   };
 
-  const handleRemoveImageUrl = (index) => {
+  const handleRemoveImageUrl = (index: number) => {
     const newUrls = imageUrls.filter((_, i) => i !== index);
     onImageUrlsChange(newUrls);
   };

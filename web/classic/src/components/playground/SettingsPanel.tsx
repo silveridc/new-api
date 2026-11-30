@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { SettingsPanelProps } from '../../types/playground-pages';
 import { Card, Select, Typography, Button, Switch } from '@douyinfe/semi-ui';
 import { Sparkles, Users, ToggleLeft, X, Settings } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -45,7 +46,7 @@ const SettingsPanel = ({
   onCustomRequestBodyChange,
   previewPayload,
   messages,
-}) => {
+}: SettingsPanelProps) => {
   const { t } = useTranslation();
 
   const currentConfig = {
@@ -128,14 +129,18 @@ const SettingsPanel = ({
           </div>
           <Select
             placeholder={t('请选择分组')}
-            name='group'
-            required
-            selection
+            {...{
+              name: 'group',
+              required: true,
+              selection: true,
+              autoComplete: 'new-password',
+            }}
             filter={selectFilter}
             autoClearSearchValue={false}
-            onChange={(value) => onInputChange('group', value)}
+            onChange={(value) => {
+              if (typeof value === 'string') onInputChange('group', value);
+            }}
             value={inputs.group}
-            autoComplete='new-password'
             optionList={groups}
             renderOptionItem={renderGroupOption}
             style={{ width: '100%' }}
@@ -160,14 +165,18 @@ const SettingsPanel = ({
           </div>
           <Select
             placeholder={t('请选择模型')}
-            name='model'
-            required
-            selection
+            {...{
+              name: 'model',
+              required: true,
+              selection: true,
+              autoComplete: 'new-password',
+            }}
             filter={selectFilter}
             autoClearSearchValue={false}
-            onChange={(value) => onInputChange('model', value)}
+            onChange={(value) => {
+              if (typeof value === 'string') onInputChange('model', value);
+            }}
             value={inputs.model}
-            autoComplete='new-password'
             optionList={models}
             style={{ width: '100%' }}
             dropdownStyle={{ width: '100%', maxWidth: '100%' }}

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { ParameterControlProps } from '../../types/playground-pages';
 import {
   Input,
   InputNumber,
@@ -44,7 +45,7 @@ const ParameterControl = ({
   onInputChange,
   onParameterToggle,
   disabled = false,
-}) => {
+}: ParameterControlProps) => {
   const { t } = useTranslation();
 
   return (
@@ -87,7 +88,9 @@ const ParameterControl = ({
           min={0.1}
           max={1}
           value={inputs.temperature}
-          onChange={(value) => onInputChange('temperature', value)}
+          onChange={(value) => {
+            if (typeof value === 'number') onInputChange('temperature', value);
+          }}
           className='mt-2'
           disabled={!parameterEnabled.temperature || disabled}
         />
@@ -127,7 +130,9 @@ const ParameterControl = ({
           min={0.1}
           max={1}
           value={inputs.top_p}
-          onChange={(value) => onInputChange('top_p', value)}
+          onChange={(value) => {
+            if (typeof value === 'number') onInputChange('top_p', value);
+          }}
           className='mt-2'
           disabled={!parameterEnabled.top_p || disabled}
         />
@@ -171,7 +176,10 @@ const ParameterControl = ({
           min={-2}
           max={2}
           value={inputs.frequency_penalty}
-          onChange={(value) => onInputChange('frequency_penalty', value)}
+          onChange={(value) => {
+            if (typeof value === 'number')
+              onInputChange('frequency_penalty', value);
+          }}
           className='mt-2'
           disabled={!parameterEnabled.frequency_penalty || disabled}
         />
@@ -215,7 +223,10 @@ const ParameterControl = ({
           min={-2}
           max={2}
           value={inputs.presence_penalty}
-          onChange={(value) => onInputChange('presence_penalty', value)}
+          onChange={(value) => {
+            if (typeof value === 'number')
+              onInputChange('presence_penalty', value);
+          }}
           className='mt-2'
           disabled={!parameterEnabled.presence_penalty || disabled}
         />
@@ -251,7 +262,7 @@ const ParameterControl = ({
         <InputNumber
           placeholder='MaxTokens'
           name='max_tokens'
-          value={inputs.max_tokens}
+          value={inputs.max_tokens ?? undefined}
           onNumberChange={(value) => onInputChange('max_tokens', value)}
           min={0}
           precision={0}

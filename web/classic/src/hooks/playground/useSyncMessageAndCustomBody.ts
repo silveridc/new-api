@@ -19,22 +19,31 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { useCallback, useRef } from 'react';
 import { MESSAGE_ROLES } from '../../constants/playground.constants';
+import type {
+  ClassicMessage,
+  PlaygroundInputs,
+} from '../../types/playground-message';
+import type { StateSetter } from '../../types/playground-pages';
+import {
+  isMessageContent,
+  isPlaygroundRecord,
+} from '../../types/playground-pages';
 
 export const useSyncMessageAndCustomBody = (
-  customRequestMode,
-  customRequestBody,
-  message,
-  inputs,
-  setCustomRequestBody,
-  setMessage,
-  debouncedSaveConfig,
+  customRequestMode: boolean,
+  customRequestBody: string,
+  message: ClassicMessage[],
+  inputs: PlaygroundInputs,
+  setCustomRequestBody: StateSetter<string>,
+  setMessage: StateSetter<ClassicMessage[]>,
+  debouncedSaveConfig: () => void,
 ) => {
   const isUpdatingFromMessage = useRef(false);
   const isUpdatingFromCustomBody = useRef(false);
   const lastMessageHash = useRef('');
   const lastCustomBodyHash = useRef('');
 
-  const getMessageHash = useCallback((messages) => {
+  const getMessageHash = useCallback((messages: ClassicMessage[]) => {
     return JSON.stringify(
       messages.map((msg) => ({
         id: msg.id,
@@ -44,10 +53,12 @@ export const useSyncMessageAndCustomBody = (
     );
   }, []);
 
-  const getCustomBodyHash = useCallback((customBody) => {
+  const getCustomBodyHash = useCallback((customBody: string) => {
     try {
-      const parsed = JSON.parse(customBody);
-      return JSON.stringify(parsed.messages || []);
+      const parsed: unknown = JSON.parse(customBody);
+      return JSON.stringify(
+        isPlaygroundRecord(parsed) ? parsed.messages || [] : [],
+      );
     } catch {
       return '';
     }
@@ -61,10 +72,13 @@ export const useSyncMessageAndCustomBody = (
 
     try {
       isUpdatingFromMessage.current = true;
-      let customPayload;
+      let customPayload: Record<string, unknown>;
 
       try {
-        customPayload = JSON.parse(customRequestBody || '{}');
+        const parsed: unknown = JSON.parse(customRequestBody || '{}');
+        if (!isPlaygroundRecord(parsed))
+          throw new Error('Invalid custom request body');
+        customPayload = parsed;
       } catch {
         customPayload = {
           model: inputs.model || 'gpt-4o',
@@ -111,19 +125,40 @@ export const useSyncMessageAndCustomBody = (
 
     try {
       isUpdatingFromCustomBody.current = true;
-      const customPayload = JSON.parse(customRequestBody || '{}');
+      const customPayload: unknown = JSON.parse(customRequestBody || '{}');
 
-      if (customPayload.messages && Array.isArray(customPayload.messages)) {
-        const newMessages = customPayload.messages.map((msg, index) => ({
-          id: msg.id || (index + 1).toString(),
-          role: msg.role || MESSAGE_ROLES.USER,
-          content: msg.content || '',
-          createAt: Date.now(),
-          ...(msg.role === MESSAGE_ROLES.ASSISTANT && {
-            reasoningContent: msg.reasoningContent || '',
-            isReasoningExpanded: false,
-          }),
-        }));
+      if (
+        isPlaygroundRecord(customPayload) &&
+        Array.isArray(customPayload.messages)
+      ) {
+        const sourceMessages: unknown[] = customPayload.messages;
+        const newMessages = sourceMessages.map((msg, index): ClassicMessage => {
+          if (
+            !isPlaygroundRecord(msg) ||
+            (msg.content && !isMessageContent(msg.content)) ||
+            (msg.role && typeof msg.role !== 'string')
+          )
+            throw new Error('Invalid custom request message');
+          return {
+            id:
+              typeof msg.id === 'string' && msg.id
+                ? msg.id
+                : (index + 1).toString(),
+            role:
+              typeof msg.role === 'string' && msg.role
+                ? msg.role
+                : MESSAGE_ROLES.USER,
+            content: isMessageContent(msg.content) ? msg.content : '',
+            createAt: Date.now(),
+            ...(msg.role === MESSAGE_ROLES.ASSISTANT && {
+              reasoningContent:
+                typeof msg.reasoningContent === 'string'
+                  ? msg.reasoningContent
+                  : '',
+              isReasoningExpanded: false,
+            }),
+          };
+        });
 
         setMessage(newMessages);
         lastCustomBodyHash.current = currentCustomBodyHash;

@@ -22,6 +22,9 @@ import { Card, Chat, Typography, Button } from '@douyinfe/semi-ui';
 import { MessageSquare, Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import CustomInputRender from './CustomInputRender';
+import type { RenderInputAreaProps } from '@douyinfe/semi-ui/lib/es/chat/interface';
+import type { ChatAreaProps } from '../../types/playground-pages';
+import { isClassicMessage } from '../../types/playground-pages';
 
 const ChatArea = ({
   chatRef,
@@ -39,10 +42,10 @@ const ChatArea = ({
   onToggleDebugPanel,
   renderCustomChatContent,
   renderChatBoxAction,
-}) => {
+}: ChatAreaProps) => {
   const { t } = useTranslation();
 
-  const renderInputArea = React.useCallback((props) => {
+  const renderInputArea = React.useCallback((props?: RenderInputAreaProps) => {
     return <CustomInputRender {...props} />;
   }, []);
 
@@ -98,8 +101,20 @@ const ChatArea = ({
         <Chat
           ref={chatRef}
           chatBoxRenderConfig={{
-            renderChatBoxContent: renderCustomChatContent,
-            renderChatBoxAction: renderChatBoxAction,
+            renderChatBoxContent: (props) =>
+              isClassicMessage(props.message)
+                ? renderCustomChatContent({
+                    message: props.message,
+                    className: props.className,
+                  })
+                : null,
+            renderChatBoxAction: (props) =>
+              isClassicMessage(props.message)
+                ? renderChatBoxAction({
+                    message: props.message,
+                    className: props.className,
+                  })
+                : null,
             renderChatBoxTitle: () => null,
           }}
           renderInputArea={renderInputArea}
@@ -111,9 +126,15 @@ const ChatArea = ({
           }}
           chats={message}
           onMessageSend={onMessageSend}
-          onMessageCopy={onMessageCopy}
-          onMessageReset={onMessageReset}
-          onMessageDelete={onMessageDelete}
+          onMessageCopy={(target) => {
+            if (isClassicMessage(target)) onMessageCopy(target);
+          }}
+          onMessageReset={(target) => {
+            if (isClassicMessage(target)) onMessageReset(target);
+          }}
+          onMessageDelete={(target) => {
+            if (isClassicMessage(target)) onMessageDelete(target);
+          }}
           showClearContext
           showStopGenerate
           onStopGenerator={onStopGenerator}

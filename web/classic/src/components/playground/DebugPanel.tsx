@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useState, useEffect } from 'react';
+import type { ComponentProps } from 'react';
+import type { DebugPanelProps } from '../../types/playground-pages';
 import {
   Card,
   Typography,
@@ -38,7 +40,7 @@ const DebugPanel = ({
   styleState,
   onCloseDebugPanel,
   customRequestMode,
-}) => {
+}: DebugPanelProps) => {
   const { t } = useTranslation();
 
   const [activeKey, setActiveKey] = useState(activeDebugTab);
@@ -47,12 +49,17 @@ const DebugPanel = ({
     setActiveKey(activeDebugTab);
   }, [activeDebugTab]);
 
-  const handleTabChange = (key) => {
+  const handleTabChange = (key: string) => {
+    if (key !== 'preview' && key !== 'request' && key !== 'response') return;
     setActiveKey(key);
     onActiveDebugTabChange(key);
   };
 
-  const renderArrow = (items, pos, handleArrowClick, defaultNode) => {
+  const renderArrow: NonNullable<ComponentProps<typeof Tabs>['renderArrow']> = (
+    items,
+    pos,
+    handleArrowClick,
+  ) => {
     const style = {
       width: 32,
       height: 32,

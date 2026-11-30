@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import type { FloatingButtonsProps } from '../../types/playground-pages';
 import { Button } from '@douyinfe/semi-ui';
 import { Settings, Eye, EyeOff } from 'lucide-react';
 
@@ -27,7 +28,7 @@ const FloatingButtons = ({
   showDebugPanel,
   onToggleSettings,
   onToggleDebugPanel,
-}) => {
+}: FloatingButtonsProps) => {
   if (!styleState.isMobile) return null;
 
   return (

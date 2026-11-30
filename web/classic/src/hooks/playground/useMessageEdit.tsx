@@ -18,6 +18,16 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useCallback, useState, useRef } from 'react';
+import type {
+  ClassicMessage,
+  ParameterEnabled,
+  PlaygroundInputs,
+} from '../../types/playground-message';
+import type {
+  SaveMessages,
+  SendPlaygroundRequest,
+  StateSetter,
+} from '../../types/playground-pages';
 import { Toast, Modal } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
 import {
@@ -28,18 +38,18 @@ import {
 import { MESSAGE_ROLES } from '../../constants/playground.constants';
 
 export const useMessageEdit = (
-  setMessage,
-  inputs,
-  parameterEnabled,
-  sendRequest,
-  saveMessages,
+  setMessage: StateSetter<ClassicMessage[]>,
+  inputs: PlaygroundInputs,
+  parameterEnabled: ParameterEnabled,
+  sendRequest: SendPlaygroundRequest,
+  saveMessages: SaveMessages,
 ) => {
   const { t } = useTranslation();
-  const [editingMessageId, setEditingMessageId] = useState(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
-  const editingMessageRef = useRef(null);
+  const editingMessageRef = useRef<ClassicMessage | null>(null);
 
-  const handleMessageEdit = useCallback((targetMessage) => {
+  const handleMessageEdit = useCallback((targetMessage: ClassicMessage) => {
     const editableContent = getTextContent(targetMessage);
     setEditingMessageId(targetMessage.id);
     editingMessageRef.current = targetMessage;

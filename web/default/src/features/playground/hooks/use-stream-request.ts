@@ -29,7 +29,7 @@ import {
   parseStreamErrorDetails,
   parseStreamMessageUpdates,
 } from '../lib'
-import type { ChatCompletionRequest } from '../types'
+import type { PlaygroundRequest } from '../types'
 
 interface StreamEventSource {
   readyState?: number
@@ -42,6 +42,7 @@ interface StreamEventSource {
 }
 
 interface StreamRequestCallbacks {
+  onFrame?: (data: string) => void
   onUpdate: (type: 'reasoning' | 'content', chunk: string) => void
   onComplete: () => void
   onError: (error: string, errorCode?: string) => void
@@ -50,7 +51,7 @@ interface StreamRequestCallbacks {
 interface StreamRequestControllerRuntime {
   getHeaders: () => Promise<Record<string, string>>
   createSource: (
-    payload: ChatCompletionRequest,
+    payload: PlaygroundRequest,
     headers: Record<string, string>
   ) => StreamEventSource
   setStreaming: (streaming: boolean) => void
@@ -71,7 +72,7 @@ export function createStreamRequestController(
   }
 
   const send = async (
-    payload: ChatCompletionRequest,
+    payload: PlaygroundRequest,
     callbacks: StreamRequestCallbacks
   ) => {
     const requestGeneration = generation + 1
@@ -113,6 +114,7 @@ export function createStreamRequestController(
     nextSource.addEventListener('message', (event) => {
       if (!isCurrent() || completed) return
       const data = event.data ?? ''
+      callbacks.onFrame?.(data)
       if (isStreamDoneMessage(data)) {
         completed = true
         closeActiveSource(nextSource)
@@ -203,15 +205,17 @@ export function useStreamRequest() {
 
   const sendStreamRequest = useCallback(
     (
-      payload: ChatCompletionRequest,
+      payload: PlaygroundRequest,
       onUpdate: (type: 'reasoning' | 'content', chunk: string) => void,
       onComplete: () => void,
-      onError: (error: string, errorCode?: string) => void
+      onError: (error: string, errorCode?: string) => void,
+      onFrame?: (data: string) => void
     ) =>
       controllerRef.current?.send(payload, {
         onUpdate,
         onComplete,
         onError,
+        onFrame,
       }),
     []
   )

@@ -17,21 +17,28 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type {
+  PlaygroundConfig,
+  PlaygroundMessage,
+} from '../types/playground-message';
+
 export const MESSAGE_STATUS = {
   LOADING: 'loading',
   INCOMPLETE: 'incomplete',
   COMPLETE: 'complete',
   ERROR: 'error',
-};
+} as const;
 
 export const MESSAGE_ROLES = {
   USER: 'user',
   ASSISTANT: 'assistant',
   SYSTEM: 'system',
-};
+} as const;
 
 // 默认消息示例 - 使用函数生成以支持 i18n
-export const getDefaultMessages = (t) => [
+export const getDefaultMessages = (
+  t: (key: string) => string,
+): PlaygroundMessage[] => [
   {
     role: MESSAGE_ROLES.USER,
     id: '2',
@@ -49,7 +56,7 @@ export const getDefaultMessages = (t) => [
 ];
 
 // 保留旧的导出以保持向后兼容
-export const DEFAULT_MESSAGES = [
+export const DEFAULT_MESSAGES: PlaygroundMessage[] = [
   {
     role: MESSAGE_ROLES.USER,
     id: '2',
@@ -71,7 +78,7 @@ export const DEBUG_TABS = {
   PREVIEW: 'preview',
   REQUEST: 'request',
   RESPONSE: 'response',
-};
+} as const;
 
 // ========== API 相关常量 ==========
 export const API_ENDPOINTS = {
@@ -81,7 +88,7 @@ export const API_ENDPOINTS = {
 };
 
 // ========== 配置默认值 ==========
-export const DEFAULT_CONFIG = {
+export const DEFAULT_CONFIG: PlaygroundConfig = {
   inputs: {
     model: 'gpt-4o',
     group: '',

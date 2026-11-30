@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useRef, useEffect } from 'react';
+import type { MessageContent as MessageContentValue } from '../../types/playground-message';
+import type { MessageContentProps } from '../../types/playground-pages';
 import { Typography, TextArea, Button } from '@douyinfe/semi-ui';
 import LazyMarkdownRenderer from '../common/markdown/LazyMarkdownRenderer';
 import ThinkingContent from './ThinkingContent';
@@ -35,7 +37,7 @@ const MessageContent = ({
   onEditCancel,
   editValue,
   onEditValueChange,
-}) => {
+}: MessageContentProps) => {
   const { t } = useTranslation();
   const previousContentLengthRef = useRef(0);
   const lastContentRef = useRef('');
@@ -77,7 +79,10 @@ const MessageContent = ({
           >
             <div className='flex items-center gap-2'>
               <AlertTriangle size={16} className='text-orange-500 shrink-0' />
-              <Typography.Text strong className='!text-[var(--semi-color-text-0)]'>
+              <Typography.Text
+                strong
+                className='!text-[var(--semi-color-text-0)]'
+              >
                 {t('模型价格未配置')}
               </Typography.Text>
             </div>
@@ -93,7 +98,9 @@ const MessageContent = ({
                 theme='light'
                 type='warning'
                 icon={<Settings size={14} />}
-                onClick={() => window.open('/console/setting?tab=ratio', '_blank')}
+                onClick={() =>
+                  window.open('/console/setting?tab=ratio', '_blank')
+                }
               >
                 {t('前往设置')}
               </Button>
@@ -114,7 +121,7 @@ const MessageContent = ({
   let currentDisplayableFinalContent = '';
   let thinkingSource = null;
 
-  const getTextContent = (content) => {
+  const getTextContent = (content: MessageContentValue): string => {
     if (Array.isArray(content)) {
       const textItem = content.find((item) => item.type === 'text');
       return textItem && textItem.text && typeof textItem.text === 'string'
@@ -140,8 +147,8 @@ const MessageContent = ({
     if (baseContentForDisplay.includes('<think>')) {
       const thinkTagRegex = /<think>([\s\S]*?)<\/think>/g;
       let match;
-      let thoughtsFromPairedTags = [];
-      let replyParts = [];
+      const thoughtsFromPairedTags = [];
+      const replyParts = [];
       let lastIndex = 0;
 
       while ((match = thinkTagRegex.exec(baseContentForDisplay)) !== null) {
@@ -315,8 +322,10 @@ const MessageContent = ({
                           className='rounded-lg max-w-full h-auto shadow-sm border'
                           style={{ maxHeight: '300px' }}
                           onError={(e) => {
-                            e.target.style.display = 'none';
-                            e.target.nextSibling.style.display = 'block';
+                            e.currentTarget.style.display = 'none';
+                            const fallback = e.currentTarget.nextElementSibling;
+                            if (fallback instanceof HTMLElement)
+                              fallback.style.display = 'block';
                           }}
                         />
                         <div
