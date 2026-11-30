@@ -17,9 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Button, Form } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
+import { Button, Form } from '@douyinfe/semi-ui';
+import type { useChannelsData } from '../../../hooks/channels/useChannelsData';
+import { nullableSelectOptions } from '../../../lib/semi-select';
+import type { ChannelSearchValues } from '../../../types/channels';
+type Props = ReturnType<typeof useChannelsData>;
 
 const ChannelsFilters = ({
   setEditingChannel,
@@ -35,7 +38,7 @@ const ChannelsFilters = ({
   loading,
   searching,
   t,
-}) => {
+}: Props) => {
   return (
     <div className='flex flex-col md:flex-row justify-between items-center gap-2 w-full'>
       <div className='flex gap-2 w-full md:w-auto order-2 md:order-1'>
@@ -58,7 +61,9 @@ const ChannelsFilters = ({
           size='small'
           type='tertiary'
           className='w-full md:w-auto'
-          onClick={refresh}
+          onClick={() => {
+            void refresh();
+          }}
         >
           {t('刷新')}
         </Button>
@@ -74,10 +79,12 @@ const ChannelsFilters = ({
       </div>
 
       <div className='flex flex-col md:flex-row items-center gap-2 w-full md:w-auto order-1 md:order-2'>
-        <Form
+        <Form<ChannelSearchValues>
           initValues={formInitValues}
           getFormApi={(api) => setFormApi(api)}
-          onSubmit={() => searchChannels(enableTagMode)}
+          onSubmit={() => {
+            void searchChannels(enableTagMode);
+          }}
           allowEmpty={true}
           autoComplete='off'
           layout='horizontal'
@@ -110,17 +117,17 @@ const ChannelsFilters = ({
               size='small'
               field='searchGroup'
               placeholder={t('选择分组')}
-              optionList={[
+              optionList={nullableSelectOptions([
                 { label: t('选择分组'), value: null },
                 ...groupOptions,
-              ]}
+              ])}
               className='w-full'
               showClear
               pure
               onChange={() => {
                 // 延迟执行搜索，让表单值先更新
                 setTimeout(() => {
-                  searchChannels(enableTagMode);
+                  void searchChannels(enableTagMode);
                 }, 0);
               }}
             />
@@ -142,7 +149,7 @@ const ChannelsFilters = ({
                 formApi.reset();
                 // 重置后立即查询，使用setTimeout确保表单重置完成
                 setTimeout(() => {
-                  refresh();
+                  void refresh();
                 }, 100);
               }
             }}

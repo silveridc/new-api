@@ -17,9 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { useIsMobile } from '../../../../hooks/common/useIsMobile';
+import { legacyChannelIconSize } from '../../../../types/channels';
+import { serviceText } from '../../../../services/dto';
+import { IconSearch } from '@douyinfe/semi-icons';
+import {
+  IllustrationNoResult,
+  IllustrationNoResultDark,
+} from '@douyinfe/semi-illustrations';
 import {
   Collapse,
   Empty,
@@ -28,12 +32,23 @@ import {
   Radio,
   Typography,
 } from '@douyinfe/semi-ui';
-import {
-  IllustrationNoResult,
-  IllustrationNoResultDark,
-} from '@douyinfe/semi-illustrations';
-import { IconSearch } from '@douyinfe/semi-icons';
+import type { ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { getModelCategories } from '../../../../helpers/render';
+import { useIsMobile } from '../../../../hooks/common/useIsMobile';
+interface Props {
+  visible: boolean;
+  models?: string[];
+  selected?: string;
+  onConfirm?: (model: string) => void;
+  onCancel: () => void;
+}
+interface Category {
+  label: ReactNode;
+  icon: ReactNode;
+  models: string[];
+}
 
 const SingleModelSelectModal = ({
   visible,
@@ -41,11 +56,12 @@ const SingleModelSelectModal = ({
   selected = '',
   onConfirm,
   onCancel,
-}) => {
+}: Props) => {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
 
-  const normalizeModelName = (model) => String(model ?? '').trim();
+  const normalizeModelName = (model: unknown) =>
+    serviceText(model ?? '').trim();
   const normalizedModels = useMemo(() => {
     const list = Array.isArray(models) ? models : [];
     return Array.from(new Set(list.map(normalizeModelName).filter(Boolean)));
@@ -69,8 +85,8 @@ const SingleModelSelectModal = ({
 
   const modelsByCategory = useMemo(() => {
     const categories = getModelCategories(t);
-    const categorized = {};
-    const uncategorized = [];
+    const categorized: Record<string, Category> = {};
+    const uncategorized: string[] = [];
 
     filteredModels.forEach((model) => {
       let foundCategory = false;
@@ -130,7 +146,7 @@ const SingleModelSelectModal = ({
       centered
     >
       <Input
-        prefix={<IconSearch size={14} />}
+        prefix={<IconSearch {...legacyChannelIconSize(14)} />}
         placeholder={t('搜索模型')}
         value={keyword}
         onChange={(v) => setKeyword(v)}
@@ -153,8 +169,8 @@ const SingleModelSelectModal = ({
             style={{ width: '100%' }}
             value={selectedModel}
             onChange={(val) => {
-              const next = val && val.target ? val.target.value : val;
-              setSelectedModel(next);
+              const next: unknown = val && val.target ? val.target.value : val;
+              setSelectedModel(typeof next === 'string' ? next : String(next));
             }}
           >
             <Collapse

@@ -647,6 +647,7 @@ func refreshChannelRuntimeCache() {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
+					common.CapturePanic(context.Background(), r, "refresh_channel_cache")
 					common.SysLog(common.LogText("InitChannelCache panic: %v", r))
 				}
 			}()

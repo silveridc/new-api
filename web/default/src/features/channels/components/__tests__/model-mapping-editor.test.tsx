@@ -27,6 +27,19 @@ import zh from '@/i18n/locales/zh.json'
 
 import { ModelMappingEditor } from '../model-mapping-editor'
 
+test('empty model mappings use a solid rounded card and keep Add Mapping available', async () => {
+  render(<ModelMappingEditor value='' onChange={vi.fn()} />)
+  const card = screen.getByText(
+    'No model mappings configured. Click "Add Mapping" to get started.'
+  )
+  expect(card).toHaveClass('border-solid', 'rounded-xl')
+  expect(card).not.toHaveClass('border-dashed')
+  await userEvent.click(screen.getByRole('button', { name: 'Add Mapping' }))
+  expect(
+    screen.getByRole('combobox', { name: 'Request Model Name' })
+  ).toHaveFocus()
+})
+
 test('external mapping changes update the editor without emitting an edit', () => {
   const onChange = vi.fn()
   const view = render(

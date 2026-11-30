@@ -17,9 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Modal, Button, Checkbox } from '@douyinfe/semi-ui';
+import { Button, Checkbox, Modal } from '@douyinfe/semi-ui';
+import type { useChannelsData } from '../../../../hooks/channels/useChannelsData';
 import { getChannelsColumns } from '../ChannelsColumnDefs';
+type Props = ReturnType<typeof useChannelsData>;
 
 const ColumnSelectorModal = ({
   showColumnSelector,
@@ -46,7 +47,7 @@ const ColumnSelectorModal = ({
   refresh,
   activePage,
   channels,
-}) => {
+}: Props) => {
   // Get all columns for display in selector
   const allColumns = getChannelsColumns({
     t,
@@ -115,7 +116,9 @@ const ColumnSelectorModal = ({
                   handleColumnVisibilityChange(column.key, e.target.checked)
                 }
               >
-                {column.title}
+                {typeof column.title === 'function'
+                  ? column.title()
+                  : column.title}
               </Checkbox>
             </div>
           );

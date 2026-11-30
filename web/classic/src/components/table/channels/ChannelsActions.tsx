@@ -17,16 +17,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
 import {
   Button,
   Dropdown,
   Modal,
+  Select,
   Switch,
   Typography,
-  Select,
 } from '@douyinfe/semi-ui';
+import type { useChannelsData } from '../../../hooks/channels/useChannelsData';
 import CompactModeToggle from '../../common/ui/CompactModeToggle';
+type Props = ReturnType<typeof useChannelsData>;
 
 const ChannelsActions = ({
   enableBatchDelete,
@@ -57,7 +58,7 @@ const ChannelsActions = ({
   pageSize,
   setActivePage,
   t,
-}) => {
+}: Props) => {
   return (
     <div className='flex flex-col gap-2'>
       {/* 第一行：批量操作按钮 + 设置开关 */}
@@ -126,7 +127,7 @@ const ChannelsActions = ({
                           '进行该操作时，可能导致渠道访问错误，请仅在数据库出现问题时使用',
                         ),
                         onOk: () => fixChannelsAbilities(),
-                        size: 'sm',
+                        size: 'small',
                         centered: true,
                       });
                     }}
@@ -144,7 +145,7 @@ const ChannelsActions = ({
                         title: t('确定？'),
                         content: t('确定要更新所有已启用通道余额吗？'),
                         onOk: () => updateAllChannelsBalance(),
-                        size: 'sm',
+                        size: 'small',
                         centered: true,
                       });
                     }}
@@ -164,7 +165,7 @@ const ChannelsActions = ({
                           '确定要仅检测全部渠道上游模型更新吗？（不执行新增/删除）',
                         ),
                         onOk: () => detectAllUpstreamUpdates(),
-                        size: 'sm',
+                        size: 'small',
                         centered: true,
                       });
                     }}
@@ -184,7 +185,7 @@ const ChannelsActions = ({
                         title: t('确定？'),
                         content: t('确定要对全部渠道执行上游模型更新吗？'),
                         onOk: () => applyAllUpstreamUpdates(),
-                        size: 'sm',
+                        size: 'small',
                         centered: true,
                       });
                     }}
@@ -202,7 +203,7 @@ const ChannelsActions = ({
                         title: t('确定是否要删除禁用通道？'),
                         content: t('此修改将不可逆'),
                         onOk: () => deleteAllDisabledChannels(),
-                        size: 'sm',
+                        size: 'small',
                         centered: true,
                       });
                     }}
@@ -249,9 +250,9 @@ const ChannelsActions = ({
                   searchGroup === '' &&
                   searchModel === ''
                 ) {
-                  loadChannels(activePage, pageSize, v, enableTagMode);
+                  void loadChannels(activePage, pageSize, v, enableTagMode);
                 } else {
-                  searchChannels(
+                  void searchChannels(
                     enableTagMode,
                     activeTypeKey,
                     statusFilter,
@@ -289,7 +290,7 @@ const ChannelsActions = ({
                 localStorage.setItem('enable-tag-mode', v + '');
                 setEnableTagMode(v);
                 setActivePage(1);
-                loadChannels(1, pageSize, idSort, v);
+                void loadChannels(1, pageSize, idSort, v);
               }}
             />
           </div>
@@ -302,10 +303,11 @@ const ChannelsActions = ({
               size='small'
               value={statusFilter}
               onChange={(v) => {
+                if (typeof v !== 'string') return;
                 localStorage.setItem('channel-status-filter', v);
                 setStatusFilter(v);
                 setActivePage(1);
-                loadChannels(
+                void loadChannels(
                   1,
                   pageSize,
                   idSort,

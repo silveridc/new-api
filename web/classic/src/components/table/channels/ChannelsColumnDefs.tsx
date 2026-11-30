@@ -17,7 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import { serviceText } from '../../../services/dto';
+
+import {
+  IconAlertTriangle,
+  IconMore,
+  IconTreeTriangleDown,
+} from '@douyinfe/semi-icons';
 import {
   Button,
   Dropdown,
@@ -27,41 +33,94 @@ import {
   SplitButtonGroup,
   Tag,
   Tooltip,
-  Typography,
 } from '@douyinfe/semi-ui';
-import {
-  timestamp2string,
-  renderGroup,
-  renderQuota,
-  getChannelIcon,
-  renderQuotaWithAmount,
-  showSuccess,
-  showError,
-  showInfo,
-} from '../../../helpers';
+import type { DropDownMenuItem } from '@douyinfe/semi-ui/lib/es/dropdown';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { TFunction } from 'i18next';
+import type { MouseEvent } from 'react';
+import { FaRandom } from 'react-icons/fa';
 import {
   CHANNEL_OPTIONS,
   MODEL_FETCHABLE_CHANNEL_TYPES,
 } from '../../../constants';
-import { parseUpstreamUpdateMeta } from '../../../hooks/channels/upstreamUpdateUtils';
-import { openChannelQuotaModal } from './modals/ChannelQuotaModal';
 import {
-  IconTreeTriangleDown,
-  IconMore,
-  IconAlertTriangle,
-} from '@douyinfe/semi-icons';
-import { FaRandom } from 'react-icons/fa';
+  getChannelIcon,
+  renderGroup,
+  renderQuota,
+  renderQuotaWithAmount,
+  showError,
+  showInfo,
+  showSuccess,
+  timestamp2string,
+} from '../../../helpers';
+import { parseUpstreamUpdateMeta } from '../../../hooks/channels/upstreamUpdateUtils';
+import type { useChannelsData } from '../../../hooks/channels/useChannelsData';
+import type {
+  ChannelColumnKey,
+  ChannelInfo,
+  ChannelRow,
+  ChannelTableRow,
+  IonetChannelMetadata,
+} from '../../../types/channels';
+import {
+  isIonetMetadata,
+  isJsonObject,
+  parseChannelJson,
+} from '../../../types/channels';
+import { openChannelQuotaModal } from './modals/ChannelQuotaModal';
+type Data = ReturnType<typeof useChannelsData>;
+type RequiredKeys =
+  | 't'
+  | 'COLUMN_KEYS'
+  | 'updateChannelBalance'
+  | 'manageChannel'
+  | 'manageTag'
+  | 'submitTagEdit'
+  | 'testChannel'
+  | 'setCurrentTestChannel'
+  | 'setShowModelTestModal'
+  | 'setEditingChannel'
+  | 'setShowEdit'
+  | 'setShowEditTag'
+  | 'setEditingTag'
+  | 'copySelectedChannel'
+  | 'refresh'
+  | 'activePage'
+  | 'channels';
+type Props = Pick<Data, RequiredKeys> &
+  Partial<
+    Pick<
+      Data,
+      | 'checkOllamaVersion'
+      | 'setShowMultiKeyManageModal'
+      | 'setCurrentMultiKeyChannel'
+      | 'openUpstreamUpdateModal'
+      | 'detectChannelUpstreamUpdates'
+    >
+  >;
+type ChannelColumn = ColumnProps<ChannelTableRow> & { key: ChannelColumnKey };
 
 // Render functions
-const renderType = (type, record = {}, t) => {
+const renderType = (
+  type: number | undefined,
+  record: Partial<ChannelRow> = {},
+  t: TFunction,
+) => {
   const channelInfo = record?.channel_info;
-  let type2label = new Map();
+  const type2label: Record<
+    number,
+    {
+      value: number;
+      label: string;
+      color?: import('@douyinfe/semi-ui/lib/es/tag').TagProps['color'];
+    }
+  > = {};
   for (let i = 0; i < CHANNEL_OPTIONS.length; i++) {
     type2label[CHANNEL_OPTIONS[i].value] = CHANNEL_OPTIONS[i];
   }
   type2label[0] = { value: 0, label: t('未知类型'), color: 'grey' };
 
-  let icon = getChannelIcon(type);
+  let icon = getChannelIcon(type ?? 0);
 
   if (channelInfo?.is_multi_key) {
     icon =
@@ -79,19 +138,19 @@ const renderType = (type, record = {}, t) => {
   }
 
   const typeTag = (
-    <Tag color={type2label[type]?.color} shape='circle' prefixIcon={icon}>
-      {type2label[type]?.label}
+    <Tag color={type2label[type ?? 0]?.color} shape='circle' prefixIcon={icon}>
+      {type2label[type ?? 0]?.label}
     </Tag>
   );
 
-  let ionetMeta = null;
+  let ionetMeta: IonetChannelMetadata | null = null;
   if (record?.other_info) {
     try {
-      const parsed = JSON.parse(record.other_info);
-      if (parsed && typeof parsed === 'object' && parsed.source === 'ionet') {
+      const parsed = parseChannelJson(record.other_info);
+      if (isIonetMetadata(parsed)) {
         ionetMeta = parsed;
       }
-    } catch (error) {
+    } catch (_error) {
       // ignore invalid metadata
     }
   }
@@ -100,7 +159,7 @@ const renderType = (type, record = {}, t) => {
     return typeTag;
   }
 
-  const handleNavigate = (event) => {
+  const handleNavigate = (event: MouseEvent) => {
     event?.stopPropagation?.();
     if (!ionetMeta?.deployment_id) {
       return;
@@ -141,7 +200,7 @@ const renderType = (type, record = {}, t) => {
   );
 };
 
-const renderTagType = (t) => {
+const renderTagType = (t: TFunction) => {
   return (
     <Tag color='light-blue' shape='circle' type='light'>
       {t('标签聚合')}
@@ -149,10 +208,14 @@ const renderTagType = (t) => {
   );
 };
 
-const renderStatus = (status, channelInfo = undefined, t) => {
+const renderStatus = (
+  status: number | undefined,
+  channelInfo: ChannelInfo | undefined = undefined,
+  t: TFunction,
+) => {
   if (channelInfo) {
     if (channelInfo.is_multi_key) {
-      let keySize = channelInfo.multi_key_size;
+      const keySize = channelInfo.multi_key_size ?? 0;
       let enabledKeySize = keySize;
       if (channelInfo.multi_key_status_list) {
         enabledKeySize =
@@ -189,7 +252,12 @@ const renderStatus = (status, channelInfo = undefined, t) => {
   }
 };
 
-const renderMultiKeyStatus = (status, keySize, enabledKeySize, t) => {
+const renderMultiKeyStatus = (
+  status: number | undefined,
+  keySize: number,
+  enabledKeySize: number,
+  t: TFunction,
+) => {
   switch (status) {
     case 1:
       return (
@@ -218,9 +286,8 @@ const renderMultiKeyStatus = (status, keySize, enabledKeySize, t) => {
   }
 };
 
-const renderResponseTime = (responseTime, t) => {
-  let time = responseTime / 1000;
-  time = time.toFixed(2) + t(' 秒');
+const renderResponseTime = (responseTime: number, t: TFunction) => {
+  const time = (responseTime / 1000).toFixed(2) + t(' 秒');
   if (responseTime === 0) {
     return (
       <Tag color='grey' shape='circle'>
@@ -254,7 +321,7 @@ const renderResponseTime = (responseTime, t) => {
   }
 };
 
-const isRequestPassThroughEnabled = (record) => {
+const isRequestPassThroughEnabled = (record: ChannelTableRow) => {
   if (!record || record.children !== undefined) {
     return false;
   }
@@ -269,32 +336,33 @@ const isRequestPassThroughEnabled = (record) => {
     return false;
   }
   try {
-    const parsed = JSON.parse(settingValue);
-    return parsed?.pass_through_body_enabled === true;
-  } catch (error) {
+    const parsed = parseChannelJson(settingValue);
+    return isJsonObject(parsed) && parsed.pass_through_body_enabled === true;
+  } catch (_error) {
     return false;
   }
 };
 
-const hasChannelQuotaConfig = (record) => {
+const hasChannelQuotaConfig = (record: ChannelTableRow) => {
   try {
-    const parsed = JSON.parse(record?.settings || '{}');
+    const raw = parseChannelJson(record?.settings || '{}');
+    const parsed = isJsonObject(raw) ? raw : {};
     const modelQuotas = Array.isArray(parsed?.model_quotas)
       ? parsed.model_quotas
       : [];
     // 只要配了上限就提供入口，门槛是否启用由弹窗自己标注
     return [parsed?.quota, ...modelQuotas].some(
       (item) =>
-        Number(item?.daily_limit) > 0 ||
-        Number(item?.weekly_limit) > 0 ||
-        Number(item?.total_limit) > 0,
+        Number(isJsonObject(item) ? item.daily_limit : undefined) > 0 ||
+        Number(isJsonObject(item) ? item.weekly_limit : undefined) > 0 ||
+        Number(isJsonObject(item) ? item.total_limit : undefined) > 0,
     );
-  } catch (error) {
+  } catch (_error) {
     return false;
   }
 };
 
-const getUpstreamUpdateMeta = (record) => {
+const getUpstreamUpdateMeta = (record: ChannelTableRow) => {
   const supported =
     !!record &&
     record.children === undefined &&
@@ -346,7 +414,7 @@ export const getChannelsColumns = ({
   setCurrentMultiKeyChannel,
   openUpstreamUpdateModal,
   detectChannelUpstreamUpdates,
-}) => {
+}: Props): ChannelColumn[] => {
   return [
     {
       key: COLUMN_KEYS.ID,
@@ -357,7 +425,7 @@ export const getChannelsColumns = ({
       key: COLUMN_KEYS.NAME,
       title: t('名称'),
       dataIndex: 'name',
-      render: (text, record, index) => {
+      render: (text, record, _index) => {
         const passThroughEnabled = isRequestPassThroughEnabled(record);
         const upstreamUpdateMeta = getUpstreamUpdateMeta(record);
         const pendingAddCount = upstreamUpdateMeta.pendingAddModels.length;
@@ -380,7 +448,7 @@ export const getChannelsColumns = ({
                     onClick={(e) => {
                       e.stopPropagation();
                       navigator.clipboard
-                        .writeText(record.remark)
+                        .writeText(record.remark || '')
                         .then(() => {
                           showSuccess(t('复制成功'));
                         })
@@ -396,7 +464,7 @@ export const getChannelsColumns = ({
               trigger='hover'
               position='topLeft'
             >
-              <span>{text}</span>
+              <span>{record.name}</span>
             </Tooltip>
           ) : (
             <span>{text}</span>
@@ -436,7 +504,7 @@ export const getChannelsColumns = ({
                       className='cursor-pointer transition-all duration-150 hover:opacity-85 hover:-translate-y-px active:scale-95'
                       onClick={(e) => {
                         e.stopPropagation();
-                        openUpstreamUpdateModal(
+                        openUpstreamUpdateModal?.(
                           record,
                           upstreamUpdateMeta.pendingAddModels,
                           upstreamUpdateMeta.pendingRemoveModels,
@@ -458,7 +526,7 @@ export const getChannelsColumns = ({
                       className='cursor-pointer transition-all duration-150 hover:opacity-85 hover:-translate-y-px active:scale-95'
                       onClick={(e) => {
                         e.stopPropagation();
-                        openUpstreamUpdateModal(
+                        openUpstreamUpdateModal?.(
                           record,
                           upstreamUpdateMeta.pendingAddModels,
                           upstreamUpdateMeta.pendingRemoveModels,
@@ -480,17 +548,17 @@ export const getChannelsColumns = ({
       key: COLUMN_KEYS.GROUP,
       title: t('分组'),
       dataIndex: 'group',
-      render: (text, record, index) => (
+      render: (text, record, _index) => (
         <div>
           <Space spacing={2}>
-            {text
+            {record.group
               ?.split(',')
               .sort((a, b) => {
                 if (a === 'default') return -1;
                 if (b === 'default') return 1;
                 return a.localeCompare(b);
               })
-              .map((item, index) => renderGroup(item))}
+              .map((item, _index) => renderGroup(item))}
           </Space>
         </div>
       ),
@@ -499,9 +567,9 @@ export const getChannelsColumns = ({
       key: COLUMN_KEYS.TYPE,
       title: t('类型'),
       dataIndex: 'type',
-      render: (text, record, index) => {
+      render: (text, record, _index) => {
         if (record.children === undefined) {
-          return <>{renderType(text, record, t)}</>;
+          return <>{renderType(record.type, record, t)}</>;
         } else {
           return <>{renderTagType(t)}</>;
         }
@@ -511,27 +579,31 @@ export const getChannelsColumns = ({
       key: COLUMN_KEYS.STATUS,
       title: t('状态'),
       dataIndex: 'status',
-      render: (text, record, index) => {
+      render: (text, record, _index) => {
         if (text === 3) {
           if (record.other_info === '') {
             record.other_info = '{}';
           }
-          let otherInfo = JSON.parse(record.other_info);
-          let reason = otherInfo['status_reason'];
-          let time = otherInfo['status_time'];
+          const rawInfo = parseChannelJson(record.other_info || '');
+          const otherInfo = isJsonObject(rawInfo) ? rawInfo : {};
+          const reason = serviceText(otherInfo['status_reason']);
+          const time = otherInfo['status_time'];
           return (
             <div>
               <Tooltip
                 content={
-                  t('原因：') + reason + t('，时间：') + timestamp2string(time)
+                  t('原因：') +
+                  reason +
+                  t('，时间：') +
+                  timestamp2string(Number(time))
                 }
               >
-                {renderStatus(text, record.channel_info, t)}
+                {renderStatus(record.status, record.channel_info, t)}
               </Tooltip>
             </div>
           );
         } else {
-          return renderStatus(text, record.channel_info, t);
+          return renderStatus(record.status, record.channel_info, t);
         }
       },
     },
@@ -539,13 +611,15 @@ export const getChannelsColumns = ({
       key: COLUMN_KEYS.RESPONSE_TIME,
       title: t('响应时间'),
       dataIndex: 'response_time',
-      render: (text, record, index) => <div>{renderResponseTime(text, t)}</div>,
+      render: (text, record, _index) => (
+        <div>{renderResponseTime(record.response_time, t)}</div>
+      ),
     },
     {
       key: COLUMN_KEYS.BALANCE,
       title: t('已用/剩余'),
       dataIndex: 'expired_time',
-      render: (text, record, index) => {
+      render: (text, record, _index) => {
         if (record.children === undefined) {
           return (
             <div>
@@ -561,7 +635,7 @@ export const getChannelsColumns = ({
                       ? t('查看 Codex 帐号信息与用量')
                       : t('剩余额度') +
                         ': ' +
-                        renderQuotaWithAmount(record.balance) +
+                        renderQuotaWithAmount(record.balance ?? 0) +
                         t('，点击更新')
                   }
                 >
@@ -570,11 +644,13 @@ export const getChannelsColumns = ({
                     type={record.type === 57 ? 'light' : 'ghost'}
                     shape='circle'
                     className={record.type === 57 ? 'cursor-pointer' : ''}
-                    onClick={() => updateChannelBalance(record)}
+                    onClick={() => {
+                      void updateChannelBalance(record);
+                    }}
                   >
                     {record.type === 57
                       ? t('帐号信息')
-                      : renderQuotaWithAmount(record.balance)}
+                      : renderQuotaWithAmount(record.balance ?? 0)}
                   </Tag>
                 </Tooltip>
               </Space>
@@ -595,7 +671,7 @@ export const getChannelsColumns = ({
       key: COLUMN_KEYS.PRIORITY,
       title: t('优先级'),
       dataIndex: 'priority',
-      render: (text, record, index) => {
+      render: (text, record, _index) => {
         if (record.children === undefined) {
           return (
             <div>
@@ -603,11 +679,16 @@ export const getChannelsColumns = ({
                 style={{ width: 70 }}
                 name='priority'
                 onBlur={(e) => {
-                  manageChannel(record.id, 'priority', record, e.target.value);
+                  void manageChannel(
+                    record.id,
+                    'priority',
+                    record,
+                    e.target.value,
+                  );
                 }}
                 keepFocus={true}
                 innerButtons
-                defaultValue={record.priority}
+                defaultValue={record.priority ?? undefined}
                 min={-999}
                 size='small'
               />
@@ -630,7 +711,7 @@ export const getChannelsColumns = ({
                     if (e.target.value === '') {
                       return;
                     }
-                    submitTagEdit('priority', {
+                    void submitTagEdit('priority', {
                       tag: record.key,
                       priority: e.target.value,
                     });
@@ -638,7 +719,7 @@ export const getChannelsColumns = ({
                 });
               }}
               innerButtons
-              defaultValue={record.priority}
+              defaultValue={record.priority ?? undefined}
               min={-999}
               size='small'
             />
@@ -650,7 +731,7 @@ export const getChannelsColumns = ({
       key: COLUMN_KEYS.WEIGHT,
       title: t('权重'),
       dataIndex: 'weight',
-      render: (text, record, index) => {
+      render: (text, record, _index) => {
         if (record.children === undefined) {
           return (
             <div>
@@ -658,11 +739,16 @@ export const getChannelsColumns = ({
                 style={{ width: 70 }}
                 name='weight'
                 onBlur={(e) => {
-                  manageChannel(record.id, 'weight', record, e.target.value);
+                  void manageChannel(
+                    record.id,
+                    'weight',
+                    record,
+                    e.target.value,
+                  );
                 }}
                 keepFocus={true}
                 innerButtons
-                defaultValue={record.weight}
+                defaultValue={record.weight ?? undefined}
                 min={0}
                 size='small'
               />
@@ -685,7 +771,7 @@ export const getChannelsColumns = ({
                     if (e.target.value === '') {
                       return;
                     }
-                    submitTagEdit('weight', {
+                    void submitTagEdit('weight', {
                       tag: record.key,
                       weight: e.target.value,
                     });
@@ -693,7 +779,7 @@ export const getChannelsColumns = ({
                 });
               }}
               innerButtons
-              defaultValue={record.weight}
+              defaultValue={record.weight ?? undefined}
               min={-999}
               size='small'
             />
@@ -706,10 +792,10 @@ export const getChannelsColumns = ({
       title: '',
       dataIndex: 'operate',
       fixed: 'right',
-      render: (text, record, index) => {
+      render: (text, record, _index) => {
         if (record.children === undefined) {
           const upstreamUpdateMeta = getUpstreamUpdateMeta(record);
-          const moreMenuItems = [
+          const moreMenuItems: DropDownMenuItem[] = [
             {
               node: 'item',
               name: t('删除'),
@@ -719,12 +805,12 @@ export const getChannelsColumns = ({
                   title: t('确定是否要删除此渠道？'),
                   content: t('此修改将不可逆'),
                   onOk: () => {
-                    (async () => {
+                    void (async () => {
                       await manageChannel(record.id, 'delete', record);
                       await refresh();
                       setTimeout(() => {
                         if (channels.length === 0 && activePage > 1) {
-                          refresh(activePage - 1);
+                          void refresh(activePage - 1);
                         }
                       }, 100);
                     })();
@@ -761,7 +847,7 @@ export const getChannelsColumns = ({
               name: t('仅检测上游模型更新'),
               type: 'tertiary',
               onClick: () => {
-                detectChannelUpstreamUpdates(record);
+                void detectChannelUpstreamUpdates?.(record);
               },
             });
             moreMenuItems.push({
@@ -780,7 +866,7 @@ export const getChannelsColumns = ({
                   showInfo(t('该渠道暂无可处理的上游模型更新'));
                   return;
                 }
-                openUpstreamUpdateModal(
+                openUpstreamUpdateModal?.(
                   record,
                   upstreamUpdateMeta.pendingAddModels,
                   upstreamUpdateMeta.pendingRemoveModels,
@@ -797,7 +883,9 @@ export const getChannelsColumns = ({
               node: 'item',
               name: t('测活'),
               type: 'tertiary',
-              onClick: () => checkOllamaVersion(record),
+              onClick: () => {
+                void checkOllamaVersion?.(record);
+              },
             });
           }
 
@@ -810,7 +898,9 @@ export const getChannelsColumns = ({
                 <Button
                   size='small'
                   type='tertiary'
-                  onClick={() => testChannel(record, '')}
+                  onClick={() => {
+                    void testChannel(record, '');
+                  }}
                 >
                   {t('测试')}
                 </Button>
@@ -829,14 +919,18 @@ export const getChannelsColumns = ({
                 <Button
                   type='danger'
                   size='small'
-                  onClick={() => manageChannel(record.id, 'disable', record)}
+                  onClick={() => {
+                    void manageChannel(record.id, 'disable', record);
+                  }}
                 >
                   {t('禁用')}
                 </Button>
               ) : (
                 <Button
                   size='small'
-                  onClick={() => manageChannel(record.id, 'enable', record)}
+                  onClick={() => {
+                    void manageChannel(record.id, 'enable', record);
+                  }}
                 >
                   {t('启用')}
                 </Button>
@@ -862,8 +956,8 @@ export const getChannelsColumns = ({
                         node: 'item',
                         name: t('多密钥管理'),
                         onClick: () => {
-                          setCurrentMultiKeyChannel(record);
-                          setShowMultiKeyManageModal(true);
+                          setCurrentMultiKeyChannel?.(record);
+                          setShowMultiKeyManageModal?.(true);
                         },
                       },
                     ]}
@@ -904,14 +998,18 @@ export const getChannelsColumns = ({
               <Button
                 type='tertiary'
                 size='small'
-                onClick={() => manageTag(record.key, 'enable')}
+                onClick={() => {
+                  void manageTag(record.key, 'enable');
+                }}
               >
                 {t('启用全部')}
               </Button>
               <Button
                 type='tertiary'
                 size='small'
-                onClick={() => manageTag(record.key, 'disable')}
+                onClick={() => {
+                  void manageTag(record.key, 'disable');
+                }}
               >
                 {t('禁用全部')}
               </Button>

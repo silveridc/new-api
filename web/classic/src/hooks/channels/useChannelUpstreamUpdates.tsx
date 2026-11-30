@@ -17,33 +17,60 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type { TFunction } from 'i18next';
 import { useRef, useState } from 'react';
 import { API, showError, showInfo, showSuccess } from '../../helpers';
+import {
+  isList,
+  isNumber,
+  isObject,
+  isString,
+  optional,
+} from '../../services/dto';
+import type { ChannelTableRow } from '../../types/channels';
+import {
+  channelErrorMessage,
+  channelResponse,
+  isJsonObject,
+} from '../../types/channels';
 import { normalizeModelList } from './upstreamUpdateUtils';
 
-const getManualIgnoredModelCountFromSettings = (settings) => {
-  let parsed = null;
+const getManualIgnoredModelCountFromSettings = (settings: unknown) => {
+  let parsed: unknown = null;
   if (settings && typeof settings === 'object') {
     parsed = settings;
   } else if (typeof settings === 'string') {
     try {
       parsed = JSON.parse(settings);
-    } catch (error) {
+    } catch (_error) {
       parsed = null;
     }
   }
-  if (!parsed || typeof parsed !== 'object') {
+  if (!isObject(parsed)) {
     return 0;
   }
-  return normalizeModelList(parsed.upstream_model_update_ignored_models).length;
+  return normalizeModelList(
+    Array.isArray(parsed.upstream_model_update_ignored_models)
+      ? parsed.upstream_model_update_ignored_models
+      : [],
+  ).length;
 };
 
-export const useChannelUpstreamUpdates = ({ t, refresh }) => {
+export const useChannelUpstreamUpdates = ({
+  t,
+  refresh,
+}: {
+  t: TFunction;
+  refresh: () => Promise<void>;
+}) => {
   const [showUpstreamUpdateModal, setShowUpstreamUpdateModal] = useState(false);
-  const [upstreamUpdateChannel, setUpstreamUpdateChannel] = useState(null);
-  const [upstreamUpdateAddModels, setUpstreamUpdateAddModels] = useState([]);
+  const [upstreamUpdateChannel, setUpstreamUpdateChannel] =
+    useState<ChannelTableRow | null>(null);
+  const [upstreamUpdateAddModels, setUpstreamUpdateAddModels] = useState<
+    string[]
+  >([]);
   const [upstreamUpdateRemoveModels, setUpstreamUpdateRemoveModels] = useState(
-    [],
+    [] as string[],
   );
   const [upstreamUpdatePreferredTab, setUpstreamUpdatePreferredTab] =
     useState('add');
@@ -59,9 +86,9 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
   const applyAllUpstreamUpdatesInFlightRef = useRef(false);
 
   const openUpstreamUpdateModal = (
-    record,
-    pendingAddModels = [],
-    pendingRemoveModels = [],
+    record: ChannelTableRow,
+    pendingAddModels: string[] = [],
+    pendingRemoveModels: string[] = [],
     preferredTab = 'add',
   ) => {
     const normalizedAddModels = normalizeModelList(pendingAddModels);
@@ -92,7 +119,7 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
   const applyUpstreamUpdates = async ({
     addModels: selectedAddModels = [],
     removeModels: selectedRemoveModels = [],
-  } = {}) => {
+  }: { addModels?: string[]; removeModels?: string[] } = {}) => {
     if (applyUpstreamUpdatesInFlightRef.current) {
       showInfo(t('正在处理，请稍候'));
       return;
@@ -113,7 +140,7 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
         (model) => !selectedAddSet.has(model),
       );
 
-      const res = await API.post(
+      const raw = await API.post(
         '/api/channel/upstream_updates/apply',
         {
           id: upstreamUpdateChannel.id,
@@ -123,7 +150,27 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
         },
         { skipErrorHandler: true },
       );
-      const { success, message, data } = res.data || {};
+      const res = {
+        data: channelResponse(
+          raw.data,
+          (
+            value,
+          ): value is {
+            added_models?: string[] | null;
+            removed_models?: string[] | null;
+            settings?: string | import('../../types/channels').JsonObject;
+          } =>
+            isObject(value) &&
+            (value.added_models == null ||
+              isList(value.added_models, isString)) &&
+            (value.removed_models == null ||
+              isList(value.removed_models, isString)) &&
+            (value.settings === undefined ||
+              isString(value.settings) ||
+              isJsonObject(value.settings)),
+        ),
+      };
+      const { success, message, data } = res.data;
       if (!success) {
         showError(message || t('操作失败'));
         return;
@@ -149,9 +196,7 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
       closeUpstreamUpdateModal();
       await refresh();
     } catch (error) {
-      showError(
-        error?.response?.data?.message || error?.message || t('操作失败'),
-      );
+      showError(channelErrorMessage(error) || t('操作失败'));
     } finally {
       applyUpstreamUpdatesInFlightRef.current = false;
       setUpstreamApplyLoading(false);
@@ -166,12 +211,30 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
     applyAllUpstreamUpdatesInFlightRef.current = true;
     setApplyAllUpstreamUpdatesLoading(true);
     try {
-      const res = await API.post(
+      const raw = await API.post(
         '/api/channel/upstream_updates/apply_all',
         {},
         { skipErrorHandler: true },
       );
-      const { success, message, data } = res.data || {};
+      const res = {
+        data: channelResponse(
+          raw.data,
+          (
+            value,
+          ): value is {
+            processed_channels?: number;
+            added_models?: number;
+            removed_models?: number;
+            failed_channel_ids?: number[];
+          } =>
+            isObject(value) &&
+            ['processed_channels', 'added_models', 'removed_models'].every(
+              (key) => optional(value[key], isNumber),
+            ) &&
+            optional(value.failed_channel_ids, (v) => isList(v, isNumber)),
+        ),
+      };
+      const { success, message, data } = res.data;
       if (!success) {
         showError(message || t('批量处理失败'));
         return;
@@ -194,16 +257,14 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
       );
       await refresh();
     } catch (error) {
-      showError(
-        error?.response?.data?.message || error?.message || t('批量处理失败'),
-      );
+      showError(channelErrorMessage(error) || t('批量处理失败'));
     } finally {
       applyAllUpstreamUpdatesInFlightRef.current = false;
       setApplyAllUpstreamUpdatesLoading(false);
     }
   };
 
-  const detectChannelUpstreamUpdates = async (channel) => {
+  const detectChannelUpstreamUpdates = async (channel: ChannelTableRow) => {
     if (detectChannelUpstreamUpdatesInFlightRef.current) {
       showInfo(t('正在检测，请稍候'));
       return;
@@ -213,14 +274,29 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
     }
     detectChannelUpstreamUpdatesInFlightRef.current = true;
     try {
-      const res = await API.post(
+      const raw = await API.post(
         '/api/channel/upstream_updates/detect',
         {
           id: channel.id,
         },
         { skipErrorHandler: true },
       );
-      const { success, message, data } = res.data || {};
+      const res = {
+        data: channelResponse(
+          raw.data,
+          (
+            value,
+          ): value is {
+            add_models?: string[] | null;
+            remove_models?: string[] | null;
+          } =>
+            isObject(value) &&
+            (value.add_models == null || isList(value.add_models, isString)) &&
+            (value.remove_models == null ||
+              isList(value.remove_models, isString)),
+        ),
+      };
+      const { success, message, data } = res.data;
       if (!success) {
         showError(message || t('检测失败'));
         return;
@@ -236,9 +312,7 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
       );
       await refresh();
     } catch (error) {
-      showError(
-        error?.response?.data?.message || error?.message || t('检测失败'),
-      );
+      showError(channelErrorMessage(error) || t('检测失败'));
     } finally {
       detectChannelUpstreamUpdatesInFlightRef.current = false;
     }
@@ -252,12 +326,32 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
     detectAllUpstreamUpdatesInFlightRef.current = true;
     setDetectAllUpstreamUpdatesLoading(true);
     try {
-      const res = await API.post(
+      const raw = await API.post(
         '/api/channel/upstream_updates/detect_all',
         {},
         { skipErrorHandler: true },
       );
-      const { success, message, data } = res.data || {};
+      const res = {
+        data: channelResponse(
+          raw.data,
+          (
+            value,
+          ): value is {
+            processed_channels?: number;
+            detected_add_models?: number;
+            detected_remove_models?: number;
+            failed_channel_ids?: number[];
+          } =>
+            isObject(value) &&
+            [
+              'processed_channels',
+              'detected_add_models',
+              'detected_remove_models',
+            ].every((key) => optional(value[key], isNumber)) &&
+            optional(value.failed_channel_ids, (v) => isList(v, isNumber)),
+        ),
+      };
+      const { success, message, data } = res.data;
       if (!success) {
         showError(message || t('批量检测失败'));
         return;
@@ -280,9 +374,7 @@ export const useChannelUpstreamUpdates = ({ t, refresh }) => {
       );
       await refresh();
     } catch (error) {
-      showError(
-        error?.response?.data?.message || error?.message || t('批量检测失败'),
-      );
+      showError(channelErrorMessage(error) || t('批量检测失败'));
     } finally {
       detectAllUpstreamUpdatesInFlightRef.current = false;
       setDetectAllUpstreamUpdatesLoading(false);

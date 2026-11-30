@@ -27,7 +27,12 @@ import { SettingsSwitchField } from '@/features/system-settings/components/setti
 import { ChannelHealthSource } from '@/features/system-settings/request-policies/related-policy-link'
 import { cn } from '@/lib/utils'
 
-import { CHANNEL_TYPE_TASK_PLUGIN, MODEL_FETCHABLE_TYPES } from '../constants'
+import {
+  CHANNEL_TYPE_NEW_API,
+  CHANNEL_TYPE_SUB2API,
+  CHANNEL_TYPE_TASK_PLUGIN,
+  MODEL_FETCHABLE_TYPES,
+} from '../constants'
 import type { ChannelFormValues } from '../lib/channel-form'
 import {
   getHeaderPassthroughState,
@@ -73,23 +78,31 @@ export function ChannelQuickOptions(props: ChannelQuickOptionsProps) {
   const id = useId()
   const formContext = useFormContext<ChannelFormValues>()
   const form = props.form ?? formContext
-  const [passthrough, headerOverride, autoBan, modelCheck, websocket] =
-    useWatch({
-      control: form.control,
-      name: [
-        'pass_through_body_enabled',
-        'header_override',
-        'auto_ban',
-        'upstream_model_update_check_enabled',
-        'responses_websocket_enabled',
-      ],
-    })
+  const [
+    passthrough,
+    headerOverride,
+    autoBan,
+    modelCheck,
+    websocket,
+    autoConvert,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      'pass_through_body_enabled',
+      'header_override',
+      'auto_ban',
+      'upstream_model_update_check_enabled',
+      'responses_websocket_enabled',
+      'auto_convert_chat_to_responses',
+    ],
+  })
   const sensitiveDisabled = props.sensitiveLocked || props.disabled
   const setOption = (
     name:
       | 'pass_through_body_enabled'
       | 'upstream_model_update_check_enabled'
-      | 'responses_websocket_enabled',
+      | 'responses_websocket_enabled'
+      | 'auto_convert_chat_to_responses',
     value: boolean
   ) => form.setValue(name, value, { shouldDirty: true, shouldValidate: true })
   // The header switch is a shortcut for the "*" rule in Request Header
@@ -103,6 +116,22 @@ export function ChannelQuickOptions(props: ChannelQuickOptionsProps) {
     )
 
   const options: QuickOption[] = []
+  if (
+    props.channelType === CHANNEL_TYPE_NEW_API ||
+    props.channelType === CHANNEL_TYPE_SUB2API
+  ) {
+    options.push({
+      key: 'chat-to-responses',
+      label: t('Auto-convert Completions to Responses'),
+      description: t(
+        'Convert Chat Completions and Claude Messages requests for this channel to Responses requests upstream. Enable it for upstreams that only serve Responses.'
+      ),
+      checked: autoConvert === true,
+      onCheckedChange: (value) =>
+        setOption('auto_convert_chat_to_responses', value),
+      disabled: sensitiveDisabled,
+    })
+  }
   if (props.channelType !== CHANNEL_TYPE_TASK_PLUGIN) {
     options.push({
       key: 'passthrough',

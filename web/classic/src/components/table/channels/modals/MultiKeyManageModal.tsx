@@ -17,50 +17,115 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect } from 'react';
-import { useTranslation } from 'react-i18next';
-import {
-  Modal,
-  Button,
-  Table,
-  Tag,
-  Typography,
-  Space,
-  Tooltip,
-  Popconfirm,
-  Empty,
-  Spin,
-  Select,
-  Row,
-  Col,
-  Badge,
-  Progress,
-  Card,
-} from '@douyinfe/semi-ui';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
+import {
+  Badge,
+  Button,
+  Card,
+  Col,
+  Empty,
+  Modal,
+  Popconfirm,
+  Progress,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+} from '@douyinfe/semi-ui';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { useEffect, useState } from 'react';
+import { nullableSelectOptions } from '../../../../lib/semi-select';
+import { useTranslation } from 'react-i18next';
 import {
   API,
   showError,
   showSuccess,
   timestamp2string,
 } from '../../../../helpers';
+import {
+  isList,
+  isNumber,
+  isObject,
+  isString,
+  optional,
+} from '../../../../services/dto';
+import type { ChannelRow } from '../../../../types/channels';
+import { channelEnvelope, channelResponse } from '../../../../types/channels';
+interface KeyStatus {
+  index: number;
+  status: number;
+  reason?: string;
+  disabled_time?: number;
+}
+interface KeyPage {
+  keys?: KeyStatus[];
+  total?: number;
+  page?: number;
+  page_size?: number;
+  total_pages?: number;
+  enabled_count?: number;
+  manual_disabled_count?: number;
+  auto_disabled_count?: number;
+}
+function isKeyPage(value: unknown): value is KeyPage {
+  return (
+    isObject(value) &&
+    optional(value.keys, (v) =>
+      isList(
+        v,
+        (key): key is KeyStatus =>
+          isObject(key) &&
+          isNumber(key.index) &&
+          isNumber(key.status) &&
+          optional(key.reason, isString) &&
+          optional(key.disabled_time, isNumber),
+      ),
+    ) &&
+    [
+      'total',
+      'page',
+      'page_size',
+      'total_pages',
+      'enabled_count',
+      'manual_disabled_count',
+      'auto_disabled_count',
+    ].every((key) => optional(value[key], isNumber))
+  );
+}
+interface Props {
+  visible: boolean;
+  onCancel: () => void;
+  channel: ChannelRow | null;
+  onRefresh?: () => void;
+}
 
 const { Text } = Typography;
 
-const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
+const MultiKeyManageModal = ({
+  visible,
+  onCancel,
+  channel,
+  onRefresh,
+}: Props) => {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [keyStatusList, setKeyStatusList] = useState([]);
-  const [operationLoading, setOperationLoading] = useState({});
+  const [keyStatusList, setKeyStatusList] = useState<KeyStatus[]>([]);
+  const [operationLoading, setOperationLoading] = useState<
+    Record<string, boolean>
+  >({});
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
+  const [_totalPages, setTotalPages] = useState(0);
 
   // Statistics states
   const [enabledCount, setEnabledCount] = useState(0);
@@ -68,7 +133,7 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
   const [autoDisabledCount, setAutoDisabledCount] = useState(0);
 
   // Filter states
-  const [statusFilter, setStatusFilter] = useState(null); // null=all, 1=enabled, 2=manual_disabled, 3=auto_disabled
+  const [statusFilter, setStatusFilter] = useState<number | null>(null); // null=all, 1=enabled, 2=manual_disabled, 3=auto_disabled
 
   // Load key status data
   const loadKeyStatus = async (
@@ -80,7 +145,13 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
 
     setLoading(true);
     try {
-      const requestData = {
+      const requestData: {
+        channel_id: number;
+        action: string;
+        page: number;
+        page_size: number;
+        status?: number;
+      } = {
         channel_id: channel.id,
         action: 'get_key_status',
         page: page,
@@ -92,7 +163,8 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
         requestData.status = status;
       }
 
-      const res = await API.post('/api/channel/multi_key/manage', requestData);
+      const raw = await API.post('/api/channel/multi_key/manage', requestData);
+      const res = { data: channelResponse(raw.data, isKeyPage) };
 
       if (res.data.success) {
         const data = res.data.data;
@@ -118,25 +190,27 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
   };
 
   // Disable a specific key
-  const handleDisableKey = async (keyIndex) => {
+  const handleDisableKey = async (keyIndex: number) => {
+    if (!channel) return;
     const operationId = `disable_${keyIndex}`;
     setOperationLoading((prev) => ({ ...prev, [operationId]: true }));
 
     try {
-      const res = await API.post('/api/channel/multi_key/manage', {
+      const raw = await API.post('/api/channel/multi_key/manage', {
         channel_id: channel.id,
         action: 'disable_key',
         key_index: keyIndex,
       });
+      const res = { data: channelEnvelope(raw.data) };
 
       if (res.data.success) {
         showSuccess(t('密钥已禁用'));
         await loadKeyStatus(currentPage, pageSize); // Reload current page
-        onRefresh && onRefresh(); // Refresh parent component
+        onRefresh?.(); // Refresh parent component
       } else {
         showError(res.data.message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('禁用密钥失败'));
     } finally {
       setOperationLoading((prev) => ({ ...prev, [operationId]: false }));
@@ -144,25 +218,27 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
   };
 
   // Enable a specific key
-  const handleEnableKey = async (keyIndex) => {
+  const handleEnableKey = async (keyIndex: number) => {
+    if (!channel) return;
     const operationId = `enable_${keyIndex}`;
     setOperationLoading((prev) => ({ ...prev, [operationId]: true }));
 
     try {
-      const res = await API.post('/api/channel/multi_key/manage', {
+      const raw = await API.post('/api/channel/multi_key/manage', {
         channel_id: channel.id,
         action: 'enable_key',
         key_index: keyIndex,
       });
+      const res = { data: channelEnvelope(raw.data) };
 
       if (res.data.success) {
         showSuccess(t('密钥已启用'));
         await loadKeyStatus(currentPage, pageSize); // Reload current page
-        onRefresh && onRefresh(); // Refresh parent component
+        onRefresh?.(); // Refresh parent component
       } else {
         showError(res.data.message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('启用密钥失败'));
     } finally {
       setOperationLoading((prev) => ({ ...prev, [operationId]: false }));
@@ -171,24 +247,26 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
 
   // Enable all disabled keys
   const handleEnableAll = async () => {
+    if (!channel) return;
     setOperationLoading((prev) => ({ ...prev, enable_all: true }));
 
     try {
-      const res = await API.post('/api/channel/multi_key/manage', {
+      const raw = await API.post('/api/channel/multi_key/manage', {
         channel_id: channel.id,
         action: 'enable_all_keys',
       });
+      const res = { data: channelEnvelope(raw.data) };
 
       if (res.data.success) {
         showSuccess(res.data.message || t('已启用所有密钥'));
         // Reset to first page after bulk operation
         setCurrentPage(1);
         await loadKeyStatus(1, pageSize);
-        onRefresh && onRefresh(); // Refresh parent component
+        onRefresh?.(); // Refresh parent component
       } else {
         showError(res.data.message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('启用所有密钥失败'));
     } finally {
       setOperationLoading((prev) => ({ ...prev, enable_all: false }));
@@ -197,24 +275,26 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
 
   // Disable all enabled keys
   const handleDisableAll = async () => {
+    if (!channel) return;
     setOperationLoading((prev) => ({ ...prev, disable_all: true }));
 
     try {
-      const res = await API.post('/api/channel/multi_key/manage', {
+      const raw = await API.post('/api/channel/multi_key/manage', {
         channel_id: channel.id,
         action: 'disable_all_keys',
       });
+      const res = { data: channelEnvelope(raw.data) };
 
       if (res.data.success) {
         showSuccess(res.data.message || t('已禁用所有密钥'));
         // Reset to first page after bulk operation
         setCurrentPage(1);
         await loadKeyStatus(1, pageSize);
-        onRefresh && onRefresh(); // Refresh parent component
+        onRefresh?.(); // Refresh parent component
       } else {
         showError(res.data.message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('禁用所有密钥失败'));
     } finally {
       setOperationLoading((prev) => ({ ...prev, disable_all: false }));
@@ -223,24 +303,26 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
 
   // Delete all disabled keys
   const handleDeleteDisabledKeys = async () => {
+    if (!channel) return;
     setOperationLoading((prev) => ({ ...prev, delete_disabled: true }));
 
     try {
-      const res = await API.post('/api/channel/multi_key/manage', {
+      const raw = await API.post('/api/channel/multi_key/manage', {
         channel_id: channel.id,
         action: 'delete_disabled_keys',
       });
+      const res = { data: channelEnvelope(raw.data) };
 
       if (res.data.success) {
-        showSuccess(res.data.message);
+        showSuccess(res.data.message || '');
         // Reset to first page after deletion as data structure might change
         setCurrentPage(1);
         await loadKeyStatus(1, pageSize);
-        onRefresh && onRefresh(); // Refresh parent component
+        onRefresh?.(); // Refresh parent component
       } else {
         showError(res.data.message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('删除禁用密钥失败'));
     } finally {
       setOperationLoading((prev) => ({ ...prev, delete_disabled: false }));
@@ -248,25 +330,27 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
   };
 
   // Delete a specific key
-  const handleDeleteKey = async (keyIndex) => {
+  const handleDeleteKey = async (keyIndex: number) => {
+    if (!channel) return;
     const operationId = `delete_${keyIndex}`;
     setOperationLoading((prev) => ({ ...prev, [operationId]: true }));
 
     try {
-      const res = await API.post('/api/channel/multi_key/manage', {
+      const raw = await API.post('/api/channel/multi_key/manage', {
         channel_id: channel.id,
         action: 'delete_key',
         key_index: keyIndex,
       });
+      const res = { data: channelEnvelope(raw.data) };
 
       if (res.data.success) {
         showSuccess(t('密钥已删除'));
         await loadKeyStatus(currentPage, pageSize); // Reload current page
-        onRefresh && onRefresh(); // Refresh parent component
+        onRefresh?.(); // Refresh parent component
       } else {
         showError(res.data.message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('删除密钥失败'));
     } finally {
       setOperationLoading((prev) => ({ ...prev, [operationId]: false }));
@@ -274,30 +358,31 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
   };
 
   // Handle page change
-  const handlePageChange = (page) => {
+  const _handlePageChange = (page: number) => {
     setCurrentPage(page);
-    loadKeyStatus(page, pageSize);
+    void loadKeyStatus(page, pageSize);
   };
 
   // Handle page size change
-  const handlePageSizeChange = (size) => {
+  const handlePageSizeChange = (size: number) => {
     setPageSize(size);
     setCurrentPage(1); // Reset to first page
-    loadKeyStatus(1, size);
+    void loadKeyStatus(1, size);
   };
 
   // Handle status filter change
-  const handleStatusFilterChange = (status) => {
+  const handleStatusFilterChange = (status: unknown) => {
+    if (status !== null && typeof status !== 'number') return;
     setStatusFilter(status);
     setCurrentPage(1); // Reset to first page when filter changes
-    loadKeyStatus(1, pageSize, status);
+    void loadKeyStatus(1, pageSize, status);
   };
 
   // Effect to load data when modal opens
   useEffect(() => {
     if (visible && channel?.id) {
       setCurrentPage(1); // Reset to first page when opening
-      loadKeyStatus(1, pageSize);
+      void loadKeyStatus(1, pageSize);
     }
   }, [visible, channel?.id]);
 
@@ -326,7 +411,7 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
   // 取消饼图：不再需要图表数据与配置
 
   // Get status tag component
-  const renderStatusTag = (status) => {
+  const renderStatusTag = (status: unknown) => {
     switch (status) {
       case 1:
         return (
@@ -356,7 +441,7 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
   };
 
   // Table columns definition
-  const columns = [
+  const columns: ColumnProps<KeyStatus>[] = [
     {
       title: t('索引'),
       dataIndex: 'index',
@@ -379,9 +464,10 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
     {
       title: t('禁用原因'),
       dataIndex: 'reason',
-      render: (reason, record) => {
+      render: (_reason: unknown, record) => {
+        const reason = record.reason;
         if (record.status === 1 || !reason) {
-          return <Text type='quaternary'>-</Text>;
+          return <Text {...{ type: 'quaternary' }}>-</Text>;
         }
         return (
           <Tooltip content={reason}>
@@ -395,9 +481,10 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
     {
       title: t('禁用时间'),
       dataIndex: 'disabled_time',
-      render: (time, record) => {
+      render: (_time: unknown, record) => {
+        const time = record.disabled_time;
         if (record.status === 1 || !time) {
-          return <Text type='quaternary'>-</Text>;
+          return <Text {...{ type: 'quaternary' }}>-</Text>;
         }
         return (
           <Tooltip content={timestamp2string(time)}>
@@ -418,7 +505,9 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
               type='danger'
               size='small'
               loading={operationLoading[`disable_${record.index}`]}
-              onClick={() => handleDisableKey(record.index)}
+              onClick={() => {
+                void handleDisableKey(record.index);
+              }}
             >
               {t('禁用')}
             </Button>
@@ -427,7 +516,9 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
               type='primary'
               size='small'
               loading={operationLoading[`enable_${record.index}`]}
-              onClick={() => handleEnableKey(record.index)}
+              onClick={() => {
+                void handleEnableKey(record.index);
+              }}
             >
               {t('启用')}
             </Button>
@@ -609,20 +700,13 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
                             onChange={handleStatusFilterChange}
                             size='small'
                             placeholder={t('全部状态')}
-                          >
-                            <Select.Option value={null}>
-                              {t('全部状态')}
-                            </Select.Option>
-                            <Select.Option value={1}>
-                              {t('已启用')}
-                            </Select.Option>
-                            <Select.Option value={2}>
-                              {t('手动禁用')}
-                            </Select.Option>
-                            <Select.Option value={3}>
-                              {t('自动禁用')}
-                            </Select.Option>
-                          </Select>
+                            optionList={nullableSelectOptions([
+                              { value: null, label: t('全部状态') },
+                              { value: 1, label: t('已启用') },
+                              { value: 2, label: t('手动禁用') },
+                              { value: 3, label: t('自动禁用') },
+                            ])}
+                          />
                         </Col>
                       </Row>
                     </Col>
@@ -634,7 +718,9 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
                         <Button
                           size='small'
                           type='tertiary'
-                          onClick={() => loadKeyStatus(currentPage, pageSize)}
+                          onClick={() => {
+                            void loadKeyStatus(currentPage, pageSize);
+                          }}
                           loading={loading}
                         >
                           {t('刷新')}
@@ -700,13 +786,17 @@ const MultiKeyManageModal = ({ visible, onCancel, channel, onRefresh }) => {
                   showSizeChanger: true,
                   showQuickJumper: true,
                   pageSizeOpts: [10, 20, 50, 100],
-                  onChange: (page, size) => {
-                    setCurrentPage(page);
-                    loadKeyStatus(page, size);
-                  },
-                  onShowSizeChange: (current, size) => {
-                    setCurrentPage(1);
-                    handlePageSizeChange(size);
+                  // These legacy names were passed through unchanged before
+                  // migration. Do not turn ignored callbacks into new behavior.
+                  ...{
+                    onChange: (page: number, size: number) => {
+                      setCurrentPage(page);
+                      void loadKeyStatus(page, size);
+                    },
+                    onShowSizeChange: (_current: number, size: number) => {
+                      setCurrentPage(1);
+                      handlePageSizeChange(size);
+                    },
                   },
                 }}
                 size='small'

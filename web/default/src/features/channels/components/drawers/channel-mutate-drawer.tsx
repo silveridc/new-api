@@ -349,6 +349,7 @@ const SENSITIVE_FORM_FIELDS = [
   'tls_insecure_skip_verify',
   'pass_through_body_enabled',
   'responses_websocket_enabled',
+  'auto_convert_chat_to_responses',
   'system_prompt',
   'system_prompt_override',
   'allow_service_tier',
@@ -851,11 +852,13 @@ export function ChannelMutateDrawer({
   const currentModelGroups = useMemo(() => {
     try {
       const parsed = currentSettings ? JSON.parse(currentSettings) : {}
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? parsed.model_groups && typeof parsed.model_groups === 'object'
-          ? (parsed.model_groups as Record<string, unknown>)
-          : {}
-        : {}
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return {}
+      }
+      if (parsed.model_groups && typeof parsed.model_groups === 'object') {
+        return parsed.model_groups as Record<string, unknown>
+      }
+      return {}
     } catch {
       return {}
     }
@@ -880,9 +883,11 @@ export function ChannelMutateDrawer({
           : {}
       if (groups.length > 0) modelGroups[model] = groups
       else delete modelGroups[model]
-      if (Object.keys(modelGroups).length > 0)
+      if (Object.keys(modelGroups).length > 0) {
         settings.model_groups = modelGroups
-      else delete settings.model_groups
+      } else {
+        delete settings.model_groups
+      }
       form.setValue('settings', JSON.stringify(settings), { shouldDirty: true })
     },
     [currentSettings, form]
@@ -2011,7 +2016,9 @@ export function ChannelMutateDrawer({
     if (!pendingErrorFocus || showProviderPicker) return
     const frame = window.requestAnimationFrame(() => {
       const panel = channelFormRef.current?.querySelector(
-        '[role="tabpanel"]:not([hidden])'
+        configurationSection === 'connection'
+          ? '[data-channel-connection]'
+          : '[role="tabpanel"]:not([hidden])'
       )
       const invalid = panel?.querySelector<HTMLElement>('[aria-invalid="true"]')
       const item = invalid?.closest<HTMLElement>('[data-slot="form-item"]')
@@ -2166,6 +2173,32 @@ export function ChannelMutateDrawer({
             <FormLabel>{t('Thinking to Content')}</FormLabel>
             <FormDescription>
               {t('Convert reasoning_content to <think> tag in content')}
+            </FormDescription>
+          </div>
+          <FormControl>
+            <Switch
+              disabled={sensitiveLocked}
+              checked={field.value}
+              onCheckedChange={field.onChange}
+            />
+          </FormControl>
+        </FormItem>
+      )}
+    />
+  )
+
+  const chatToResponsesFields = (
+    <FormField
+      control={form.control}
+      name='auto_convert_chat_to_responses'
+      render={({ field }) => (
+        <FormItem className='flex items-center justify-between px-4 py-3'>
+          <div className='space-y-0.5'>
+            <FormLabel>{t('Auto-convert Completions to Responses')}</FormLabel>
+            <FormDescription>
+              {t(
+                'Convert Chat Completions and Claude Messages requests for this channel to Responses requests upstream. Enable it for upstreams that only serve Responses.'
+              )}
             </FormDescription>
           </div>
           <FormControl>
@@ -4073,7 +4106,7 @@ export function ChannelMutateDrawer({
             )}
 
             {currentModelsArray.length > 0 && (
-              <div className='mt-4 space-y-3 rounded-lg border border-dashed p-3'>
+              <div className='mt-4 space-y-3 rounded-xl border border-solid p-3'>
                 <div className='space-y-1'>
                   <p className='text-sm font-medium'>
                     {t('Model-specific groups')}
@@ -5215,7 +5248,7 @@ export function ChannelMutateDrawer({
                           </span>
                         </FormDescription>
                         {isEditing && canRevealChannelKey && (
-                          <div className='border-border/60 mt-4 flex flex-col gap-3 border-y border-dashed py-4'>
+                          <div className='border-border/60 mt-4 flex flex-col gap-3 rounded-xl border border-solid p-4'>
                             <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
                               <div>
                                 <p className='text-sm font-medium'>
@@ -5550,6 +5583,7 @@ export function ChannelMutateDrawer({
                 {ollamaOpenAIChatFields}
                 {thinkingFields}
                 {passthroughFields}
+                {chatToResponsesFields}
                 {systemPromptFields}
                 {systemPromptOverrideFields}
               </fieldset>

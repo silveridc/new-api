@@ -17,10 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Check, CircleAlert, CircleDashed } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Tooltip,
@@ -94,13 +95,9 @@ export function ChannelConfigurationStatusIndicator(props: {
 
 export function ChannelConfiguration(props: ChannelConfigurationProps) {
   const { t } = useTranslation()
-  const [visited, setVisited] = useState(() => new Set([props.section]))
-  useEffect(() => {
-    setVisited((previous) => {
-      if (previous.has(props.section)) return previous
-      return new Set([...previous, props.section])
-    })
-  }, [props.section])
+  const advancedRef = useRef<HTMLDivElement>(null)
+  const connectionTabRef = useRef<HTMLButtonElement>(null)
+  const advancedOpen = props.section !== 'connection'
   const sections = [
     { id: 'connection', label: t('Connection & Models') },
     { id: 'routing', label: t('Routing & Mapping') },
@@ -111,10 +108,18 @@ export function ChannelConfiguration(props: ChannelConfigurationProps) {
   return (
     <Tabs
       value={props.section}
-      onValueChange={(value) =>
+      onValueChange={(value) => {
         props.onSectionChange(value as ChannelConfigurationSection)
-      }
-      className='min-h-0 flex-1 gap-5'
+        if (
+          value !== 'connection' &&
+          !window.matchMedia?.('(min-width: 1024px)').matches
+        ) {
+          window.requestAnimationFrame(() =>
+            advancedRef.current?.scrollIntoView?.({ block: 'start' })
+          )
+        }
+      }}
+      className='min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain p-1 lg:overflow-hidden'
     >
       <div className='-mt-1 shrink-0 overflow-x-auto py-1'>
         <TabsList
@@ -129,6 +134,7 @@ export function ChannelConfiguration(props: ChannelConfigurationProps) {
             return (
               <TabsTrigger
                 key={section.id}
+                ref={section.id === 'connection' ? connectionTabRef : undefined}
                 value={section.id}
                 className='gap-2 px-3'
               >
@@ -153,42 +159,63 @@ export function ChannelConfiguration(props: ChannelConfigurationProps) {
           })}
         </TabsList>
       </div>
-      <TabsContent
-        value='connection'
-        keepMounted
-        className='-m-1 min-h-0 overflow-y-auto overscroll-contain p-1'
+      <div
+        className={cn(
+          'grid min-w-0 gap-4 lg:min-h-0 lg:flex-1',
+          advancedOpen && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+        )}
       >
-        <div className='grid min-w-0 items-start gap-6 lg:grid-cols-2'>
-          <div className='flex min-w-0 flex-col gap-5'>{props.connection}</div>
-          <div className='flex min-w-0 flex-col gap-5'>
-            {props.models}
-            {props.quickOptions}
+        <div
+          data-channel-connection
+          className='min-w-0 lg:overflow-y-auto lg:overscroll-contain lg:p-1'
+        >
+          <div
+            className={cn(
+              'grid min-w-0 items-start gap-5',
+              !advancedOpen && 'lg:grid-cols-2'
+            )}
+          >
+            <div className='flex min-w-0 flex-col gap-5'>
+              {props.connection}
+            </div>
+            <div className='flex min-w-0 flex-col gap-5'>
+              {props.models}
+              {props.quickOptions}
+            </div>
           </div>
         </div>
-      </TabsContent>
-      <TabsContent
-        value='routing'
-        keepMounted
-        className='-m-1 min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1'
-      >
-        {(props.section === 'routing' || visited.has('routing')) &&
-          props.routing}
-      </TabsContent>
-      <TabsContent
-        value='request'
-        keepMounted
-        className='-m-1 min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1'
-      >
-        {(props.section === 'request' || visited.has('request')) &&
-          props.request}
-      </TabsContent>
-      <TabsContent
-        value='other'
-        keepMounted
-        className='-m-1 min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1'
-      >
-        {(props.section === 'other' || visited.has('other')) && props.other}
-      </TabsContent>
+        <div
+          ref={advancedRef}
+          className={cn(
+            'min-w-0 rounded-lg border bg-muted/15 p-3 lg:overflow-y-auto lg:overscroll-contain',
+            !advancedOpen && 'hidden'
+          )}
+        >
+          <div className='mb-3 flex items-center justify-between gap-2'>
+            <h3 className='text-sm font-semibold'>{t('Advanced Settings')}</h3>
+            <Button
+              type='button'
+              size='sm'
+              variant='ghost'
+              onClick={() => {
+                props.onSectionChange('connection')
+                connectionTabRef.current?.focus()
+              }}
+            >
+              {t('Close advanced settings')}
+            </Button>
+          </div>
+          <TabsContent value='routing' className='space-y-5'>
+            {props.section === 'routing' && props.routing}
+          </TabsContent>
+          <TabsContent value='request' className='space-y-5'>
+            {props.section === 'request' && props.request}
+          </TabsContent>
+          <TabsContent value='other' className='space-y-5'>
+            {props.section === 'other' && props.other}
+          </TabsContent>
+        </div>
+      </div>
     </Tabs>
   )
 }

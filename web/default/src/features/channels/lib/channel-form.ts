@@ -294,6 +294,7 @@ export const channelFormSchema = z
     tls_insecure_skip_verify: z.boolean().optional(),
     pass_through_body_enabled: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
+    auto_convert_chat_to_responses: z.boolean().optional(),
     system_prompt: z.string().optional(),
     system_prompt_override: z.boolean().optional(),
     // Type-specific settings (stored in settings JSON)
@@ -617,6 +618,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   tls_insecure_skip_verify: false,
   pass_through_body_enabled: false,
   responses_websocket_enabled: false,
+  auto_convert_chat_to_responses: false,
   system_prompt: '',
   system_prompt_override: false,
   // Type-specific settings
@@ -682,6 +684,7 @@ export function transformChannelToFormDefaults(
     tls_insecure_skip_verify: false,
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
+    auto_convert_chat_to_responses: false,
     system_prompt: '',
     system_prompt_override: false,
   }
@@ -710,6 +713,8 @@ export function transformChannelToFormDefaults(
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
         responses_websocket_enabled:
           parsed.responses_websocket_enabled === true,
+        auto_convert_chat_to_responses:
+          parsed.auto_convert_chat_to_responses === true,
         system_prompt: parsed.system_prompt || '',
         system_prompt_override: parsed.system_prompt_override || false,
       }
@@ -910,6 +915,8 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
       (supportsResponsesWebSocket(formData.type) ||
         formData.type === CHANNEL_TYPE_TASK_PLUGIN) &&
       formData.responses_websocket_enabled === true,
+    auto_convert_chat_to_responses:
+      formData.auto_convert_chat_to_responses === true,
     system_prompt: formData.system_prompt || '',
     system_prompt_override: formData.system_prompt_override || false,
   }

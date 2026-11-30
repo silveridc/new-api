@@ -994,7 +994,7 @@ function ManagementRouteEditor({
 
   if (!route) {
     return (
-      <div className='flex min-h-52 flex-col items-center justify-center gap-4 rounded-lg border border-dashed p-6 text-center'>
+      <div className='flex min-h-52 flex-col items-center justify-center gap-4 rounded-xl border border-solid p-6 text-center'>
         <div>
           <p className='font-medium'>{title}</p>
           <p className='text-muted-foreground mt-1 max-w-lg text-sm'>

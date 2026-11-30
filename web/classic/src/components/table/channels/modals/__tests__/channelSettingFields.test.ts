@@ -17,24 +17,57 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { CHANNEL_OPTIONS } from '../../../../../constants/channel.constants';
+import { isJsonObject, parseChannelJson } from '../../../../../types/channels';
 import {
-  parseChannelSettingFields,
   buildChannelSettingJSON,
-  parseAdvancedCustomFormValue,
-  validateAdvancedCustomRaw,
-  normalizeHttpProtocol,
-  normalizeHttp2ConnectionShards,
-  formatModelQuotaOverrides,
-  parseModelQuotaOverrides,
-  RESPONSES_WEBSOCKET_CHANNEL_TYPES,
   CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_TASK_PLUGIN,
-  CHANNEL_TYPE_ADVANCED_CUSTOM,
+  formatModelQuotaOverrides,
+  normalizeHttp2ConnectionShards,
+  normalizeHttpProtocol,
+  parseAdvancedCustomFormValue,
+  parseChannelSettingFields,
+  parseModelQuotaOverrides,
+  pruneModelGroupOverrides,
+  readModelGroupOverrides,
+  RESPONSES_WEBSOCKET_CHANNEL_TYPES,
+  updateModelGroupOverride,
+  validateAdvancedCustomRaw,
 } from '../channelSettingFields';
-import { CHANNEL_OPTIONS } from '../../../../../constants/channel.constants';
+function objectJson(raw: string) {
+  const value = parseChannelJson(raw);
+  if (!isJsonObject(value)) throw new Error('Expected JSON object');
+  return value;
+}
 
 const TYPE = 1;
+
+describe('channelSettings：逐模型分组覆盖', () => {
+  it('清空和移除模型时保留其他模型及渠道配置', () => {
+    const settings = JSON.stringify({
+      allow_service_tier: true,
+      model_groups: { 'gpt-4o': ['vip'], 'embedding-model': ['svip'] },
+    });
+
+    const overridden = updateModelGroupOverride(settings, 'gpt-4o', ['team']);
+    expect(readModelGroupOverrides(overridden)).toEqual({
+      'gpt-4o': ['team'],
+      'embedding-model': ['svip'],
+    });
+
+    const inherited = updateModelGroupOverride(overridden, 'gpt-4o', []);
+    expect(readModelGroupOverrides(inherited)).toEqual({
+      'embedding-model': ['svip'],
+    });
+    expect(objectJson(pruneModelGroupOverrides(inherited, ['gpt-4o']))).toEqual(
+      {
+        allow_service_tier: true,
+      },
+    );
+  });
+});
 
 describe('channelSettingFields：setting 未知字段往返', () => {
   it('解析时保留全部未知字段，并提取表单认识的字段', () => {
@@ -98,7 +131,7 @@ describe('channelSettingFields：setting 未知字段往返', () => {
       task_extend_plugin_keys: [],
     });
 
-    const parsed = JSON.parse(saved);
+    const parsed = objectJson(saved);
     // 未知字段往返保留
     expect(parsed.some_future_flag).toBe('keep-me');
     expect(parsed.another).toEqual({ deep: true });
@@ -138,7 +171,7 @@ describe('channelSettingFields：setting 未知字段往返', () => {
       JSON.stringify({ http_protocol: 'http1', http2_connection_shards: 3 }),
       TYPE,
     );
-    const saved = JSON.parse(
+    const saved = objectJson(
       buildChannelSettingJSON(first.original, {
         type: TYPE,
         ...first.fields,
@@ -166,34 +199,70 @@ describe('channelSettingFields：新增字段保存契约', () => {
 
   it('responses_websocket_enabled 仅在支持的渠道类型保存 true', () => {
     expect(
-      JSON.parse(
-        buildChannelSettingJSON({}, { ...baseForm, type: 1, responses_websocket_enabled: true }),
+      objectJson(
+        buildChannelSettingJSON(
+          {},
+          { ...baseForm, type: 1, responses_websocket_enabled: true },
+        ),
       ).responses_websocket_enabled,
     ).toBe(true);
     // 类型 14 (Claude) 不支持：永远为 false
     expect(
-      JSON.parse(
-        buildChannelSettingJSON({}, { ...baseForm, type: 14, responses_websocket_enabled: true }),
+      objectJson(
+        buildChannelSettingJSON(
+          {},
+          { ...baseForm, type: 14, responses_websocket_enabled: true },
+        ),
       ).responses_websocket_enabled,
     ).toBe(false);
   });
 
+  it('auto_convert_chat_to_responses 往返保存并默认关闭', () => {
+    const saved = objectJson(
+      buildChannelSettingJSON(
+        {},
+        {
+          ...baseForm,
+          type: 64,
+          auto_convert_chat_to_responses: true,
+        },
+      ),
+    );
+    expect(saved.auto_convert_chat_to_responses).toBe(true);
+    expect(
+      parseChannelSettingFields(JSON.stringify(saved), 64).fields
+        .auto_convert_chat_to_responses,
+    ).toBe(true);
+
+    const defaults = objectJson(
+      buildChannelSettingJSON({}, { ...baseForm, type: 64 }),
+    );
+    expect(defaults.auto_convert_chat_to_responses).toBe(false);
+  });
+
   it('http_protocol 仅在 http1 时写入；分片数仅在 >1 时写入', () => {
-    const auto = JSON.parse(buildChannelSettingJSON({}, { ...baseForm, type: TYPE }));
+    const auto = objectJson(
+      buildChannelSettingJSON({}, { ...baseForm, type: TYPE }),
+    );
     expect('http_protocol' in auto).toBe(false);
     expect('http2_connection_shards' in auto).toBe(false);
 
-    const http1 = JSON.parse(
+    const http1 = objectJson(
       buildChannelSettingJSON(
         {},
-        { ...baseForm, type: TYPE, http_protocol: 'http1', http2_connection_shards: 4 },
+        {
+          ...baseForm,
+          type: TYPE,
+          http_protocol: 'http1',
+          http2_connection_shards: 4,
+        },
       ),
     );
     expect(http1.http_protocol).toBe('http1');
     // http1 模式下分片数强制 1 且不写入
     expect('http2_connection_shards' in http1).toBe(false);
 
-    const sharded = JSON.parse(
+    const sharded = objectJson(
       buildChannelSettingJSON(
         {},
         { ...baseForm, type: TYPE, http2_connection_shards: 3 },
@@ -203,29 +272,39 @@ describe('channelSettingFields：新增字段保存契约', () => {
     expect('http_protocol' in sharded).toBe(false);
 
     // 切回 auto 时清除历史 http_protocol
-    const backToAuto = JSON.parse(
-      buildChannelSettingJSON({ http_protocol: 'http1' }, { ...baseForm, type: TYPE }),
+    const backToAuto = objectJson(
+      buildChannelSettingJSON(
+        { http_protocol: 'http1' },
+        { ...baseForm, type: TYPE },
+      ),
     );
     expect('http_protocol' in backToAuto).toBe(false);
   });
 
   it('task_plugin_key 仅类型 61 保存；task_extend_plugin_keys 仅类型 60 且非空保存', () => {
     expect(
-      JSON.parse(
+      objectJson(
         buildChannelSettingJSON(
           {},
-          { ...baseForm, type: CHANNEL_TYPE_TASK_PLUGIN, task_plugin_key: ' sunoapi ' },
+          {
+            ...baseForm,
+            type: CHANNEL_TYPE_TASK_PLUGIN,
+            task_plugin_key: ' sunoapi ',
+          },
         ),
       ).task_plugin_key,
     ).toBe('sunoapi');
 
-    const notPlugin = JSON.parse(
-      buildChannelSettingJSON({}, { ...baseForm, type: 1, task_plugin_key: 'x' }),
+    const notPlugin = objectJson(
+      buildChannelSettingJSON(
+        {},
+        { ...baseForm, type: 1, task_plugin_key: 'x' },
+      ),
     );
     expect('task_plugin_key' in notPlugin).toBe(false);
 
     expect(
-      JSON.parse(
+      objectJson(
         buildChannelSettingJSON(
           {},
           {
@@ -237,10 +316,14 @@ describe('channelSettingFields：新增字段保存契约', () => {
       ).task_extend_plugin_keys,
     ).toEqual(['kling', 'vidu']);
 
-    const emptyExtend = JSON.parse(
+    const emptyExtend = objectJson(
       buildChannelSettingJSON(
         {},
-        { ...baseForm, type: CHANNEL_TYPE_NEW_API, task_extend_plugin_keys: [] },
+        {
+          ...baseForm,
+          type: CHANNEL_TYPE_NEW_API,
+          task_extend_plugin_keys: [],
+        },
       ),
     );
     expect('task_extend_plugin_keys' in emptyExtend).toBe(false);
@@ -271,7 +354,9 @@ describe('channelSettingFields：类型 60/61 插件字段与 58 advanced_custom
   it('advanced_custom 从 settings JSON 读取并序列化', () => {
     const settingsStr = JSON.stringify({
       vertex_key_type: 'json',
-      advanced_custom: { advanced_routes: [{ incoming_path: '/v1/chat/completions' }] },
+      advanced_custom: {
+        advanced_routes: [{ incoming_path: '/v1/chat/completions' }],
+      },
     });
     expect(parseAdvancedCustomFormValue(settingsStr)).toBe(
       JSON.stringify(
@@ -294,13 +379,16 @@ describe('channelSettingFields：类型 60/61 插件字段与 58 advanced_custom
       JSON.stringify({ advanced_routes: [{ incoming_path: '/v1/messages' }] }),
     );
     expect(okResult.ok).toBe(true);
+    if (!okResult.ok) throw new Error('Expected valid route config');
     expect(okResult.config.advanced_routes).toHaveLength(1);
   });
 });
 
 describe('渠道类型常量包含新版类型 58-63', () => {
   it('CHANNEL_OPTIONS 覆盖 58-63 且名称正确', () => {
-    const byValue = Object.fromEntries(CHANNEL_OPTIONS.map((o) => [o.value, o]));
+    const byValue = Object.fromEntries(
+      CHANNEL_OPTIONS.map((o) => [o.value, o]),
+    );
     expect(byValue[58].label).toBe('高级自定义');
     expect(byValue[59].label).toBe('Sub2API');
     expect(byValue[60].label).toBe('New API');
@@ -310,7 +398,7 @@ describe('渠道类型常量包含新版类型 58-63', () => {
     // 每个类型都有颜色与分组标识（classic 用 Semi 颜色渲染标签）
     for (const value of [58, 59, 60, 61, 62, 63]) {
       expect(typeof byValue[value].color).toBe('string');
-      expect(byValue[value].color.length).toBeGreaterThan(0);
+      expect(byValue[value].color?.length).toBeGreaterThan(0);
     }
   });
 

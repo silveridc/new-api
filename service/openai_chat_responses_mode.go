@@ -52,3 +52,9 @@ func ShouldChatCompletionsUseResponsesGlobal(channelID int, channelType int, mod
 		model,
 	)
 }
+
+// ShouldChatCompletionsUseResponses combines the per-channel switch with the
+// global policy; the channel switch always wins.
+func ShouldChatCompletionsUseResponses(channelID int, channelType int, model string, channelAutoConvert bool) bool {
+	return channelAutoConvert || ShouldChatCompletionsUseResponsesGlobal(channelID, channelType, model)
+}

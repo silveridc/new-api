@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -39,7 +40,10 @@ func InitChannelCache() {
 	newChannelId2channel := make(map[int]*Channel)
 	newChannel2advancedCustomConfig := make(map[int]*kitdto.AdvancedCustomConfig)
 	var channels []*Channel
-	DB.Find(&channels)
+	if err := DB.Find(&channels).Error; err != nil {
+		logger.LogWarn(nil, common.LogText("channel_select event=cache_reload_failed stage=channels error=%q", common.LocalLogPreview(common.MaskSensitiveInfo(err.Error()))))
+		return
+	}
 	for _, channel := range channels {
 		newChannelId2channel[channel.Id] = channel
 		if channel.Type == constant.ChannelTypeAdvancedCustom {
@@ -49,27 +53,37 @@ func InitChannelCache() {
 		}
 	}
 	var abilities []*Ability
-	DB.Find(&abilities)
-	groups := make(map[string]bool)
-	for _, ability := range abilities {
-		groups[ability.Group] = true
+	if err := DB.Find(&abilities).Error; err != nil {
+		logger.LogWarn(nil, common.LogText("channel_select event=cache_reload_failed stage=abilities error=%q", common.LocalLogPreview(common.MaskSensitiveInfo(err.Error()))))
+		return
 	}
 	newGroup2model2channels := make(map[string]map[string][]int)
-	for group := range groups {
-		newGroup2model2channels[group] = make(map[string][]int)
+	for _, ability := range abilities {
+		if newGroup2model2channels[ability.Group] == nil {
+			newGroup2model2channels[ability.Group] = make(map[string][]int)
+		}
 	}
 	for _, channel := range channels {
 		if channel.Status != common.ChannelStatusEnabled {
-			continue // skip disabled channels
+			continue
 		}
-		groups := strings.SplitSeq(channel.Group, ",")
-		for group := range groups {
-			models := channel.GetModels()
-			for _, model := range models {
-				if _, ok := newGroup2model2channels[group][model]; !ok {
-					newGroup2model2channels[group][model] = make([]int, 0)
+		defaultGroups := channel.GetGroups()
+		settings := channel.GetOtherSettings()
+		// SQL collations may collapse distinct model spellings configured on the channel.
+		for modelName := range strings.SplitSeq(channel.Models, ",") {
+			modelName = strings.TrimSpace(modelName)
+			if modelName == "" {
+				continue
+			}
+			for _, group := range getAbilityGroups(modelName, defaultGroups, settings.ModelGroups) {
+				group = strings.TrimSpace(group)
+				if group == "" {
+					continue
 				}
-				newGroup2model2channels[group][model] = append(newGroup2model2channels[group][model], channel.Id)
+				if newGroup2model2channels[group] == nil {
+					newGroup2model2channels[group] = make(map[string][]int)
+				}
+				newGroup2model2channels[group][modelName] = append(newGroup2model2channels[group][modelName], channel.Id)
 			}
 		}
 	}
@@ -109,6 +123,7 @@ func InitChannelCache() {
 	// invalidating the pricing cache, otherwise the reversed order deadlocks.
 	InvalidatePricingCache()
 	rebuildTaskAliasView()
+	logger.LogDebug(nil, "channel_select event=cache_reloaded channels=%d abilities=%d groups=%d", len(newChannelId2channel), len(abilities), len(newGroup2model2channels))
 	common.SysLog(common.LogText("channels synced from database"))
 }
 
@@ -220,6 +235,143 @@ func GetRandomSatisfiedChannel(
 	}
 	// return null if no channel is not found
 	return nil, errors.New("channel not found")
+}
+
+// DescribeNoAvailableChannel inspects the current availability after a failed selection.
+func DescribeNoAvailableChannel(group, modelName string, filters []dto.ChannelFilter) string {
+	if common.MemoryCacheEnabled {
+		return describeNoAvailableChannelCached(group, modelName, filters)
+	}
+	return describeNoAvailableChannelFromDB(group, modelName, filters)
+}
+
+func describeNoAvailableChannelCached(group, modelName string, filters []dto.ChannelFilter) string {
+	channelSyncLock.RLock()
+	defer channelSyncLock.RUnlock()
+
+	model2channels, groupKnown := group2model2channels[group]
+	names := []string{modelName}
+	if normalized := ratio_setting.RoutingMatchModelName(modelName); normalized != "" && normalized != modelName {
+		names = append(names, normalized)
+	}
+	var rejection string
+	for _, name := range names {
+		candidates := model2channels[name]
+		if len(candidates) == 0 {
+			continue
+		}
+		kept, emptiedBy := filterCandidateIDs(candidates, modelName, filters)
+		if len(kept) > 0 {
+			return fmt.Sprintf("reason=availability_changed candidates=%d", len(kept))
+		}
+		if rejection == "" {
+			rejection = fmt.Sprintf("reason=rejected_by_filter filter=%s candidates=%d", emptiedBy, len(candidates))
+		} else {
+			rejection += fmt.Sprintf(" fallback_filter=%s fallback_candidates=%d", emptiedBy, len(candidates))
+		}
+	}
+	if rejection != "" {
+		return rejection
+	}
+	if !groupKnown {
+		return "reason=group_not_configured"
+	}
+	channelsWithModel, disabledWithModel, enabledForGroup := 0, 0, 0
+	var otherGroups []string
+	for _, channel := range channelsIDM {
+		matched, servesGroup := false, false
+		var channelGroups []string
+		settings := channel.GetOtherSettings()
+		for _, name := range channel.GetModels() {
+			name = strings.TrimSpace(name)
+			if !slices.Contains(names, name) {
+				continue
+			}
+			matched = true
+			for _, served := range getAbilityGroups(name, channel.GetGroups(), settings.ModelGroups) {
+				served = strings.TrimSpace(served)
+				servesGroup = servesGroup || served == group
+				if !slices.Contains(channelGroups, served) {
+					channelGroups = append(channelGroups, served)
+				}
+			}
+		}
+		if !matched {
+			continue
+		}
+		channelsWithModel++
+		if channel.Status != common.ChannelStatusEnabled {
+			disabledWithModel++
+			continue
+		}
+		if servesGroup {
+			enabledForGroup++
+			continue
+		}
+		for _, served := range channelGroups {
+			if !slices.Contains(otherGroups, served) {
+				otherGroups = append(otherGroups, served)
+			}
+		}
+	}
+	if channelsWithModel == 0 {
+		return "reason=model_not_configured channels_with_model=0"
+	}
+	if enabledForGroup > 0 {
+		return fmt.Sprintf("reason=cache_lookup_mismatch channels_with_model=%d enabled_for_group=%d disabled_with_model=%d", channelsWithModel, enabledForGroup, disabledWithModel)
+	}
+	slices.Sort(otherGroups)
+	return fmt.Sprintf("reason=no_enabled_channel channels_with_model=%d enabled_other_groups=%d other_groups=%q disabled_with_model=%d",
+		channelsWithModel, len(otherGroups), strings.Join(otherGroups[:min(3, len(otherGroups))], ","), disabledWithModel)
+}
+
+func describeNoAvailableChannelFromDB(group, modelName string, filters []dto.ChannelFilter) string {
+	names := []string{modelName}
+	if normalized := ratio_setting.RoutingMatchModelName(modelName); normalized != "" && normalized != modelName {
+		names = append(names, normalized)
+	}
+	var rejection string
+	for _, name := range names {
+		var abilities []Ability
+		if err := DB.Where(commonGroupCol+" = ? AND model = ? AND enabled = ?", group, name, true).Find(&abilities).Error; err != nil {
+			return fmt.Sprintf("reason=diagnostic_query_failed error=%q", common.LocalLogPreview(common.MaskSensitiveInfo(err.Error())))
+		}
+		if len(abilities) == 0 {
+			continue
+		}
+		kept, emptiedBy := filterAbilitiesByConstraints(abilities, modelName, filters)
+		if len(kept) > 0 {
+			return fmt.Sprintf("reason=availability_changed abilities=%d", len(kept))
+		}
+		if emptiedBy == "" {
+			rejection = fmt.Sprintf("reason=channel_lookup_failed abilities=%d", len(abilities))
+		} else if rejection == "" {
+			rejection = fmt.Sprintf("reason=rejected_by_filter filter=%s abilities=%d", emptiedBy, len(abilities))
+		} else {
+			rejection += fmt.Sprintf(" fallback_filter=%s fallback_abilities=%d", emptiedBy, len(abilities))
+		}
+	}
+	if rejection != "" {
+		return rejection
+	}
+	var groupAbilities int64
+	if err := DB.Model(&Ability{}).Where(commonGroupCol+" = ?", group).Count(&groupAbilities).Error; err != nil {
+		return fmt.Sprintf("reason=diagnostic_query_failed error=%q", common.LocalLogPreview(common.MaskSensitiveInfo(err.Error())))
+	}
+	if groupAbilities == 0 {
+		return "reason=group_not_configured"
+	}
+	var otherGroups, disabledAbilities int64
+	if err := DB.Model(&Ability{}).Where("model IN ? AND enabled = ? AND "+commonGroupCol+" <> ?", names, true, group).Count(&otherGroups).Error; err != nil {
+		return fmt.Sprintf("reason=diagnostic_query_failed error=%q", common.LocalLogPreview(common.MaskSensitiveInfo(err.Error())))
+	}
+	if err := DB.Model(&Ability{}).Where("model IN ? AND enabled = ?", names, false).Count(&disabledAbilities).Error; err != nil {
+		return fmt.Sprintf("reason=diagnostic_query_failed error=%q", common.LocalLogPreview(common.MaskSensitiveInfo(err.Error())))
+	}
+	if otherGroups > 0 || disabledAbilities > 0 {
+		return fmt.Sprintf("reason=no_enabled_channel abilities_other_groups=%d disabled_abilities=%d", otherGroups, disabledAbilities)
+	}
+	return "reason=model_not_configured channels_with_model=0"
 }
 
 func CacheGetChannel(id int) (*Channel, error) {

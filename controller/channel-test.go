@@ -49,7 +49,13 @@ func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) s
 	if normalized != "" {
 		return normalized
 	}
-	if channel != nil && channel.Type == constant.ChannelTypeCodex {
+	// Codex and Responses-only channels do not serve chat completions.
+	if channel != nil && (channel.Type == constant.ChannelTypeCodex || channel.Type == constant.ChannelTypeOpenAIResponses) {
+		return string(constant.EndpointTypeOpenAIResponse)
+	}
+	// A channel that converts chat traffic sends the Responses request upstream;
+	// the automatic test follows the same route.
+	if channel != nil && channel.GetSetting().AutoConvertChatToResponses {
 		return string(constant.EndpointTypeOpenAIResponse)
 	}
 	return normalized

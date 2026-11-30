@@ -160,7 +160,12 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 		case constant.EndpointTypeOpenAIResponse:
 			return ch.Type != constant.ChannelTypeOpenAI
 		case constant.EndpointTypeOpenAI:
-			return ch.Type != constant.ChannelTypeOpenAIResponses
+			// A Responses-only channel joins chat traffic only when it converts
+			// the request to its own protocol.
+			if ch.Type != constant.ChannelTypeOpenAIResponses {
+				return true
+			}
+			return ch.GetSetting().AutoConvertChatToResponses
 		default:
 			return true
 		}

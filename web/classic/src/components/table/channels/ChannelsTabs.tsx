@@ -17,10 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Tabs, TabPane, Tag } from '@douyinfe/semi-ui';
+import { TabPane, Tabs, Tag } from '@douyinfe/semi-ui';
 import { CHANNEL_OPTIONS } from '../../../constants';
 import { getChannelIcon } from '../../../helpers';
+import type { useChannelsData } from '../../../hooks/channels/useChannelsData';
+type Props = ReturnType<typeof useChannelsData>;
 
 const ChannelsTabs = ({
   enableTagMode,
@@ -29,18 +30,18 @@ const ChannelsTabs = ({
   channelTypeCounts,
   availableTypeKeys,
   loadChannels,
-  activePage,
+  activePage: _activePage,
   pageSize,
   idSort,
   setActivePage,
   t,
-}) => {
+}: Props) => {
   if (enableTagMode) return null;
 
-  const handleTabChange = (key) => {
+  const handleTabChange = (key: string) => {
     setActiveTypeKey(key);
     setActivePage(1);
-    loadChannels(1, pageSize, idSort, enableTagMode, key);
+    void loadChannels(1, pageSize, idSort, enableTagMode, key);
   };
 
   return (

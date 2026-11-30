@@ -17,61 +17,158 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { serviceText } from '../../../../services/dto';
 import {
-  Modal,
   Button,
+  Collapse,
+  Descriptions,
+  Modal,
   Progress,
-  Typography,
   Spin,
   Tag,
-  Descriptions,
-  Collapse,
+  Typography,
 } from '@douyinfe/semi-ui';
+import type { CSSProperties, ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { API, showError } from '../../../../helpers';
 import { MOBILE_BREAKPOINT } from '../../../../hooks/common/useIsMobile';
+import {
+  isBoolean,
+  isList,
+  isNumber,
+  isObject,
+  isString,
+  optional,
+} from '../../../../services/dto';
+type Translate = (key: string) => string;
+interface RateWindow {
+  limit_window_seconds?: number;
+  used_percent?: number;
+  reset_at?: number;
+  reset_after_seconds?: number;
+}
+interface RateLimit {
+  allowed?: boolean;
+  limit_reached?: boolean;
+  plan_type?: string;
+  primary_window?: RateWindow | null;
+  secondary_window?: RateWindow | null;
+}
+interface UsageData {
+  rate_limit?: RateLimit;
+  plan_type?: string;
+  user_id?: string;
+  email?: string;
+  account_id?: string;
+  additional_rate_limits?: UsageData[];
+  limit_name?: string;
+  metered_feature?: string;
+}
+interface UsagePayload {
+  success?: boolean;
+  message?: string;
+  upstream_status?: number;
+  data?: UsageData | string | null;
+}
+interface Props {
+  t: Translate;
+  record: { id: number; name: string };
+  onCopy?: (text: string) => void;
+  payload?: UsagePayload | null;
+}
+function isWindow(value: unknown): value is RateWindow {
+  return (
+    isObject(value) &&
+    [
+      'limit_window_seconds',
+      'used_percent',
+      'reset_at',
+      'reset_after_seconds',
+    ].every((key) => optional(value[key], isNumber))
+  );
+}
+function isRateLimit(value: unknown): value is RateLimit {
+  return (
+    isObject(value) &&
+    ['allowed', 'limit_reached'].every((key) =>
+      optional(value[key], isBoolean),
+    ) &&
+    optional(value.plan_type, isString) &&
+    ['primary_window', 'secondary_window'].every(
+      (key) => value[key] == null || isWindow(value[key]),
+    )
+  );
+}
+function isUsageData(value: unknown): value is UsageData {
+  return (
+    isObject(value) &&
+    [
+      'plan_type',
+      'user_id',
+      'email',
+      'account_id',
+      'limit_name',
+      'metered_feature',
+    ].every((key) => optional(value[key], isString)) &&
+    optional(value.rate_limit, isRateLimit) &&
+    optional(value.additional_rate_limits, (v) => isList(v, isUsageData))
+  );
+}
+function isUsagePayload(value: unknown): value is UsagePayload {
+  return (
+    isObject(value) &&
+    optional(value.success, isBoolean) &&
+    optional(value.message, isString) &&
+    optional(value.upstream_status, isNumber) &&
+    (value.data == null || isString(value.data) || isUsageData(value.data))
+  );
+}
 
 const { Text } = Typography;
 
-const clampPercent = (value) => {
+const clampPercent = (value: unknown) => {
   const v = Number(value);
   if (!Number.isFinite(v)) return 0;
   return Math.max(0, Math.min(100, v));
 };
 
-const pickStrokeColor = (percent) => {
+const pickStrokeColor = (percent: number) => {
   const p = clampPercent(percent);
   if (p >= 95) return '#ef4444';
   if (p >= 80) return '#f59e0b';
   return '#3b82f6';
 };
 
-const normalizePlanType = (value) => {
+const normalizePlanType = (value: unknown) => {
   if (value == null) return '';
-  return String(value).trim().toLowerCase();
+  return serviceText(value).trim().toLowerCase();
 };
 
-const getWindowDurationSeconds = (windowData) => {
+const getWindowDurationSeconds = (
+  windowData: RateWindow | null | undefined,
+) => {
   const value = Number(windowData?.limit_window_seconds);
   if (!Number.isFinite(value) || value <= 0) return null;
   return value;
 };
 
-const classifyWindowByDuration = (windowData) => {
+const classifyWindowByDuration = (
+  windowData: RateWindow | null | undefined,
+) => {
   const seconds = getWindowDurationSeconds(windowData);
   if (seconds == null) return null;
   return seconds >= 24 * 60 * 60 ? 'weekly' : 'fiveHour';
 };
 
-const resolveRateLimitWindows = (data) => {
+const resolveRateLimitWindows = (data: UsageData | null | undefined) => {
   const rateLimit = data?.rate_limit ?? {};
   const primary = rateLimit?.primary_window ?? null;
   const secondary = rateLimit?.secondary_window ?? null;
   const windows = [primary, secondary].filter(Boolean);
   const planType = normalizePlanType(data?.plan_type ?? rateLimit?.plan_type);
 
-  let fiveHourWindow = null;
-  let weeklyWindow = null;
+  let fiveHourWindow: RateWindow | null = null;
+  let weeklyWindow: RateWindow | null = null;
 
   for (const windowData of windows) {
     const bucket = classifyWindowByDuration(windowData);
@@ -110,8 +207,8 @@ const resolveRateLimitWindows = (data) => {
   return { fiveHourWindow, weeklyWindow };
 };
 
-const formatDurationSeconds = (seconds, t) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+const formatDurationSeconds = (seconds: unknown, t: Translate) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   const s = Number(seconds);
   if (!Number.isFinite(s) || s <= 0) return '-';
   const total = Math.floor(s);
@@ -123,25 +220,29 @@ const formatDurationSeconds = (seconds, t) => {
   return `${secs}${tt('秒')}`;
 };
 
-const formatUnixSeconds = (unixSeconds) => {
+const formatUnixSeconds = (unixSeconds: unknown) => {
   const v = Number(unixSeconds);
   if (!Number.isFinite(v) || v <= 0) return '-';
   try {
     return new Date(v * 1000).toLocaleString();
-  } catch (error) {
+  } catch (_error) {
     return String(unixSeconds);
   }
 };
 
-const getDisplayText = (value) => {
+const getDisplayText = (value: unknown) => {
   if (value == null) return '';
-  return String(value).trim();
+  return serviceText(value).trim();
 };
 
 const isMobileViewport = () =>
   typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT;
 
-const getCodexUsageModalLayout = () => {
+const getCodexUsageModalLayout = (): {
+  width: string | number;
+  style: CSSProperties;
+  bodyStyle: CSSProperties;
+} => {
   if (isMobileViewport()) {
     return {
       width: 'calc(100vw - 16px)',
@@ -172,8 +273,8 @@ const getCodexUsageModalLayout = () => {
   };
 };
 
-const formatAccountTypeLabel = (value, t) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+const formatAccountTypeLabel = (value: unknown, t: Translate) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   const normalized = normalizePlanType(value);
   switch (normalized) {
     case 'free':
@@ -191,7 +292,7 @@ const formatAccountTypeLabel = (value, t) => {
   }
 };
 
-const getAccountTypeTagColor = (value) => {
+const getAccountTypeTagColor = (value: unknown) => {
   const normalized = normalizePlanType(value);
   switch (normalized) {
     case 'enterprise':
@@ -209,8 +310,11 @@ const getAccountTypeTagColor = (value) => {
   }
 };
 
-const resolveUsageStatusTag = (t, rateLimit) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+const resolveUsageStatusTag = (
+  t: Translate,
+  rateLimit: RateLimit | null | undefined,
+) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   if (!rateLimit || Object.keys(rateLimit).length === 0) {
     return <Tag color='grey'>{tt('待确认')}</Tag>;
   }
@@ -220,8 +324,18 @@ const resolveUsageStatusTag = (t, rateLimit) => {
   return <Tag color='red'>{tt('受限')}</Tag>;
 };
 
-const AccountInfoValue = ({ t, value, onCopy, monospace = false }) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+const AccountInfoValue = ({
+  t,
+  value,
+  onCopy,
+  monospace = false,
+}: {
+  t: Translate;
+  value: unknown;
+  onCopy?: (text: string) => void;
+  monospace?: boolean;
+}) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   const text = getDisplayText(value);
   const hasValue = text !== '';
 
@@ -248,8 +362,16 @@ const AccountInfoValue = ({ t, value, onCopy, monospace = false }) => {
   );
 };
 
-const RateLimitWindowCard = ({ t, title, windowData }) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+const RateLimitWindowCard = ({
+  t,
+  title,
+  windowData,
+}: {
+  t: Translate;
+  title: ReactNode;
+  windowData: RateWindow | null | undefined;
+}) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   const hasWindowData =
     !!windowData &&
     typeof windowData === 'object' &&
@@ -299,8 +421,16 @@ const RateLimitWindowCard = ({ t, title, windowData }) => {
   );
 };
 
-const RateLimitWindowGrid = ({ t, fiveHourWindow, weeklyWindow }) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+const RateLimitWindowGrid = ({
+  t,
+  fiveHourWindow,
+  weeklyWindow,
+}: {
+  t: Translate;
+  fiveHourWindow: RateWindow | null;
+  weeklyWindow: RateWindow | null;
+}) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
 
   return (
     <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
@@ -325,8 +455,15 @@ const RateLimitGroupSection = ({
   rateLimitSource,
   statusTag,
   meteredFeature,
+}: {
+  t: Translate;
+  title: ReactNode;
+  description?: ReactNode;
+  rateLimitSource?: UsageData | null;
+  statusTag?: ReactNode;
+  meteredFeature?: string;
 }) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   const { fiveHourWindow, weeklyWindow } =
     resolveRateLimitWindows(rateLimitSource);
   const featureText = getDisplayText(meteredFeature);
@@ -368,10 +505,17 @@ const RateLimitGroupSection = ({
   );
 };
 
-const CodexUsageView = ({ t, record, payload, onCopy, onRefresh }) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+const CodexUsageView = ({
+  t,
+  record,
+  payload,
+  onCopy,
+  onRefresh,
+}: Props & { onRefresh: () => void }) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   const [showRawJson, setShowRawJson] = useState(false);
-  const data = payload?.data ?? null;
+  const rawData = payload?.data ?? null;
+  const data = typeof rawData === 'object' ? rawData : null;
   const rateLimit = data?.rate_limit ?? {};
   const additionalRateLimits = Array.isArray(data?.additional_rate_limits)
     ? data.additional_rate_limits.filter(
@@ -393,7 +537,9 @@ const CodexUsageView = ({ t, record, payload, onCopy, onRefresh }) => {
       : '';
 
   const rawText =
-    typeof data === 'string' ? data : JSON.stringify(data ?? payload, null, 2);
+    typeof rawData === 'string'
+      ? rawData
+      : JSON.stringify(rawData ?? payload, null, 2);
 
   return (
     <div className='flex flex-col gap-4'>
@@ -558,8 +704,13 @@ const CodexUsageView = ({ t, record, payload, onCopy, onRefresh }) => {
   );
 };
 
-const CodexUsageLoader = ({ t, record, initialPayload, onCopy }) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+const CodexUsageLoader = ({
+  t,
+  record,
+  initialPayload,
+  onCopy,
+}: Omit<Props, 'payload'> & { initialPayload?: UsagePayload | null }) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   const [loading, setLoading] = useState(!initialPayload);
   const [payload, setPayload] = useState(initialPayload ?? null);
   const hasShownErrorRef = useRef(false);
@@ -578,8 +729,11 @@ const CodexUsageLoader = ({ t, record, initialPayload, onCopy }) => {
         skipErrorHandler: true,
       });
       if (!mountedRef.current) return;
-      setPayload(res?.data ?? null);
-      if (!res?.data?.success && !hasShownErrorRef.current) {
+      const body = res.data;
+      if (!isUsagePayload(body))
+        throw new Error('Invalid Codex usage response');
+      setPayload(body);
+      if (!body.success && !hasShownErrorRef.current) {
         hasShownErrorRef.current = true;
         showError(tt('获取用量失败'));
       }
@@ -624,7 +778,9 @@ const CodexUsageLoader = ({ t, record, initialPayload, onCopy }) => {
             size='small'
             type='primary'
             theme='outline'
-            onClick={fetchUsage}
+            onClick={() => {
+              void fetchUsage();
+            }}
           >
             {tt('刷新')}
           </Button>
@@ -639,13 +795,15 @@ const CodexUsageLoader = ({ t, record, initialPayload, onCopy }) => {
       record={record}
       payload={payload}
       onCopy={onCopy}
-      onRefresh={fetchUsage}
+      onRefresh={() => {
+        void fetchUsage();
+      }}
     />
   );
 };
 
-export const openCodexUsageModal = ({ t, record, payload, onCopy }) => {
-  const tt = typeof t === 'function' ? t : (v) => v;
+export const openCodexUsageModal = ({ t, record, payload, onCopy }: Props) => {
+  const tt = typeof t === 'function' ? t : (v: string) => v;
   const layout = getCodexUsageModalLayout();
 
   Modal.info({

@@ -123,10 +123,12 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
 	filters := GetChannelConstraints(param.Ctx).Filters
 	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
+	logger.LogDebug(param.Ctx, "channel_select event=lookup group=%q model=%q path=%q retry=%d cache=%t", param.TokenGroup, param.ModelName, param.RequestPath, param.GetRetry(), common.MemoryCacheEnabled)
 
 	if param.TokenGroup == "auto" {
 		autoGroups := GetRequestAutoGroups(param.Ctx, userGroup)
 		if len(autoGroups) == 0 {
+			logger.LogWarn(param.Ctx, common.LogText("channel_select event=select_failed group=%q model=%q reason=auto_groups_not_configured retry=%d", selectGroup, param.ModelName, param.GetRetry()))
 			return nil, selectGroup, errors.New("auto groups is not enabled")
 		}
 
@@ -153,12 +155,18 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			priorityRetry := max(groupRetry-affinityRetryOffset, 0)
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
-			channel, _ = model.GetRandomSatisfiedChannel(
+			groupChannel, groupErr := model.GetRandomSatisfiedChannel(
 				autoGroup,
 				param.ModelName,
 				priorityRetry,
 				filters,
 			)
+			if groupErr != nil {
+				logger.LogWarn(param.Ctx, common.LogText("channel_select event=group_lookup_error group=%q model=%q retry=%d error=%q", autoGroup, param.ModelName, priorityRetry, common.LocalLogPreview(common.MaskSensitiveInfo(groupErr.Error()))))
+			} else if groupChannel == nil {
+				logger.LogWarn(param.Ctx, common.LogText("channel_select event=auto_group_unavailable group=%q model=%q retry=%d %s", autoGroup, param.ModelName, priorityRetry, model.DescribeNoAvailableChannel(autoGroup, param.ModelName, filters)))
+			}
+			channel = groupChannel
 			if channel == nil {
 				// Current group has no available channel for this model, try next group
 				// 当前分组没有该模型的可用渠道，尝试下一个分组
@@ -206,8 +214,18 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			filters,
 		)
 		if err != nil {
+			logger.LogWarn(param.Ctx, common.LogText("channel_select event=select_failed group=%q model=%q retry=%d error=%q", param.TokenGroup, param.ModelName, param.GetRetry(), common.LocalLogPreview(common.MaskSensitiveInfo(err.Error()))))
 			return nil, param.TokenGroup, err
 		}
+	}
+	if channel == nil {
+		diagnosis := "reason=auto_groups_exhausted"
+		if param.TokenGroup != "auto" {
+			diagnosis = model.DescribeNoAvailableChannel(param.TokenGroup, param.ModelName, filters)
+		}
+		logger.LogWarn(param.Ctx, common.LogText("channel_select event=no_available_channel group=%q model=%q path=%q retry=%d cache=%t %s", param.TokenGroup, param.ModelName, param.RequestPath, param.GetRetry(), common.MemoryCacheEnabled, diagnosis))
+	} else {
+		logger.LogDebug(param.Ctx, "channel_select event=selected group=%q model=%q channel_id=%d channel_type=%d priority=%d retry=%d", selectGroup, param.ModelName, channel.Id, channel.Type, channel.GetPriority(), param.GetRetry())
 	}
 	return channel, selectGroup, nil
 }
@@ -303,6 +321,7 @@ type ChannelSelectError struct {
 func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam) (*model.Channel, string, *ChannelSelectError) {
 	constraints := GetChannelConstraints(c)
 	if pin, found, overridden := constraints.ResolvedPin(); found {
+		pinGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
 		for _, lost := range overridden {
 			logger.LogWarn(c, common.LogText(
 				"channel pin overridden: winning_source=%s winning_channel_id=%d overridden_source=%s overridden_channel_id=%d",
@@ -311,18 +330,22 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		}
 		channel, err := model.CacheGetChannel(pin.ChannelId)
 		if err != nil {
+			logger.LogWarn(c, common.LogText("channel_select event=pin_unavailable group=%q model=%q reason=pin_channel_missing channel_id=%d", pinGroup, modelName, pin.ChannelId))
 			return nil, "", pinnedChannelUnavailable(pin, http.StatusBadRequest, i18n.MsgDistributorInvalidChannelId)
 		}
 		if channel.Status != common.ChannelStatusEnabled {
+			logger.LogWarn(c, common.LogText("channel_select event=pin_unavailable group=%q model=%q reason=pin_channel_disabled channel_id=%d", pinGroup, modelName, pin.ChannelId))
 			return nil, "", pinnedChannelUnavailable(pin, http.StatusForbidden, i18n.MsgDistributorChannelDisabled)
 		}
 		if ok, kind := model.ChannelSatisfiesFilters(channel, modelName, constraints.Filters); !ok {
+			logger.LogWarn(c, common.LogText("channel_select event=pin_unavailable group=%q model=%q reason=pin_rejected_by_filter filter=%s channel_id=%d", pinGroup, modelName, kind, pin.ChannelId))
 			return nil, "", &ChannelSelectError{
 				StatusCode: http.StatusBadRequest, Code: types.ErrorCode(kind), MessageID: i18n.MsgDistributorNoAvailableChannel,
-				Params:     map[string]any{"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup), "Model": modelName},
+				Params:     map[string]any{"Group": pinGroup, "Model": modelName},
 				FilterKind: kind, Channel: channel,
 			}
 		}
+		logger.LogDebug(c, "channel_select event=pin_selected group=%q model=%q channel_id=%d channel_type=%d source=%s", pinGroup, modelName, channel.Id, channel.Type, pin.Source)
 		return channel, "", nil
 	}
 
@@ -334,8 +357,9 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			affinityUsable := false
 			preferred, err := model.CacheGetChannel(preferredChannelID)
 			affinitySatisfied := false
+			var affinityFilter dto.ChannelFilterKind
 			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled {
-				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
+				affinitySatisfied, affinityFilter = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
 			}
 			if affinitySatisfied {
 				if usingGroup == "auto" {
@@ -357,10 +381,16 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 					MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
 				}
 			}
+			if affinityUsable {
+				logger.LogDebug(c, "channel_select event=affinity_selected group=%q model=%q channel_id=%d", selectGroup, modelName, preferredChannelID)
+			} else {
+				logger.LogDebug(c, "channel_select event=affinity_unavailable group=%q model=%q channel_id=%d lookup_failed=%t disabled=%t filter=%q", usingGroup, modelName, preferredChannelID, err != nil, preferred != nil && preferred.Status != common.ChannelStatusEnabled, affinityFilter)
+			}
 			if !affinityUsable && !ShouldKeepChannelAffinityOnChannelDisabled() {
 				ClearCurrentChannelAffinityCache(c)
 			}
 			if !affinityUsable && RequestPolicy(c).SessionMode == "strict" {
+				logger.LogWarn(c, common.LogText("channel_select event=strict_session_unavailable group=%q model=%q preferred_channel_id=%d", usingGroup, modelName, preferredChannelID))
 				return nil, "", &ChannelSelectError{StatusCode: http.StatusServiceUnavailable, Message: "strict_session_binding_unavailable"}
 			}
 		}
@@ -387,6 +417,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		}
 	}
 	if ok, kind := model.ChannelSatisfiesFilters(channel, modelName, constraints.Filters); !ok {
+		logger.LogWarn(c, common.LogText("channel_select event=selected_channel_rejected group=%q model=%q filter=%s channel_id=%d", selectGroup, modelName, kind, channel.Id))
 		return nil, selectGroup, &ChannelSelectError{
 			StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeModelNotFound, MessageID: i18n.MsgDistributorNoAvailableChannel,
 			Params:     map[string]any{"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup), "Model": modelName},

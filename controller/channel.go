@@ -1903,7 +1903,7 @@ type KeyStatus struct {
 	Status       int    `json:"status"` // 1: enabled, 2: disabled
 	DisabledTime int64  `json:"disabled_time,omitempty"`
 	Reason       string `json:"reason,omitempty"`
-	KeyPreview   string `json:"key_preview"` // first 10 chars of key for identification
+	KeyPreview   string `json:"key_preview"` // masked credential or non-secret plugin account label
 }
 
 // ManageMultiKeys handles multi-key management operations
@@ -1996,12 +1996,11 @@ func ManageMultiKeys(c *gin.Context) {
 				}
 			}
 
-			// Create key preview (first 10 chars); a plugin credential shows its label.
-			keyPreview := key
+			// Ordinary credentials are never partially disclosed through the status API.
+			// Plugin labels are account metadata, not credential material.
+			keyPreview := "********"
 			if preview, ok := service.PluginCredentialPreview(key); ok {
 				keyPreview = preview
-			} else if len(key) > 10 {
-				keyPreview = key[:10] + "..."
 			}
 
 			allKeyStatusList = append(allKeyStatusList, KeyStatus{

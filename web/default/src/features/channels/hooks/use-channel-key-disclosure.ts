@@ -22,8 +22,10 @@ import { toast } from 'sonner'
 
 import { useSecureVerification } from '@/features/auth/secure-verification'
 import { handleServerError } from '@/lib/handle-server-error'
+import { ROLE } from '@/lib/roles'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getChannelKey } from '../api'
 
@@ -32,6 +34,11 @@ export function useChannelKeyDisclosure(
   channelId: number | null
 ) {
   const { t } = useTranslation()
+  const canRevealChannelKey = useAuthStore(
+    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
+  )
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const sessionId = useAuthStore((state) => state.auth.session?.sid)
   const verification = useSecureVerification()
   const cancelVerification = verification.cancel
   const requestVerification = verification.requestVerification
@@ -50,10 +57,17 @@ export function useChannelKeyDisclosure(
       operation.current = null
       cancelVerification()
     }
-  }, [open, channelId, cancelVerification])
+  }, [
+    open,
+    channelId,
+    canRevealChannelKey,
+    userId,
+    sessionId,
+    cancelVerification,
+  ])
 
   const handleRevealKey = useCallback(async () => {
-    if (!channelId || !open || operation.current) return
+    if (!canRevealChannelKey || !channelId || !open || operation.current) return
     const current = new AbortController()
     operation.current = current
     try {
@@ -88,9 +102,11 @@ export function useChannelKeyDisclosure(
         setIsChannelKeyLoading(false)
       }
     }
-  }, [channelId, open, requestVerification, t])
+  }, [canRevealChannelKey, channelId, open, requestVerification, t])
 
   const channelKey =
-    open && disclosedKey?.channelId === channelId ? disclosedKey.key : null
+    canRevealChannelKey && open && disclosedKey?.channelId === channelId
+      ? disclosedKey.key
+      : null
   return { channelKey, isChannelKeyLoading, handleRevealKey, verification }
 }

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -10,6 +11,7 @@ import (
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestFilterCandidateIDs(t *testing.T) {
@@ -240,6 +242,13 @@ func TestChannelSatisfiesEndpointAndQuotaFilters(t *testing.T) {
 	ok, _ = ChannelSatisfiesFilters(codex, "gpt-5-codex", responsesFilter)
 	assert.True(t, ok, "Codex channels keep serving the Responses API")
 
+	autoConvert := &Channel{Id: 7, Type: constant.ChannelTypeOpenAIResponses}
+	autoConvert.SetSetting(kitdto.ChannelSettings{AutoConvertChatToResponses: true})
+	ok, _ = ChannelSatisfiesFilters(autoConvert, "gpt-4o", chatFilter)
+	assert.True(t, ok, "a Responses channel with auto-convert joins chat traffic")
+	ok, _ = ChannelSatisfiesFilters(autoConvert, "gpt-4o", responsesFilter)
+	assert.True(t, ok, "auto-convert leaves the native Responses route untouched")
+
 	quotaSetting := kitdto.ChannelOtherSettings{
 		Quota: &kitdto.ChannelQuotaLimit{
 			Enabled:    true,
@@ -314,4 +323,237 @@ func TestTaskPluginChannelResponsesWebSocket(t *testing.T) {
 	assert.False(t, ok, "a converted route cannot forward native events")
 	ok, _ = ChannelSatisfiesFilters(channel("ws-missing", true), "m1", filters)
 	assert.False(t, ok)
+}
+
+func TestDescribeNoAvailableChannel(t *testing.T) {
+	quotaFilter := []dto.ChannelFilter{{Kind: dto.FilterChannelQuota}}
+	exhaustedQuota := kitdto.ChannelOtherSettings{
+		Quota: &kitdto.ChannelQuotaLimit{
+			Enabled:    true,
+			DailyLimit: 1,
+			DailyUsed:  1,
+			DailyStart: 4102444800, // far future start keeps the window active
+		},
+	}
+
+	t.Run("memory cache", func(t *testing.T) {
+		originalMemoryCache := common.MemoryCacheEnabled
+		common.MemoryCacheEnabled = true
+		t.Cleanup(func() { common.MemoryCacheEnabled = originalMemoryCache })
+
+		quotaDefault := &Channel{Id: 920001, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "default", Models: "m1"}
+		quotaDefault.SetOtherSettings(exhaustedQuota)
+		otherQuotaDefault := &Channel{Id: 920004, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "default", Models: "m1"}
+		otherQuotaDefault.SetOtherSettings(exhaustedQuota)
+		channels := map[int]*Channel{
+			920001: quotaDefault,
+			920002: {Id: 920002, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusAutoDisabled, Group: "svip", Models: "m1"},
+			920003: {Id: 920003, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "svip", Models: "m2"},
+			920004: otherQuotaDefault,
+			920007: {Id: 920007, Type: constant.ChannelTypeOpenAIResponses, Status: common.ChannelStatusEnabled, Group: "default", Models: "m1@effort:max"},
+		}
+		model2channels := map[string]map[string][]int{
+			"svip":    {"m2": {920003}},
+			"default": {"m1": {920001, 920004}, "m1@effort:max": {920007}},
+		}
+
+		channelSyncLock.Lock()
+		previousIDM := channelsIDM
+		previousGroupMap := group2model2channels
+		channelsIDM = channels
+		group2model2channels = model2channels
+		channelSyncLock.Unlock()
+		t.Cleanup(func() {
+			channelSyncLock.Lock()
+			channelsIDM = previousIDM
+			group2model2channels = previousGroupMap
+			channelSyncLock.Unlock()
+		})
+
+		tests := []struct {
+			name    string
+			group   string
+			model   string
+			filters []dto.ChannelFilter
+			want    string
+		}{
+			{
+				name:  "disabled channel and other groups are reported",
+				group: "svip", model: "m1",
+				want: "reason=no_enabled_channel channels_with_model=3 enabled_other_groups=1 other_groups=\"default\" disabled_with_model=1",
+			},
+			{
+				name: "model configured nowhere", group: "svip", model: "m3",
+				want: "reason=model_not_configured channels_with_model=0",
+			},
+			{
+				name: "unknown group", group: "ghost", model: "m1",
+				want: "reason=group_not_configured",
+			},
+			{
+				name: "filter empties candidates", group: "default", model: "m1", filters: quotaFilter,
+				want: "reason=rejected_by_filter filter=channel_quota candidates=2",
+			},
+			{
+				name: "endpoint mismatch", group: "default", model: "m1",
+				filters: []dto.ChannelFilter{{Kind: dto.FilterEndpointType, EndpointType: constant.EndpointTypeOpenAIResponse}},
+				want:    "reason=rejected_by_filter filter=endpoint_type candidates=2",
+			},
+			{
+				name: "normalized fallback has its own rejection", group: "default", model: "m1@effort:max",
+				filters: []dto.ChannelFilter{{Kind: dto.FilterEndpointType, EndpointType: constant.EndpointTypeOpenAI}, {Kind: dto.FilterChannelQuota}},
+				want:    "reason=rejected_by_filter filter=endpoint_type candidates=1 fallback_filter=channel_quota fallback_candidates=2",
+			},
+		}
+		for _, testCase := range tests {
+			t.Run(testCase.name, func(t *testing.T) {
+				assert.Equal(t, testCase.want, DescribeNoAvailableChannel(testCase.group, testCase.model, testCase.filters))
+			})
+		}
+	})
+
+	t.Run("memory cache reports lookup mismatch", func(t *testing.T) {
+		originalMemoryCache := common.MemoryCacheEnabled
+		common.MemoryCacheEnabled = true
+		t.Cleanup(func() { common.MemoryCacheEnabled = originalMemoryCache })
+
+		channelSyncLock.Lock()
+		previousIDM := channelsIDM
+		previousGroupMap := group2model2channels
+		channelsIDM = map[int]*Channel{
+			920005: {Id: 920005, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "svip", Models: "m1"},
+			920006: {Id: 920006, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "svip", Models: "m2"},
+		}
+		group2model2channels = map[string]map[string][]int{"svip": {"m2": {920006}}}
+		channelSyncLock.Unlock()
+		t.Cleanup(func() {
+			channelSyncLock.Lock()
+			channelsIDM = previousIDM
+			group2model2channels = previousGroupMap
+			channelSyncLock.Unlock()
+		})
+
+		assert.Equal(t, "reason=cache_lookup_mismatch channels_with_model=1 enabled_for_group=1 disabled_with_model=0",
+			DescribeNoAvailableChannel("svip", "m1", nil))
+	})
+
+	t.Run("database", func(t *testing.T) {
+		t.Run("disabled channel and other groups are reported", func(t *testing.T) {
+			useScheduledChannelDatabase(t)
+			common.MemoryCacheEnabled = false
+			require.NoError(t, (&Channel{Id: 920101, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "default", Models: "m1"}).Insert())
+			require.NoError(t, (&Channel{Id: 920102, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusAutoDisabled, Group: "svip", Models: "m1"}).Insert())
+			require.NoError(t, (&Channel{Id: 920103, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "default", Models: "m1"}).Insert())
+
+			assert.Equal(t, "reason=no_enabled_channel abilities_other_groups=2 disabled_abilities=1",
+				DescribeNoAvailableChannel("svip", "m1", nil))
+		})
+
+		t.Run("filter empties abilities", func(t *testing.T) {
+			useScheduledChannelDatabase(t)
+			common.MemoryCacheEnabled = false
+			quotaChannel := &Channel{Id: 920104, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "svip", Models: "m1"}
+			quotaChannel.SetOtherSettings(exhaustedQuota)
+			require.NoError(t, quotaChannel.Insert())
+
+			assert.Equal(t, "reason=rejected_by_filter filter=channel_quota abilities=1",
+				DescribeNoAvailableChannel("svip", "m1", quotaFilter))
+		})
+
+		t.Run("normalized fallback has its own rejection", func(t *testing.T) {
+			useScheduledChannelDatabase(t)
+			common.MemoryCacheEnabled = false
+			exactChannel := &Channel{Type: constant.ChannelTypeOpenAIResponses, Status: common.ChannelStatusEnabled, Group: "svip", Models: "m1@effort:max"}
+			quotaChannel := &Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "svip", Models: "m1"}
+			quotaChannel.SetOtherSettings(exhaustedQuota)
+			require.NoError(t, exactChannel.Insert())
+			require.NoError(t, quotaChannel.Insert())
+			filters := []dto.ChannelFilter{{Kind: dto.FilterEndpointType, EndpointType: constant.EndpointTypeOpenAI}, {Kind: dto.FilterChannelQuota}}
+			assert.Equal(t, "reason=rejected_by_filter filter=endpoint_type abilities=1 fallback_filter=channel_quota fallback_abilities=1",
+				DescribeNoAvailableChannel("svip", "m1@effort:max", filters))
+		})
+
+		t.Run("model configured nowhere", func(t *testing.T) {
+			useScheduledChannelDatabase(t)
+			common.MemoryCacheEnabled = false
+			require.NoError(t, (&Channel{Id: 920105, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "svip", Models: "m2"}).Insert())
+
+			assert.Equal(t, "reason=model_not_configured channels_with_model=0",
+				DescribeNoAvailableChannel("svip", "m9", nil))
+		})
+
+		t.Run("unknown group", func(t *testing.T) {
+			useScheduledChannelDatabase(t)
+			common.MemoryCacheEnabled = false
+
+			assert.Equal(t, "reason=group_not_configured", DescribeNoAvailableChannel("ghost", "m1", nil))
+		})
+	})
+}
+
+func TestChannelRoutingDiagnosticsDatabaseFailure(t *testing.T) {
+	useScheduledChannelDatabase(t)
+	channel := &Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "svip", Models: "cached-model"}
+	require.NoError(t, channel.Insert())
+	InitChannelCache()
+
+	const callback = "routing:fail-read"
+	require.NoError(t, DB.Callback().Query().Before("gorm:query").Register(callback, func(tx *gorm.DB) {
+		tx.AddError(errors.New("forced routing read failure"))
+	}))
+	t.Cleanup(func() { require.NoError(t, DB.Callback().Query().Remove(callback)) })
+
+	common.MemoryCacheEnabled = false
+	assert.Contains(t, DescribeNoAvailableChannel("svip", "cached-model", nil), "reason=diagnostic_query_failed")
+	common.MemoryCacheEnabled = true
+	InitChannelCache()
+	selected, err := GetRandomSatisfiedChannel("svip", "cached-model", 0, nil)
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Equal(t, channel.Id, selected.Id)
+}
+
+func TestChannelCacheMatchesDatabaseRouting(t *testing.T) {
+	useScheduledChannelDatabase(t)
+
+	channel := &Channel{
+		Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+		Group: "default, vip", Models: "spaced-model, routed-model, base-model, case-model,CASE-MODEL",
+	}
+	channel.SetOtherSettings(kitdto.ChannelOtherSettings{
+		ModelGroups: kitdto.ChannelModelGroups{"routed-model": {"svip"}},
+	})
+	require.NoError(t, channel.Insert())
+
+	for _, mode := range []struct {
+		name  string
+		cache bool
+	}{{"database", false}, {"memory cache", true}} {
+		t.Run(mode.name, func(t *testing.T) {
+			common.MemoryCacheEnabled = mode.cache
+			InitChannelCache()
+			for _, testCase := range []struct {
+				group, model string
+				available    bool
+			}{
+				{"default", "spaced-model", true},
+				{"vip", "base-model", true},
+				{"default", "case-model", true},
+				{"default", "CASE-MODEL", true},
+				{"svip", "routed-model", true},
+				{"default", "routed-model", false},
+				{"vip", "routed-model", false},
+			} {
+				selected, err := GetRandomSatisfiedChannel(testCase.group, testCase.model, 0, nil)
+				require.NoError(t, err)
+				if testCase.available {
+					require.NotNil(t, selected, "%s / %s", testCase.group, testCase.model)
+					assert.Equal(t, channel.Id, selected.Id)
+				} else {
+					assert.Nil(t, selected, "%s / %s", testCase.group, testCase.model)
+					assert.Contains(t, DescribeNoAvailableChannel(testCase.group, testCase.model, nil), "reason=no_enabled_channel")
+				}
+			}
+		})
+	}
 }

@@ -17,26 +17,44 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { useIsMobile } from '../../../../hooks/common/useIsMobile';
-import {
-  Modal,
-  Checkbox,
-  Spin,
-  Input,
-  Typography,
-  Empty,
-  Tabs,
-  Collapse,
-  Tooltip,
-} from '@douyinfe/semi-ui';
+import { legacyChannelIconSize } from '../../../../types/channels';
+import { serviceText } from '../../../../services/dto';
+import { IconInfoCircle, IconSearch } from '@douyinfe/semi-icons';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import { IconSearch, IconInfoCircle } from '@douyinfe/semi-icons';
+import {
+  Checkbox,
+  Collapse,
+  Empty,
+  Input,
+  Modal,
+  Spin,
+  Tabs,
+  Tooltip,
+  Typography,
+} from '@douyinfe/semi-ui';
+import type { ReactNode } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getModelCategories } from '../../../../helpers/render';
+import { useIsMobile } from '../../../../hooks/common/useIsMobile';
+import { isObject } from '../../../../services/dto';
+interface Props {
+  visible: boolean;
+  models?: string[];
+  selected?: string[];
+  redirectModels?: (string | undefined)[];
+  redirectSourceModels?: string[];
+  onConfirm?: (models: string[]) => void;
+  onCancel: () => void;
+}
+interface Category {
+  label: string;
+  icon: ReactNode;
+  models: string[];
+}
 
 const ModelSelectModal = ({
   visible,
@@ -46,16 +64,17 @@ const ModelSelectModal = ({
   redirectSourceModels = [],
   onConfirm,
   onCancel,
-}) => {
+}: Props) => {
   const { t } = useTranslation();
 
-  const getModelName = (model) => {
+  const getModelName = (model: unknown) => {
     if (!model) return '';
     if (typeof model === 'string') return model;
-    if (typeof model === 'object' && model.model_name) return model.model_name;
-    return String(model ?? '');
+    if (isObject(model) && typeof model.model_name === 'string')
+      return model.model_name;
+    return serviceText(model ?? '');
   };
-  const normalizeModelList = (modelList = []) =>
+  const normalizeModelList = (modelList: unknown[] = []) =>
     Array.from(
       new Set(
         (modelList || [])
@@ -74,7 +93,7 @@ const ModelSelectModal = ({
   const [activeTab, setActiveTab] = useState('new');
 
   const isMobile = useIsMobile();
-  const normalizeModelName = (model) =>
+  const normalizeModelName = (model: unknown) =>
     typeof model === 'string' ? model.trim() : '';
   const normalizedRedirectModels = useMemo(
     () =>
@@ -92,7 +111,7 @@ const ModelSelectModal = ({
     [redirectSourceModels],
   );
   const normalizedSelectedSet = useMemo(() => {
-    const set = new Set();
+    const set = new Set<string>();
     (selected || []).forEach((model) => {
       const normalized = normalizeModelName(model);
       if (normalized) {
@@ -107,7 +126,7 @@ const ModelSelectModal = ({
     return set;
   }, [normalizedSelectedSet, normalizedRedirectModels]);
   const redirectOnlySet = useMemo(() => {
-    const set = new Set();
+    const set = new Set<string>();
     normalizedRedirectModels.forEach((model) => {
       if (!normalizedSelectedSet.has(model)) {
         set.add(model);
@@ -123,7 +142,7 @@ const ModelSelectModal = ({
   );
 
   // 分类模型：新获取的模型和已有模型
-  const isExistingModel = (model) =>
+  const isExistingModel = (model: string) =>
     classificationSet.has(normalizeModelName(model));
   const newModels = filteredModels.filter((model) => !isExistingModel(model));
   const existingModels = filteredModels.filter((model) =>
@@ -161,14 +180,14 @@ const ModelSelectModal = ({
   }, [visible, newModels.length, removedModels.length, selected]);
 
   const handleOk = () => {
-    onConfirm && onConfirm(checkedList);
+    onConfirm?.(checkedList);
   };
 
   // 按厂商分类模型
-  const categorizeModels = (models) => {
+  const categorizeModels = (models: string[]) => {
     const categories = getModelCategories(t);
-    const categorizedModels = {};
-    const uncategorizedModels = [];
+    const categorizedModels: Record<string, Category> = {};
+    const uncategorizedModels: string[] = [];
 
     models.forEach((model) => {
       let foundCategory = false;
@@ -235,7 +254,10 @@ const ModelSelectModal = ({
   ];
 
   // 处理分类全选/取消全选
-  const handleCategorySelectAll = (categoryModels, isChecked) => {
+  const handleCategorySelectAll = (
+    categoryModels: string[],
+    isChecked: boolean | undefined,
+  ) => {
     let newCheckedList = [...checkedList];
 
     if (isChecked) {
@@ -256,7 +278,7 @@ const ModelSelectModal = ({
   };
 
   // 检查分类是否全选
-  const isCategoryAllSelected = (categoryModels) => {
+  const isCategoryAllSelected = (categoryModels: string[]) => {
     return (
       categoryModels.length > 0 &&
       categoryModels.every((model) => checkedList.includes(model))
@@ -264,19 +286,22 @@ const ModelSelectModal = ({
   };
 
   // 检查分类是否部分选中
-  const isCategoryIndeterminate = (categoryModels) => {
+  const isCategoryIndeterminate = (categoryModels: string[]) => {
     const selectedCount = categoryModels.filter((model) =>
       checkedList.includes(model),
     ).length;
     return selectedCount > 0 && selectedCount < categoryModels.length;
   };
 
-  const renderModelsByCategory = (modelsByCategory, categoryKeyPrefix) => {
+  const renderModelsByCategory = (
+    modelsByCategory: Record<string, Category>,
+    categoryKeyPrefix: string,
+  ) => {
     const categoryEntries = Object.entries(modelsByCategory);
     if (categoryEntries.length === 0) return null;
 
     // 生成所有面板的key，确保都展开
-    const allActiveKeys = categoryEntries.map(
+    const _allActiveKeys = categoryEntries.map(
       (_, index) => `${categoryKeyPrefix}_${index}`,
     );
 
@@ -285,7 +310,7 @@ const ModelSelectModal = ({
         key={`${categoryKeyPrefix}_${categoryEntries.length}`}
         defaultActiveKey={[]}
       >
-        {categoryEntries.map(([key, categoryData], index) => (
+        {categoryEntries.map(([_key, categoryData], index) => (
           <Collapse.Panel
             key={`${categoryKeyPrefix}_${index}`}
             itemKey={`${categoryKeyPrefix}_${index}`}
@@ -295,13 +320,13 @@ const ModelSelectModal = ({
                 checked={isCategoryAllSelected(categoryData.models)}
                 indeterminate={isCategoryIndeterminate(categoryData.models)}
                 onChange={(e) => {
-                  e.stopPropagation(); // 防止触发面板折叠
+                  e.nativeEvent.stopImmediatePropagation(); // 防止触发面板折叠
                   handleCategorySelectAll(
                     categoryData.models,
                     e.target.checked,
                   );
                 }}
-                onClick={(e) => e.stopPropagation()} // 防止点击checkbox时折叠面板
+                onClick={(e: React.MouseEvent) => e.stopPropagation()} // 防止点击checkbox时折叠面板
               />
             }
           >
@@ -371,7 +396,7 @@ const ModelSelectModal = ({
       centered
     >
       <Input
-        prefix={<IconSearch size={14} />}
+        prefix={<IconSearch {...legacyChannelIconSize(14)} />}
         placeholder={t('搜索模型')}
         value={keyword}
         onChange={(v) => setKeyword(v)}
@@ -379,7 +404,9 @@ const ModelSelectModal = ({
       />
 
       <Spin
-        spinning={!models || (models.length === 0 && removedModels.length === 0)}
+        spinning={
+          !models || (models.length === 0 && removedModels.length === 0)
+        }
       >
         <div style={{ maxHeight: 400, overflowY: 'auto', paddingRight: 8 }}>
           {filteredModels.length === 0 && removedModels.length === 0 ? (
@@ -396,7 +423,13 @@ const ModelSelectModal = ({
           ) : (
             <Checkbox.Group
               value={checkedList}
-              onChange={(vals) => setCheckedList(vals)}
+              onChange={(vals) =>
+                setCheckedList(
+                  vals.filter(
+                    (value): value is string => typeof value === 'string',
+                  ),
+                )
+              }
             >
               {activeTab === 'new' && newModels.length > 0 && (
                 <div>{renderModelsByCategory(newModelsByCategory, 'new')}</div>

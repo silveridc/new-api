@@ -17,22 +17,29 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import { IconInfoCircle, IconSearch } from '@douyinfe/semi-icons';
 import {
-  Modal,
+  Banner,
   Button,
   Input,
+  Modal,
+  Select,
+  Switch,
   Table,
   Tag,
   Typography,
-  Select,
-  Switch,
-  Banner,
 } from '@douyinfe/semi-ui';
-import { IconSearch, IconInfoCircle } from '@douyinfe/semi-icons';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
 import { Settings } from 'lucide-react';
-import { copy, showError, showInfo, showSuccess } from '../../../../helpers';
+import React from 'react';
 import { MODEL_TABLE_PAGE_SIZE } from '../../../../constants';
+import { copy, showError, showInfo, showSuccess } from '../../../../helpers';
+import type { useChannelsData } from '../../../../hooks/channels/useChannelsData';
+type Props = ReturnType<typeof useChannelsData>;
+interface ModelRow {
+  model: string;
+  key: string;
+}
 
 const ModelTestModal = ({
   showModelTestModal,
@@ -56,8 +63,8 @@ const ModelTestModal = ({
   allSelectingRef,
   isMobile,
   t,
-}) => {
-  const hasChannel = Boolean(currentTestChannel);
+}: Props) => {
+  const hasChannel = currentTestChannel !== null;
   const streamToggleDisabled = [
     'embeddings',
     'image-generation',
@@ -105,12 +112,12 @@ const ModelTestModal = ({
       showError(t('请先选择模型！'));
       return;
     }
-    copy(selectedModelKeys.join(',')).then((ok) => {
+    void copy(selectedModelKeys.join(',')).then((ok) => {
       if (ok) {
         showSuccess(
           t('已复制 ${count} 个模型').replace(
             '${count}',
-            selectedModelKeys.length,
+            String(selectedModelKeys.length),
           ),
         );
       } else {
@@ -134,7 +141,7 @@ const ModelTestModal = ({
     setSelectedModelKeys(successKeys);
   };
 
-  const columns = [
+  const columns: ColumnProps<ModelRow>[] = [
     {
       title: t('模型名称'),
       dataIndex: 'model',
@@ -149,7 +156,7 @@ const ModelTestModal = ({
       dataIndex: 'status',
       render: (text, record) => {
         const testResult =
-          modelTestResults[`${currentTestChannel.id}-${record.model}`];
+          modelTestResults[`${currentTestChannel?.id}-${record.model}`];
         const isTesting = testingModels.has(record.model);
 
         if (isTesting) {
@@ -199,7 +206,9 @@ const ModelTestModal = ({
                     theme='light'
                     type='warning'
                     icon={<Settings size={12} />}
-                    onClick={() => window.open('/console/setting?tab=ratio', '_blank')}
+                    onClick={() =>
+                      window.open('/console/setting?tab=ratio', '_blank')
+                    }
                     style={{ width: 'fit-content' }}
                   >
                     {t('前往设置')}
@@ -219,14 +228,14 @@ const ModelTestModal = ({
         return (
           <Button
             type='tertiary'
-            onClick={() =>
-              testChannel(
-                currentTestChannel,
+            onClick={() => {
+              void testChannel(
+                currentTestChannel!,
                 record.model,
                 selectedEndpointType,
                 isStreamTest,
-              )
-            }
+              );
+            }}
             loading={isTesting}
             size='small'
           >
@@ -282,7 +291,9 @@ const ModelTestModal = ({
               </Button>
             )}
             <Button
-              onClick={batchTestModels}
+              onClick={() => {
+                void batchTestModels();
+              }}
               loading={isBatchTesting}
               disabled={isBatchTesting}
             >
@@ -290,7 +301,7 @@ const ModelTestModal = ({
                 ? t('测试中...')
                 : t('批量测试${count}个模型').replace(
                     '${count}',
-                    filteredModels.length,
+                    String(filteredModels.length),
                   )}
             </Button>
           </div>
@@ -310,7 +321,9 @@ const ModelTestModal = ({
               </Typography.Text>
               <Select
                 value={selectedEndpointType}
-                onChange={setSelectedEndpointType}
+                onChange={(value) => {
+                  if (typeof value === 'string') setSelectedEndpointType(value);
+                }}
                 optionList={endpointTypeOptions}
                 className='!w-full min-w-0'
                 placeholder={t('选择端点类型')}
@@ -372,7 +385,11 @@ const ModelTestModal = ({
                   allSelectingRef.current = false;
                   return;
                 }
-                setSelectedModelKeys(keys);
+                setSelectedModelKeys(
+                  (keys ?? []).filter(
+                    (key): key is string => typeof key === 'string',
+                  ),
+                );
               },
               onSelectAll: (checked) => {
                 allSelectingRef.current = true;

@@ -17,18 +17,45 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Modal, Spin, Table, Tag, Typography } from '@douyinfe/semi-ui';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { TFunction } from 'i18next';
+import { useCallback, useEffect, useState } from 'react';
 import { API, showError } from '../../../../helpers';
+import type { ChannelQuota, QuotaDimension } from '../../../../types/channels';
+import {
+  channelErrorMessage,
+  channelResponse,
+  isChannelQuota,
+} from '../../../../types/channels';
+type RecordRef = { id: number | undefined; name: string };
+interface Props {
+  t: TFunction;
+  record: RecordRef;
+}
+interface QuotaRow {
+  key: string;
+  model: string;
+  enabled: boolean;
+  daily?: QuotaDimension;
+  weekly?: QuotaDimension;
+  total?: QuotaDimension;
+}
 
 const { Text } = Typography;
 
-const formatAmount = (value) => {
+const formatAmount = (value: unknown) => {
   const amount = Number(value) || 0;
   return `$${amount.toFixed(amount >= 100 ? 2 : 4)}`;
 };
 
-const QuotaDimensionCell = ({ t, dimension }) => {
+const QuotaDimensionCell = ({
+  t,
+  dimension,
+}: {
+  t: TFunction;
+  dimension?: QuotaDimension;
+}) => {
   if (!dimension || !(dimension.limit > 0)) {
     return <Text type='tertiary'>{t('不限')}</Text>;
   }
@@ -51,16 +78,26 @@ const QuotaDimensionCell = ({ t, dimension }) => {
   );
 };
 
-const QuotaView = ({ t, record, payload, failed, onRefresh }) => {
+const QuotaView = ({
+  t,
+  record,
+  payload,
+  failed,
+  onRefresh,
+}: Props & {
+  payload: ChannelQuota | null;
+  failed: boolean;
+  onRefresh: () => void;
+}) => {
   const scopes = Array.isArray(payload?.scopes) ? payload.scopes : [];
   const configured = scopes.some(
     (scope) =>
       scope?.enabled === true ||
-      ['daily', 'weekly', 'total'].some(
+      (['daily', 'weekly', 'total'] as const).some(
         (key) => Number(scope?.[key]?.limit) > 0,
       ),
   );
-  const columns = [
+  const columns: ColumnProps<QuotaRow>[] = [
     {
       title: t('范围'),
       dataIndex: 'model',
@@ -79,17 +116,23 @@ const QuotaView = ({ t, record, payload, failed, onRefresh }) => {
     {
       title: t('日额度'),
       dataIndex: 'daily',
-      render: (dimension) => <QuotaDimensionCell t={t} dimension={dimension} />,
+      render: (_dimension, row) => (
+        <QuotaDimensionCell t={t} dimension={row.daily} />
+      ),
     },
     {
       title: t('周额度'),
       dataIndex: 'weekly',
-      render: (dimension) => <QuotaDimensionCell t={t} dimension={dimension} />,
+      render: (_dimension, row) => (
+        <QuotaDimensionCell t={t} dimension={row.weekly} />
+      ),
     },
     {
       title: t('总额度'),
       dataIndex: 'total',
-      render: (dimension) => <QuotaDimensionCell t={t} dimension={dimension} />,
+      render: (_dimension, row) => (
+        <QuotaDimensionCell t={t} dimension={row.total} />
+      ),
     },
   ];
 
@@ -142,17 +185,18 @@ const QuotaView = ({ t, record, payload, failed, onRefresh }) => {
   );
 };
 
-const QuotaLoader = ({ t, record }) => {
+const QuotaLoader = ({ t, record }: Props) => {
   const [loading, setLoading] = useState(true);
-  const [payload, setPayload] = useState(null);
+  const [payload, setPayload] = useState<ChannelQuota | null>(null);
   const [failed, setFailed] = useState(false);
 
   const fetchQuota = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await API.get(`/api/channel/${record.id}/quota`, {
+      const raw = await API.get(`/api/channel/${record.id}/quota`, {
         skipErrorHandler: true,
       });
+      const res = { data: channelResponse(raw.data, isChannelQuota) };
       if (res?.data?.success) {
         setPayload(res.data.data ?? null);
         setFailed(false);
@@ -162,7 +206,7 @@ const QuotaLoader = ({ t, record }) => {
       }
     } catch (error) {
       setFailed(true);
-      showError(error?.message || t('获取剩余额度失败'));
+      showError(channelErrorMessage(error) || t('获取剩余额度失败'));
     } finally {
       setLoading(false);
     }
@@ -186,12 +230,14 @@ const QuotaLoader = ({ t, record }) => {
       record={record}
       payload={payload}
       failed={failed}
-      onRefresh={fetchQuota}
+      onRefresh={() => {
+        void fetchQuota();
+      }}
     />
   );
 };
 
-export const openChannelQuotaModal = ({ t, record }) => {
+export const openChannelQuotaModal = ({ t, record }: Props) => {
   // 只销毁本弹窗：从渠道编辑框里打开时，Modal.destroyAll() 会连编辑框一起关掉。
   const dialog = Modal.info({
     title: t('剩余额度'),

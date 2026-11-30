@@ -181,3 +181,69 @@ func TestUpdateChannelNewAPIBalanceUsesTheSmallerRemainingQuota(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateChannelOpenAICompatibleBalance(t *testing.T) {
+	for _, channelType := range []int{constant.ChannelTypeOpenAI, constant.ChannelTypeOpenAIResponses} {
+		t.Run(constant.ChannelTypeNames[channelType], func(t *testing.T) {
+			for _, tc := range []struct {
+				name               string
+				subscriptionStatus int
+				usageStatus        int
+				wantErr            string
+			}{
+				{name: "queries and stores the remaining balance", subscriptionStatus: http.StatusOK, usageStatus: http.StatusOK},
+				{name: "keeps the previous balance when subscription fails", subscriptionStatus: http.StatusUnauthorized, usageStatus: http.StatusOK, wantErr: "status code: 401"},
+				{name: "keeps the previous balance when usage fails", subscriptionStatus: http.StatusOK, usageStatus: http.StatusServiceUnavailable, wantErr: "status code: 503"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					setupSub2APIBalanceTest(t)
+					var paths []string
+					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						paths = append(paths, r.URL.Path)
+						assert.Equal(t, http.MethodGet, r.Method)
+						assert.Equal(t, "Bearer sk-upstream", r.Header.Get("Authorization"))
+						w.Header().Set("Content-Type", "application/json")
+						switch r.URL.Path {
+						case "/v1/dashboard/billing/subscription":
+							w.WriteHeader(tc.subscriptionStatus)
+							_, _ = w.Write([]byte(`{"has_payment_method":true,"hard_limit_usd":25.5}`))
+						case "/v1/dashboard/billing/usage":
+							assert.NotEmpty(t, r.URL.Query().Get("start_date"))
+							assert.NotEmpty(t, r.URL.Query().Get("end_date"))
+							w.WriteHeader(tc.usageStatus)
+							_, _ = w.Write([]byte(`{"total_usage":550}`))
+						default:
+							http.NotFound(w, r)
+						}
+					}))
+					defer server.Close()
+					baseURL := server.URL
+					channel := &model.Channel{Type: channelType, BaseURL: &baseURL, Key: "sk-upstream", Name: "openai-compatible", Balance: 7}
+					require.NoError(t, model.DB.Create(channel).Error)
+
+					result, err := updateChannelBalance(channel)
+					wantPaths := []string{"/v1/dashboard/billing/subscription"}
+					if tc.subscriptionStatus == http.StatusOK {
+						wantPaths = append(wantPaths, "/v1/dashboard/billing/usage")
+					}
+					assert.Equal(t, wantPaths, paths)
+					var stored model.Channel
+					require.NoError(t, model.DB.First(&stored, channel.Id).Error)
+					if tc.wantErr != "" {
+						require.ErrorContains(t, err, tc.wantErr)
+						assert.Equal(t, float64(7), stored.Balance)
+						return
+					}
+					require.NoError(t, err)
+					assert.InDelta(t, 20, result.Balance, 1e-9)
+					assert.InDelta(t, 20, stored.Balance, 1e-9)
+					assert.Positive(t, stored.BalanceUpdatedTime)
+					require.NotNil(t, result.Detail)
+					require.NotNil(t, result.Detail.Amount)
+					assert.InDelta(t, 20, *result.Detail.Amount, 1e-9)
+					assert.Equal(t, "USD", result.Detail.Currency)
+				})
+			}
+		})
+	}
+}

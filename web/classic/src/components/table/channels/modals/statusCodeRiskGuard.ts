@@ -1,3 +1,22 @@
+/*
+Copyright (C) 2025 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+
 const NON_REDIRECTABLE_STATUS_CODES = new Set([504, 524]);
 
 export const STATUS_CODE_RISK_I18N_KEYS = {
@@ -18,7 +37,7 @@ export const STATUS_CODE_RISK_CHECKLIST_KEYS = [
   '高危状态码重试风险确认项4',
 ];
 
-function parseStatusCodeKey(rawKey) {
+function parseStatusCodeKey(rawKey: unknown) {
   if (typeof rawKey !== 'string') {
     return null;
   }
@@ -29,7 +48,7 @@ function parseStatusCodeKey(rawKey) {
   return Number.parseInt(normalized, 10);
 }
 
-function parseStatusCodeMappingTarget(rawValue) {
+function parseStatusCodeMappingTarget(rawValue: unknown) {
   if (typeof rawValue === 'number' && Number.isInteger(rawValue)) {
     return rawValue >= 100 && rawValue <= 599 ? rawValue : null;
   }
@@ -44,7 +63,7 @@ function parseStatusCodeMappingTarget(rawValue) {
   return null;
 }
 
-export function collectInvalidStatusCodeEntries(statusCodeMappingStr) {
+export function collectInvalidStatusCodeEntries(statusCodeMappingStr: unknown) {
   if (
     typeof statusCodeMappingStr !== 'string' ||
     statusCodeMappingStr.trim() === ''
@@ -52,7 +71,7 @@ export function collectInvalidStatusCodeEntries(statusCodeMappingStr) {
     return [];
   }
 
-  let parsed;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(statusCodeMappingStr);
   } catch {
@@ -75,7 +94,9 @@ export function collectInvalidStatusCodeEntries(statusCodeMappingStr) {
   return invalid;
 }
 
-export function collectDisallowedStatusCodeRedirects(statusCodeMappingStr) {
+export function collectDisallowedStatusCodeRedirects(
+  statusCodeMappingStr: unknown,
+) {
   if (
     typeof statusCodeMappingStr !== 'string' ||
     statusCodeMappingStr.trim() === ''
@@ -83,10 +104,10 @@ export function collectDisallowedStatusCodeRedirects(statusCodeMappingStr) {
     return [];
   }
 
-  let parsed;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(statusCodeMappingStr);
-  } catch (error) {
+  } catch (_error) {
     return [];
   }
 
@@ -94,7 +115,7 @@ export function collectDisallowedStatusCodeRedirects(statusCodeMappingStr) {
     return [];
   }
 
-  const riskyMappings = [];
+  const riskyMappings: string[] = [];
   Object.entries(parsed).forEach(([rawFrom, rawTo]) => {
     const fromCode = parseStatusCodeKey(rawFrom);
     const toCode = parseStatusCodeMappingTarget(rawTo);
@@ -114,8 +135,8 @@ export function collectDisallowedStatusCodeRedirects(statusCodeMappingStr) {
 }
 
 export function collectNewDisallowedStatusCodeRedirects(
-  originalStatusCodeMappingStr,
-  currentStatusCodeMappingStr,
+  originalStatusCodeMappingStr: unknown,
+  currentStatusCodeMappingStr: unknown,
 ) {
   const currentRisky = collectDisallowedStatusCodeRedirects(
     currentStatusCodeMappingStr,

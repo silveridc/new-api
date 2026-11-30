@@ -17,96 +17,141 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+import { legacyChannelIconSize } from '../../../../types/channels';
+import { serviceText } from '../../../../services/dto';
 import {
-  API,
-  showError,
-  showInfo,
-  showSuccess,
-  verifyJSON,
-} from '../../../../helpers';
-import { useIsMobile } from '../../../../hooks/common/useIsMobile';
+  IconBolt,
+  IconChevronDown,
+  IconClose,
+  IconCode,
+  IconCopy,
+  IconDelete,
+  IconGlobe,
+  IconSave,
+  IconSearch,
+  IconServer,
+  IconSetting,
+} from '@douyinfe/semi-icons';
+import {
+  Avatar,
+  Banner,
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Collapse,
+  Dropdown,
+  Divider,
+  Form,
+  Highlight,
+  ImagePreview,
+  Input,
+  Modal,
+  Row,
+  Select,
+  SideSheet,
+  Space,
+  Spin,
+  Tag,
+  Tooltip,
+  Typography,
+} from '@douyinfe/semi-ui';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { UserContext } from '../../../../context/User';
+import { ROLE } from '../../../../lib/roles';
 import {
   CHANNEL_OPTIONS,
   MODEL_FETCHABLE_CHANNEL_TYPES,
   RESPONSES_WEBSOCKET_CHANNEL_TYPES,
 } from '../../../../constants';
 import {
-  SideSheet,
-  Space,
-  Spin,
-  Button,
-  Typography,
-  Checkbox,
-  Banner,
-  Modal,
-  ImagePreview,
-  Card,
-  Tag,
-  Avatar,
-  Form,
-  Row,
-  Col,
-  Highlight,
-  Input,
-  Tooltip,
-  Collapse,
-  Dropdown,
-} from '@douyinfe/semi-ui';
-import {
-  getChannelModels,
+  API,
   copy,
   getChannelIcon,
+  getChannelModels,
   getModelCategories,
   selectFilter,
+  showError,
+  showInfo,
+  showSuccess,
+  verifyJSON,
 } from '../../../../helpers';
-import ModelSelectModal from './ModelSelectModal';
-import SingleModelSelectModal from './SingleModelSelectModal';
-import OllamaModelModal from './OllamaModelModal';
-import CodexOAuthModal from './CodexOAuthModal';
-import ParamOverrideEditorModal from './ParamOverrideEditorModal';
+import { parseChannelConnectionString } from '../../../../helpers/token';
+import { useIsMobile } from '../../../../hooks/common/useIsMobile';
+import { useSecureVerification } from '../../../../hooks/common/useSecureVerification';
+import { createApiCalls } from '../../../../services/secureVerification';
+import SecureVerificationModal from '../../../common/modals/SecureVerificationModal';
+import ChannelKeyDisplay from '../../../common/ui/ChannelKeyDisplay';
 import JSONEditor from '../../../common/ui/JSONEditor';
+import { openChannelQuotaModal } from './ChannelQuotaModal';
+import CodexOAuthModal from './CodexOAuthModal';
 import {
   ModelQuotaOverridesEditor,
   ModelUpstreamRatiosEditor,
 } from './ModelOverrideEditors';
-import SecureVerificationModal from '../../../common/modals/SecureVerificationModal';
+import ModelSelectModal from './ModelSelectModal';
+import OllamaModelModal from './OllamaModelModal';
+import ParamOverrideEditorModal from './ParamOverrideEditorModal';
+import SingleModelSelectModal from './SingleModelSelectModal';
 import StatusCodeRiskGuardModal from './StatusCodeRiskGuardModal';
 import {
-  parseChannelSettingFields,
   buildChannelSettingJSON,
-  parseAdvancedCustomFormValue,
-  validateAdvancedCustomRaw,
   CHANNEL_TYPE_ADVANCED_CUSTOM,
   CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_TASK_PLUGIN,
   formatModelQuotaOverrides,
   formatModelUpstreamRatios,
+  parseAdvancedCustomFormValue,
+  parseChannelSettingFields,
   parseModelQuotaOverrides,
   parseModelUpstreamRatios,
+  pruneModelGroupOverrides,
+  readModelGroupOverrides,
+  updateModelGroupOverride,
+  validateAdvancedCustomRaw,
 } from './channelSettingFields';
-import ChannelKeyDisplay from '../../../common/ui/ChannelKeyDisplay';
-import { openChannelQuotaModal } from './ChannelQuotaModal';
-import { useSecureVerification } from '../../../../hooks/common/useSecureVerification';
-import { parseChannelConnectionString } from '../../../../helpers/token';
-import { createApiCalls } from '../../../../services/secureVerification';
 import {
   collectInvalidStatusCodeEntries,
   collectNewDisallowedStatusCodeRedirects,
 } from './statusCodeRiskGuard';
+
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { optionRenderProps } from '@douyinfe/semi-ui/lib/es/select';
+import type {
+  FileItem,
+  OnChangeProps,
+} from '@douyinfe/semi-ui/lib/es/upload/interface';
+import { isList, isObject, isString } from '../../../../services/dto';
+import type { ChannelKeyResponse } from '../../../../services/secureVerification';
+import type { TaskPluginBindOption } from '../../../../services/taskPlugins';
+import { getTaskPluginBindOptions } from '../../../../services/taskPlugins';
+import type {
+  ChannelForm,
+  ChannelEditorValues,
+  ChannelOption,
+  ChannelTagColor,
+  EditingChannel,
+  IonetChannelMetadata,
+  JsonObject,
+  JsonValue,
+} from '../../../../types/channels';
 import {
-  IconSave,
-  IconClose,
-  IconServer,
-  IconSetting,
-  IconCode,
-  IconCopy,
-  IconGlobe,
-  IconBolt,
-  IconSearch,
-  IconChevronDown,
-} from '@douyinfe/semi-icons';
+  channelEnvelope,
+  channelErrorMessage,
+  channelResponse,
+  isChannel,
+  isChannelQuota,
+  isIonetMetadata,
+  isJsonObject,
+  parseChannelJson,
+} from '../../../../types/channels';
+interface Props {
+  editingChannel: EditingChannel;
+  visible: boolean;
+  refresh: () => void;
+  handleClose: () => void;
+}
 
 const { Text, Title } = Typography;
 
@@ -152,11 +197,11 @@ const PARAM_OVERRIDE_OPERATIONS_TEMPLATE = {
 const DEPRECATED_DOUBAO_CODING_PLAN_BASE_URL = 'doubao-coding-plan';
 
 // 支持并且已适配通过接口获取模型列表的渠道类型
-const MODEL_FETCHABLE_TYPES = new Set([
+const _MODEL_FETCHABLE_TYPES = new Set([
   1, 64, 4, 14, 34, 17, 26, 27, 24, 47, 25, 20, 23, 31, 40, 42, 48, 43,
 ]);
 
-function type2secretPrompt(type) {
+function type2secretPrompt(type: number) {
   // inputs.type === 15 ? '按照如下格式输入：APIKey|SecretKey' : (inputs.type === 18 ? '按照如下格式输入：APPID|APISecret|APIKey' : '请输入渠道对应的鉴权密钥')
   switch (type) {
     case 15:
@@ -182,10 +227,12 @@ function type2secretPrompt(type) {
   }
 }
 
-const isOpenAICompatibleType = (type) => type === 1 || type === 64;
+const isOpenAICompatibleType = (type: number) => type === 1 || type === 64;
 
-const EditChannelModal = (props) => {
+const EditChannelModal = (props: Props) => {
   const { t } = useTranslation();
+  const [userState] = useContext(UserContext);
+  const canRevealChannelKey = userState.user?.role === ROLE.SUPER_ADMIN;
   const channelId = props.editingChannel.id;
   const isEdit = channelId !== undefined;
   const [loading, setLoading] = useState(isEdit);
@@ -193,7 +240,7 @@ const EditChannelModal = (props) => {
   const handleCancel = () => {
     props.handleClose();
   };
-  const originInputs = {
+  const originInputs: ChannelForm = {
     name: '',
     type: 1,
     key: '',
@@ -218,6 +265,7 @@ const EditChannelModal = (props) => {
     proxy: '',
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
+    auto_convert_chat_to_responses: false,
     http_protocol: 'auto',
     http2_connection_shards: 1,
     tls_insecure_skip_verify: false,
@@ -265,37 +313,52 @@ const EditChannelModal = (props) => {
   const [multiToSingle, setMultiToSingle] = useState(false);
   const [multiKeyMode, setMultiKeyMode] = useState('random');
   const [autoBan, setAutoBan] = useState(true);
-  const [inputs, setInputs] = useState(originInputs);
-  const [quotaUsage, setQuotaUsage] = useState({ daily: 0, weekly: 0, total: 0 });
-  const [originModelOptions, setOriginModelOptions] = useState([]);
-  const [modelOptions, setModelOptions] = useState([]);
-  const [groupOptions, setGroupOptions] = useState([]);
-  const [basicModels, setBasicModels] = useState([]);
-  const [fullModels, setFullModels] = useState([]);
-  const [modelGroups, setModelGroups] = useState([]);
+  const [inputs, setInputs] = useState<ChannelEditorValues>(originInputs);
+  const [quotaUsage, setQuotaUsage] = useState({
+    daily: 0,
+    weekly: 0,
+    total: 0,
+  });
+  const [originModelOptions, setOriginModelOptions] = useState<ChannelOption[]>(
+    [],
+  );
+  const [modelOptions, setModelOptions] = useState<ChannelOption[]>([]);
+  const [groupOptions, setGroupOptions] = useState<ChannelOption[]>([]);
+  const [savedModelGroupOptions, setSavedModelGroupOptions] = useState<
+    string[]
+  >([]);
+  const modelGroupOverrides = useMemo(
+    () => readModelGroupOverrides(inputs.settings),
+    [inputs.settings],
+  );
+  const [basicModels, setBasicModels] = useState<string[]>([]);
+  const [fullModels, setFullModels] = useState<string[]>([]);
+  const [modelGroups, setModelGroups] = useState<
+    { name: string; items: string[] | string }[]
+  >([]);
   const [customModel, setCustomModel] = useState('');
   const [modelSearchValue, setModelSearchValue] = useState('');
-  const [modalImageUrl, setModalImageUrl] = useState('');
+  const [modalImageUrl, _setModalImageUrl] = useState('');
   const [isModalOpenurl, setIsModalOpenurl] = useState(false);
   const [modelModalVisible, setModelModalVisible] = useState(false);
-  const [fetchedModels, setFetchedModels] = useState([]);
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
   const [modelMappingValueModalVisible, setModelMappingValueModalVisible] =
     useState(false);
   const [modelMappingValueModalModels, setModelMappingValueModalModels] =
-    useState([]);
+    useState<string[]>([]);
   const [modelMappingValueKey, setModelMappingValueKey] = useState('');
   const [modelMappingValueSelected, setModelMappingValueSelected] =
     useState('');
   const [ollamaModalVisible, setOllamaModalVisible] = useState(false);
-  const formApiRef = useRef(null);
-  const [vertexKeys, setVertexKeys] = useState([]);
-  const [vertexFileList, setVertexFileList] = useState([]);
-  const vertexErroredNames = useRef(new Set()); // 避免重复报错
+  const formApiRef = useRef<FormApi<ChannelEditorValues> | null>(null);
+  const [vertexKeys, setVertexKeys] = useState<JsonValue[]>([]);
+  const [vertexFileList, setVertexFileList] = useState<FileItem[]>([]);
+  const vertexErroredNames = useRef(new Set<string>()); // 避免重复报错
   const [isMultiKeyChannel, setIsMultiKeyChannel] = useState(false);
   const [channelSearchValue, setChannelSearchValue] = useState('');
   const [useManualInput, setUseManualInput] = useState(false); // 是否使用手动输入模式
   const [keyMode, setKeyMode] = useState('append'); // 密钥模式：replace（覆盖）或 append（追加）
-  const [isEnterpriseAccount, setIsEnterpriseAccount] = useState(false); // 是否为企业账户
+  const [_isEnterpriseAccount, setIsEnterpriseAccount] = useState(false); // 是否为企业账户
   const [doubaoApiEditUnlocked, setDoubaoApiEditUnlocked] = useState(false); // 豆包渠道自定义 API 地址隐藏入口
   const redirectModelList = useMemo(() => {
     const mapping = inputs.model_mapping;
@@ -303,7 +366,7 @@ const EditChannelModal = (props) => {
     const trimmed = mapping.trim();
     if (!trimmed) return [];
     try {
-      const parsed = JSON.parse(trimmed);
+      const parsed = parseChannelJson(trimmed);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return [];
       }
@@ -311,7 +374,7 @@ const EditChannelModal = (props) => {
         .map((value) => (typeof value === 'string' ? value.trim() : undefined))
         .filter((value) => value);
       return Array.from(new Set(values));
-    } catch (error) {
+    } catch (_error) {
       return [];
     }
   }, [inputs.model_mapping]);
@@ -321,7 +384,7 @@ const EditChannelModal = (props) => {
     const trimmed = mapping.trim();
     if (!trimmed) return [];
     try {
-      const parsed = JSON.parse(trimmed);
+      const parsed = parseChannelJson(trimmed);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return [];
       }
@@ -329,7 +392,7 @@ const EditChannelModal = (props) => {
         .map((key) => key.trim())
         .filter((key) => key);
       return Array.from(new Set(keys));
-    } catch (error) {
+    } catch (_error) {
       return [];
     }
   }, [inputs.model_mapping]);
@@ -345,7 +408,8 @@ const EditChannelModal = (props) => {
     [inputs.upstream_model_update_last_detected_models],
   );
   const upstreamDetectedModelsPreview = useMemo(
-    () => upstreamDetectedModels.slice(0, UPSTREAM_DETECTED_MODEL_PREVIEW_LIMIT),
+    () =>
+      upstreamDetectedModels.slice(0, UPSTREAM_DETECTED_MODEL_PREVIEW_LIMIT),
     [upstreamDetectedModels],
   );
   const upstreamDetectedModelsOmittedCount =
@@ -369,7 +433,11 @@ const EditChannelModal = (props) => {
       name: keyword,
     });
   }, [modelSearchMatchedCount, modelSearchValue, t]);
-  const paramOverrideMeta = useMemo(() => {
+  const paramOverrideMeta = useMemo<{
+    tagLabel: string;
+    tagColor: ChannelTagColor;
+    preview: string;
+  }>(() => {
     const raw =
       typeof inputs.param_override === 'string'
         ? inputs.param_override.trim()
@@ -378,9 +446,7 @@ const EditChannelModal = (props) => {
       return {
         tagLabel: t('不更改'),
         tagColor: 'grey',
-        preview: t(
-          '此项可选，用于覆盖请求参数。不支持覆盖 stream 参数',
-        ),
+        preview: t('此项可选，用于覆盖请求参数。不支持覆盖 stream 参数'),
       };
     }
     if (!verifyJSON(raw)) {
@@ -391,7 +457,7 @@ const EditChannelModal = (props) => {
       };
     }
     try {
-      const parsed = JSON.parse(raw);
+      const parsed = parseChannelJson(raw);
       const pretty = JSON.stringify(parsed, null, 2);
       if (
         parsed &&
@@ -417,7 +483,7 @@ const EditChannelModal = (props) => {
         tagColor: 'orange',
         preview: pretty,
       };
-    } catch (error) {
+    } catch (_error) {
       return {
         tagLabel: t('JSON格式错误'),
         tagColor: 'red',
@@ -426,12 +492,15 @@ const EditChannelModal = (props) => {
     }
   }, [inputs.param_override, t]);
   const [isIonetChannel, setIsIonetChannel] = useState(false);
-  const [ionetMetadata, setIonetMetadata] = useState(null);
+  const [ionetMetadata, setIonetMetadata] =
+    useState<IonetChannelMetadata | null>(null);
   const [codexOAuthModalVisible, setCodexOAuthModalVisible] = useState(false);
   const [codexCredentialRefreshing, setCodexCredentialRefreshing] =
     useState(false);
   const [paramOverrideEditorVisible, setParamOverrideEditorVisible] =
     useState(false);
+
+  const keyDisclosureRequestRef = useRef<object | null>(null);
 
   // 密钥显示状态
   const [keyDisplayState, setKeyDisplayState] = useState({
@@ -440,8 +509,8 @@ const EditChannelModal = (props) => {
   });
 
   // 专门的2FA验证状态（用于TwoFactorAuthModal）
-  const [show2FAVerifyModal, setShow2FAVerifyModal] = useState(false);
-  const [verifyCode, setVerifyCode] = useState('');
+  const [_show2FAVerifyModal, setShow2FAVerifyModal] = useState(false);
+  const [_verifyCode, setVerifyCode] = useState('');
 
   useEffect(() => {
     if (!isEdit) {
@@ -457,27 +526,30 @@ const EditChannelModal = (props) => {
     const targetUrl = `/console/deployment?deployment_id=${ionetMetadata.deployment_id}`;
     window.open(targetUrl, '_blank', 'noopener');
   };
-  const [verifyLoading, setVerifyLoading] = useState(false);
-  const statusCodeRiskConfirmResolverRef = useRef(null);
+  const [_verifyLoading, setVerifyLoading] = useState(false);
+  const statusCodeRiskConfirmResolverRef = useRef<
+    ((confirmed: boolean) => void) | null
+  >(null);
   const [statusCodeRiskConfirmVisible, setStatusCodeRiskConfirmVisible] =
     useState(false);
-  const [statusCodeRiskDetailItems, setStatusCodeRiskDetailItems] = useState(
-    [],
-  );
+  const [statusCodeRiskDetailItems, setStatusCodeRiskDetailItems] = useState<
+    string[]
+  >([]);
 
   // 剪贴板连接信息自动检测
-  const [clipboardConfig, setClipboardConfig] = useState(null);
+  const [clipboardConfig, setClipboardConfig] =
+    useState<ReturnType<typeof parseChannelConnectionString>>(null);
 
   // 高级设置折叠状态
   const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
-  const toggleAdvancedSettings = (open) => {
+  const toggleAdvancedSettings = (open: boolean) => {
     setAdvancedSettingsOpen(open);
     localStorage.setItem(ADVANCED_SETTINGS_EXPANDED_KEY, String(open));
   };
-  const formContainerRef = useRef(null);
+  const formContainerRef = useRef<HTMLDivElement | null>(null);
   const doubaoApiClickCountRef = useRef(0);
   const initialBaseUrlRef = useRef('');
-  const initialModelsRef = useRef([]);
+  const initialModelsRef = useRef<string[]>([]);
   const initialModelMappingRef = useRef('');
   const initialStatusCodeMappingRef = useRef('');
   const doubaoCodingPlanDeprecationMessage =
@@ -493,9 +565,6 @@ const EditChannelModal = (props) => {
   );
 
   // 2FA状态更新辅助函数
-  const updateTwoFAState = (updates) => {
-    setTwoFAState((prev) => ({ ...prev, ...updates }));
-  };
   // 使用通用安全验证 Hook
   const {
     isModalVisible,
@@ -507,26 +576,28 @@ const EditChannelModal = (props) => {
     setVerificationCode,
     setVerificationPassword,
     switchVerificationMethod,
-  } = useSecureVerification({
-    onSuccess: (result) => {
-      // 验证成功后显示密钥
-      console.log('Verification success, result:', result);
-      if (result && result.success && result.data?.key) {
-        showSuccess(t('密钥获取成功'));
-        setKeyDisplayState({
-          showModal: true,
-          keyData: result.data.key,
-        });
-      } else if (result && result.key) {
-        // 直接返回了 key（没有包装在 data 中）
-        showSuccess(t('密钥获取成功'));
-        setKeyDisplayState({
-          showModal: true,
-          keyData: result.key,
-        });
-      }
-    },
-  });
+  } = useSecureVerification<ChannelKeyResponse & { key?: string }>();
+
+  useEffect(() => {
+    keyDisclosureRequestRef.current = null;
+    setKeyDisplayState({ showModal: false, keyData: '' });
+    cancelVerification();
+    return () => {
+      keyDisclosureRequestRef.current = null;
+      cancelVerification();
+    };
+  }, [
+    canRevealChannelKey,
+    userState.user?.id,
+    channelId,
+    props.visible,
+    cancelVerification,
+  ]);
+
+  const cancelKeyVerification = () => {
+    keyDisclosureRequestRef.current = null;
+    cancelVerification();
+  };
 
   // 重置密钥显示状态
   const resetKeyDisplayState = () => {
@@ -537,7 +608,7 @@ const EditChannelModal = (props) => {
   };
 
   // 重置2FA验证状态
-  const reset2FAVerifyState = () => {
+  const _reset2FAVerifyState = () => {
     setShow2FAVerifyModal(false);
     setVerifyCode('');
     setVerifyLoading(false);
@@ -558,7 +629,9 @@ const EditChannelModal = (props) => {
   };
 
   // 渠道额外设置状态
-  const [channelSettings, setChannelSettings] = useState({
+  const [channelSettings, setChannelSettings] = useState<
+    Partial<ChannelEditorValues>
+  >({
     force_format: false,
     thinking_to_content: false,
     proxy: '',
@@ -567,14 +640,19 @@ const EditChannelModal = (props) => {
   });
   // 加载渠道时保留原始 setting JSON 的全部字段（含表单不认识的新版字段），
   // 保存时在其基础上覆盖表单字段，避免丢配置
-  const originalSettingRef = useRef({});
+  const originalSettingRef = useRef<JsonObject>({});
   // 任务插件选项（GET /api/task_plugin_options），供类型 60/61 下拉选择
-  const [taskPluginOptions, setTaskPluginOptions] = useState([]);
+  const [taskPluginOptions, setTaskPluginOptions] = useState<
+    TaskPluginBindOption[]
+  >([]);
   const showApiConfigCard = true; // 控制是否显示 API 配置卡片
   const getInitValues = () => ({ ...originInputs });
 
   // 处理渠道额外设置的更新
-  const handleChannelSettingsChange = (key, value) => {
+  const handleChannelSettingsChange = (
+    key: keyof ChannelEditorValues,
+    value: ChannelEditorValues[keyof ChannelEditorValues],
+  ) => {
     // 更新内部状态
     setChannelSettings((prev) => ({ ...prev, [key]: value }));
 
@@ -596,7 +674,10 @@ const EditChannelModal = (props) => {
     handleInputChange('setting', settingsJson);
   };
 
-  const handleChannelOtherSettingsChange = (key, value) => {
+  const handleChannelOtherSettingsChange = (
+    key: keyof ChannelEditorValues,
+    value: ChannelEditorValues[keyof ChannelEditorValues],
+  ) => {
     // 更新内部状态
     setChannelSettings((prev) => ({ ...prev, [key]: value }));
 
@@ -609,20 +690,31 @@ const EditChannelModal = (props) => {
     setInputs((prev) => ({ ...prev, [key]: value }));
 
     // 需要更新settings，是一个json，例如{"azure_responses_version": "preview"}
-    let settings = {};
+    let settings: JsonObject = {};
     if (inputs.settings) {
       try {
-        settings = JSON.parse(inputs.settings);
+        const parsed = parseChannelJson(inputs.settings);
+        settings = isJsonObject(parsed) ? parsed : {};
       } catch (error) {
         console.error('解析设置失败:', error);
       }
     }
-    settings[key] = value;
+    if (
+      value === undefined ||
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean' ||
+      (Array.isArray(value) &&
+        value.every((item): item is string => typeof item === 'string'))
+    )
+      settings[key] = value;
     const settingsJson = JSON.stringify(settings);
     handleInputChange('settings', settingsJson);
   };
 
-  const applyClipboardConfig = (config) => {
+  const applyClipboardConfig = (
+    config: ReturnType<typeof parseChannelConnectionString>,
+  ) => {
     if (!config) return;
     setInputs((prev) => ({
       ...prev,
@@ -657,7 +749,41 @@ const EditChannelModal = (props) => {
 
   const isIonetLocked = isIonetChannel && isEdit;
 
-  const handleInputChange = (name, value) => {
+  const handleModelsChange = (models: readonly unknown[]) => {
+    const normalizedModels = Array.isArray(models)
+      ? Array.from(
+          new Set(
+            models.map((model) => String(model || '').trim()).filter(Boolean),
+          ),
+        )
+      : [];
+    const settings = pruneModelGroupOverrides(
+      inputs.settings,
+      normalizedModels,
+    );
+    formApiRef.current?.setValue('settings', settings);
+    formApiRef.current?.setValue('models', normalizedModels);
+    setInputs((previous) => ({
+      ...previous,
+      models: normalizedModels,
+      settings,
+    }));
+  };
+
+  const handleModelGroupsChange = (model: string, groups: string[]) => {
+    const settings = updateModelGroupOverride(inputs.settings, model, groups);
+    formApiRef.current?.setValue('settings', settings);
+    setInputs((previous) => ({ ...previous, settings }));
+  };
+
+  const handleInputChange = (
+    name: keyof ChannelEditorValues,
+    value: ChannelEditorValues[keyof ChannelEditorValues],
+  ) => {
+    if (name === 'models') {
+      handleModelsChange(Array.isArray(value) ? value : []);
+      return;
+    }
     if (
       isIonetChannel &&
       isEdit &&
@@ -668,11 +794,12 @@ const EditChannelModal = (props) => {
     if (formApiRef.current) {
       formApiRef.current.setValue(name, value);
     }
-    if (name === 'models' && Array.isArray(value)) {
-      value = Array.from(new Set(value.map((m) => (m || '').trim())));
-    }
 
-    if (name === 'base_url' && value.endsWith('/v1')) {
+    if (
+      name === 'base_url' &&
+      typeof value === 'string' &&
+      value.endsWith('/v1')
+    ) {
       Modal.confirm({
         title: '警告',
         content:
@@ -685,7 +812,7 @@ const EditChannelModal = (props) => {
     }
     setInputs((inputs) => ({ ...inputs, [name]: value }));
     if (name === 'type') {
-      let localModels = [];
+      let localModels: string[] = [];
       switch (value) {
         case 2:
           localModels = [
@@ -724,14 +851,24 @@ const EditChannelModal = (props) => {
           localModels = ['suno_music', 'suno_lyrics'];
           break;
         case 45:
-          localModels = getChannelModels(value);
+          localModels =
+            getChannelModels(
+              typeof value === 'number' || typeof value === 'string'
+                ? value
+                : '',
+            ) || [];
           setInputs((prevInputs) => ({
             ...prevInputs,
             base_url: 'https://ark.cn-beijing.volces.com',
           }));
           break;
         default:
-          localModels = getChannelModels(value);
+          localModels =
+            getChannelModels(
+              typeof value === 'number' || typeof value === 'string'
+                ? value
+                : '',
+            ) || [];
           break;
       }
       if (inputs.models.length === 0) {
@@ -757,19 +894,26 @@ const EditChannelModal = (props) => {
     //setAutoBan
   };
 
-  const formatJsonField = (fieldName) => {
-    const rawValue = (inputs?.[fieldName] ?? '').trim();
+  const formatJsonField = (
+    fieldName:
+      | 'key'
+      | 'model_mapping'
+      | 'param_override'
+      | 'status_code_mapping'
+      | 'header_override',
+  ) => {
+    const rawValue = (inputs[fieldName] ?? '').trim();
     if (!rawValue) return;
 
     try {
-      const parsed = JSON.parse(rawValue);
+      const parsed = parseChannelJson(rawValue);
       handleInputChange(fieldName, JSON.stringify(parsed, null, 2));
     } catch (error) {
-      showError(`${t('JSON格式错误')}: ${error.message}`);
+      showError(`${t('JSON格式错误')}: ${channelErrorMessage(error)}`);
     }
   };
 
-  const formatUnixTime = (timestamp) => {
+  const formatUnixTime = (timestamp: number | undefined) => {
     const value = Number(timestamp || 0);
     if (!value) {
       return t('暂无');
@@ -790,8 +934,8 @@ const EditChannelModal = (props) => {
     let content = raw;
     if (verifyJSON(raw)) {
       try {
-        content = JSON.stringify(JSON.parse(raw), null, 2);
-      } catch (error) {
+        content = JSON.stringify(parseChannelJson(raw), null, 2);
+      } catch (_error) {
         content = raw;
       }
     }
@@ -813,7 +957,7 @@ const EditChannelModal = (props) => {
     if (!verifyJSON(raw)) {
       throw new Error(t('当前参数覆盖不是合法的 JSON'));
     }
-    return JSON.parse(raw);
+    return parseChannelJson(raw);
   };
 
   const applyParamOverrideTemplate = (
@@ -867,7 +1011,7 @@ const EditChannelModal = (props) => {
       };
       handleInputChange('param_override', JSON.stringify(merged, null, 2));
     } catch (error) {
-      showError(error.message || t('模板应用失败'));
+      showError(channelErrorMessage(error) || t('模板应用失败'));
     }
   };
 
@@ -877,7 +1021,8 @@ const EditChannelModal = (props) => {
 
   // 已用量由后端按当前窗口计算，过期的滚动窗口在这里会回到 0
   const refreshQuotaUsage = async () => {
-    const res = await API.get(`/api/channel/${channelId}/quota`);
+    const raw = await API.get(`/api/channel/${channelId}/quota`);
+    const res = { data: channelResponse(raw.data, isChannelQuota) };
     const scope = res?.data?.data?.scopes?.find((item) => !item.model);
     if (!scope) {
       return;
@@ -897,7 +1042,8 @@ const EditChannelModal = (props) => {
       title: t('重置额度用量'),
       content: t('将清零当前已用额度，额度上限保持不变，是否继续？'),
       onOk: async () => {
-        const res = await API.post(`/api/channel/${channelId}/quota/reset`, {});
+        const raw = await API.post(`/api/channel/${channelId}/quota/reset`, {});
+        const res = { data: channelEnvelope(raw.data) };
         if (res?.data?.success) {
           await refreshQuotaUsage();
           showSuccess(t('额度用量已清零'));
@@ -910,36 +1056,34 @@ const EditChannelModal = (props) => {
 
   const loadChannel = async () => {
     setLoading(true);
-    let res = await API.get(`/api/channel/${channelId}`);
+    const raw = await API.get(`/api/channel/${channelId}`);
+    const res = { data: channelResponse(raw.data, isChannel) };
     if (res === undefined) {
       return;
     }
-    const { success, message, data } = res.data;
+    const { success, message, data: wire } = res.data;
     if (success) {
-      if (data.models === '') {
-        data.models = [];
-      } else {
-        data.models = data.models.split(',');
-      }
-      if (data.group === '') {
-        data.groups = [];
-      } else {
-        data.groups = data.group.split(',');
-      }
+      // Preserve every wire member and its null/absent value. This mirrors the
+      // legacy load transformation; Semi setValues updates registered fields only.
+      const data: ChannelEditorValues = {
+        ...wire,
+        models: wire.models === '' ? [] : wire.models.split(','),
+        groups: wire.group === '' ? [] : wire.group.split(','),
+      };
       if (data.model_mapping !== '') {
         data.model_mapping = JSON.stringify(
-          JSON.parse(data.model_mapping),
+          parseChannelJson(data.model_mapping),
           null,
           2,
         );
       }
-      const chInfo = data.channel_info || {};
-      const isMulti = chInfo.is_multi_key === true;
+      const chInfo = data.channel_info;
+      const isMulti = chInfo?.is_multi_key === true;
       setIsMultiKeyChannel(isMulti);
       if (isMulti) {
         setBatch(true);
         setMultiToSingle(true);
-        const modeVal = chInfo.multi_key_mode || 'random';
+        const modeVal = chInfo?.multi_key_mode || 'random';
         setMultiKeyMode(modeVal);
         data.multi_key_mode = modeVal;
       } else {
@@ -949,33 +1093,49 @@ const EditChannelModal = (props) => {
       // 解析渠道额外设置并合并到data中；原始 setting 对象整体保留，
       // 保存时原样带回未知字段（新版后端新增配置不会被丢弃）
       const { fields: settingFields, original: originalSetting } =
-        parseChannelSettingFields(data.setting, data.type);
+        parseChannelSettingFields(
+          typeof data.setting === 'string' ? data.setting : undefined,
+          data.type,
+        );
       originalSettingRef.current = originalSetting;
       Object.assign(data, settingFields);
 
       if (data.settings) {
         try {
-          const parsedSettings = JSON.parse(data.settings);
+          const parsedSettingsValue = parseChannelJson(data.settings);
+          const parsedSettings = isJsonObject(parsedSettingsValue)
+            ? parsedSettingsValue
+            : {};
           data.azure_responses_version =
-            parsedSettings.azure_responses_version || '';
+            typeof parsedSettings.azure_responses_version === 'string'
+              ? parsedSettings.azure_responses_version
+              : '';
           // 读取 Vertex 密钥格式
-          data.vertex_key_type = parsedSettings.vertex_key_type || 'json';
+          data.vertex_key_type =
+            typeof parsedSettings.vertex_key_type === 'string' &&
+            parsedSettings.vertex_key_type
+              ? parsedSettings.vertex_key_type
+              : 'json';
           // 读取 AWS 密钥格式和区域
-          data.aws_key_type = parsedSettings.aws_key_type || 'ak_sk';
+          data.aws_key_type =
+            typeof parsedSettings.aws_key_type === 'string' &&
+            parsedSettings.aws_key_type
+              ? parsedSettings.aws_key_type
+              : 'ak_sk';
           // 读取企业账户设置
           data.is_enterprise_account =
             parsedSettings.openrouter_enterprise === true;
           // 读取字段透传控制设置
-          data.allow_service_tier = parsedSettings.allow_service_tier || false;
-          data.disable_store = parsedSettings.disable_store || false;
+          data.allow_service_tier = parsedSettings.allow_service_tier === true;
+          data.disable_store = parsedSettings.disable_store === true;
           data.allow_safety_identifier =
-            parsedSettings.allow_safety_identifier || false;
+            parsedSettings.allow_safety_identifier === true;
           data.allow_include_obfuscation =
-            parsedSettings.allow_include_obfuscation || false;
+            parsedSettings.allow_include_obfuscation === true;
           data.allow_inference_geo =
-            parsedSettings.allow_inference_geo || false;
-          data.allow_speed = parsedSettings.allow_speed || false;
-          data.claude_beta_query = parsedSettings.claude_beta_query || false;
+            parsedSettings.allow_inference_geo === true;
+          data.allow_speed = parsedSettings.allow_speed === true;
+          data.claude_beta_query = parsedSettings.claude_beta_query === true;
           data.upstream_model_update_check_enabled =
             parsedSettings.upstream_model_update_check_enabled === true;
           data.upstream_model_update_auto_sync_enabled =
@@ -985,24 +1145,40 @@ const EditChannelModal = (props) => {
           data.upstream_model_update_last_detected_models = Array.isArray(
             parsedSettings.upstream_model_update_last_detected_models,
           )
-            ? parsedSettings.upstream_model_update_last_detected_models
+            ? parsedSettings.upstream_model_update_last_detected_models.filter(
+                (model): model is string => typeof model === 'string',
+              )
             : [];
           data.upstream_model_update_ignored_models = Array.isArray(
             parsedSettings.upstream_model_update_ignored_models,
           )
-            ? parsedSettings.upstream_model_update_ignored_models.join(',')
+            ? parsedSettings.upstream_model_update_ignored_models
+                .map((value) => serviceText(value ?? ''))
+                .join(',')
             : '';
-          const quota = parsedSettings.quota || {};
+          const quota = isJsonObject(parsedSettings.quota)
+            ? parsedSettings.quota
+            : {};
           data.quota_enabled = quota.enabled === true;
           data.quota_daily_limit = Number(quota.daily_limit) || 0;
           data.quota_weekly_limit = Number(quota.weekly_limit) || 0;
           data.quota_total_limit = Number(quota.total_limit) || 0;
-          data.quota_daily_reset_mode = quota.daily_reset_mode || 'rolling';
+          data.quota_daily_reset_mode =
+            typeof quota.daily_reset_mode === 'string' && quota.daily_reset_mode
+              ? quota.daily_reset_mode
+              : 'rolling';
           data.quota_daily_reset_hour = Number(quota.daily_reset_hour) || 0;
-          data.quota_weekly_reset_mode = quota.weekly_reset_mode || 'rolling';
+          data.quota_weekly_reset_mode =
+            typeof quota.weekly_reset_mode === 'string' &&
+            quota.weekly_reset_mode
+              ? quota.weekly_reset_mode
+              : 'rolling';
           data.quota_weekly_reset_day = Number(quota.weekly_reset_day) || 0;
           data.quota_weekly_reset_hour = Number(quota.weekly_reset_hour) || 0;
-          data.quota_reset_timezone = quota.reset_timezone || 'UTC';
+          data.quota_reset_timezone =
+            typeof quota.reset_timezone === 'string' && quota.reset_timezone
+              ? quota.reset_timezone
+              : 'UTC';
           data.quota_model_overrides = formatModelQuotaOverrides(
             parsedSettings.model_quotas,
           );
@@ -1083,6 +1259,11 @@ const EditChannelModal = (props) => {
       }
 
       initialBaseUrlRef.current = data.base_url || '';
+      setSavedModelGroupOptions([
+        ...new Set(
+          Object.values(readModelGroupOverrides(data.settings)).flat(),
+        ),
+      ]);
       setInputs(data);
       if (formApiRef.current) {
         formApiRef.current.setValues(data);
@@ -1094,7 +1275,7 @@ const EditChannelModal = (props) => {
       }
       // 同步企业账户状态
       setIsEnterpriseAccount(data.is_enterprise_account || false);
-      setBasicModels(getChannelModels(data.type));
+      setBasicModels(getChannelModels(data.type) || []);
       // 同步更新channelSettings状态显示
       setChannelSettings({
         force_format: data.force_format,
@@ -1102,6 +1283,8 @@ const EditChannelModal = (props) => {
         proxy: data.proxy,
         pass_through_body_enabled: data.pass_through_body_enabled,
         responses_websocket_enabled: data.responses_websocket_enabled,
+        auto_convert_chat_to_responses:
+          data.auto_convert_chat_to_responses || false,
         http_protocol: data.http_protocol,
         http2_connection_shards: data.http2_connection_shards,
         tls_insecure_skip_verify: data.tls_insecure_skip_verify || false,
@@ -1116,18 +1299,14 @@ const EditChannelModal = (props) => {
       initialModelMappingRef.current = data.model_mapping || '';
       initialStatusCodeMappingRef.current = data.status_code_mapping || '';
 
-      let parsedIonet = null;
+      let parsedIonet: IonetChannelMetadata | null = null;
       if (data.other_info) {
         try {
-          const maybeMeta = JSON.parse(data.other_info);
-          if (
-            maybeMeta &&
-            typeof maybeMeta === 'object' &&
-            maybeMeta.source === 'ionet'
-          ) {
+          const maybeMeta = parseChannelJson(data.other_info);
+          if (isIonetMetadata(maybeMeta)) {
             parsedIonet = maybeMeta;
           }
-        } catch (error) {
+        } catch (_error) {
           // ignore parse error
         }
       }
@@ -1149,6 +1328,7 @@ const EditChannelModal = (props) => {
         (data.system_prompt && data.system_prompt.trim()) ||
         data.thinking_to_content ||
         data.pass_through_body_enabled ||
+        data.auto_convert_chat_to_responses ||
         data.force_format ||
         data.claude_beta_query ||
         data.system_prompt_override;
@@ -1161,21 +1341,29 @@ const EditChannelModal = (props) => {
     setLoading(false);
   };
 
-  const fetchUpstreamModelList = async (name, options = {}) => {
+  const fetchUpstreamModelList = async (
+    _name: string,
+    options: { silent?: boolean } = {},
+  ) => {
     const silent = !!options.silent;
     // if (inputs['type'] !== 1) {
     //   showError(t('仅支持 OpenAI 接口格式'));
     //   return;
     // }
     setLoading(true);
-    const models = [];
+    const models: string[] = [];
     let err = false;
 
     if (isEdit) {
       // 如果是编辑模式，使用已有的 channelId 获取模型列表
-      const res = await API.get('/api/channel/fetch_models/' + channelId, {
+      const raw = await API.get('/api/channel/fetch_models/' + channelId, {
         skipErrorHandler: true,
       });
+      const res = {
+        data: channelResponse(raw.data, (value): value is string[] =>
+          isList(value, isString),
+        ),
+      };
       if (res && res.data && res.data.success) {
         models.push(...res.data.data);
       } else {
@@ -1188,7 +1376,7 @@ const EditChannelModal = (props) => {
         err = true;
       } else {
         try {
-          const res = await API.post(
+          const raw = await API.post(
             '/api/channel/fetch_models',
             {
               base_url: inputs['base_url'],
@@ -1198,13 +1386,18 @@ const EditChannelModal = (props) => {
             { skipErrorHandler: true },
           );
 
+          const res = {
+            data: channelResponse(raw.data, (value): value is string[] =>
+              isList(value, isString),
+            ),
+          };
           if (res && res.data && res.data.success) {
             models.push(...res.data.data);
           } else {
             err = true;
           }
-        } catch (error) {
-          console.error('Error fetching models:', error);
+        } catch (_error) {
+          console.error('Error fetching models');
           err = true;
         }
       }
@@ -1225,7 +1418,13 @@ const EditChannelModal = (props) => {
     return null;
   };
 
-  const openModelMappingValueModal = async ({ pairKey, value }) => {
+  const openModelMappingValueModal = async ({
+    pairKey,
+    value,
+  }: {
+    pairKey: string;
+    value: unknown;
+  }) => {
     const mappingKey = String(pairKey ?? '').trim();
     if (!mappingKey) return;
 
@@ -1251,7 +1450,7 @@ const EditChannelModal = (props) => {
         modelsToUse.map((model) => String(model ?? '').trim()).filter(Boolean),
       ),
     );
-    const currentValue = String(value ?? '').trim();
+    const currentValue = serviceText(value ?? '').trim();
 
     setModelMappingValueModalModels(normalizedModelsToUse);
     setModelMappingValueKey(mappingKey);
@@ -1263,7 +1462,17 @@ const EditChannelModal = (props) => {
 
   const fetchModels = async () => {
     try {
-      let res = await API.get(`/api/channel/models`);
+      const raw = await API.get(`/api/channel/models`);
+      const res = {
+        data: channelResponse(raw.data, (value): value is { id: string }[] =>
+          isList(
+            value,
+            (item): item is { id: string } =>
+              isObject(item) && isString(item.id),
+          ),
+        ),
+      };
+      if (!res.data.success) return;
       const localModelOptions = res.data.data.map((model) => {
         const id = (model.id || '').trim();
         return {
@@ -1282,13 +1491,19 @@ const EditChannelModal = (props) => {
           .map((model) => model.id),
       );
     } catch (error) {
-      showError(error.message);
+      showError(channelErrorMessage(error));
     }
   };
 
   const fetchGroups = async () => {
     try {
-      let res = await API.get(`/api/group/`);
+      const raw = await API.get(`/api/group/`);
+      const res = {
+        data: channelResponse(raw.data, (value): value is string[] =>
+          isList(value, isString),
+        ),
+      };
+      if (!res.data.success) return;
       if (res === undefined) {
         return;
       }
@@ -1299,27 +1514,56 @@ const EditChannelModal = (props) => {
         })),
       );
     } catch (error) {
-      showError(error.message);
+      showError(channelErrorMessage(error));
     }
   };
 
   const fetchModelGroups = async () => {
     try {
-      const res = await API.get('/api/prefill_group?type=model');
+      const raw = await API.get('/api/prefill_group?type=model');
+      const res = {
+        data: channelResponse(
+          raw.data,
+          (value): value is { name: string; items: string[] | string }[] =>
+            isList(
+              value,
+              (item): item is { name: string; items: string[] | string } =>
+                isObject(item) &&
+                isString(item.name) &&
+                (isList(item.items, isString) || isString(item.items)),
+            ),
+        ),
+      };
       if (res?.data?.success) {
         setModelGroups(res.data.data || []);
       }
-    } catch (error) {
+    } catch (_error) {
       // ignore
     }
   };
 
-  // 查看渠道密钥（透明验证）
+  // Server-side RootAuth remains authoritative; discard late results after
+  // closing, switching channels/accounts, or losing super-admin privileges.
   const handleShow2FAModal = async () => {
+    if (!canRevealChannelKey || !props.visible || channelId === undefined)
+      return;
+    const request = {};
+    keyDisclosureRequestRef.current = request;
     try {
-      // 使用 withVerification 包装，会自动处理需要验证的情况
-      const result = await withVerification(
-        createApiCalls.viewChannelKey(channelId),
+      await withVerification(
+        async (proofToken) => {
+          if (keyDisclosureRequestRef.current !== request)
+            return { success: false };
+          const result =
+            await createApiCalls.viewChannelKey(channelId)(proofToken);
+          if (keyDisclosureRequestRef.current !== request)
+            return { success: false };
+          if (result.success && result.data?.key) {
+            showSuccess(t('密钥获取成功'));
+            setKeyDisplayState({ showModal: true, keyData: result.data.key });
+          }
+          return result;
+        },
         {
           title: t('查看渠道密钥'),
           description: t('为了保护账户安全，请验证您的身份。'),
@@ -1328,22 +1572,15 @@ const EditChannelModal = (props) => {
           context: { channel_id: channelId },
         },
       );
-
-      // 如果直接返回了结果（已验证），显示密钥
-      if (result && result.success && result.data?.key) {
-        showSuccess(t('密钥获取成功'));
-        setKeyDisplayState({
-          showModal: true,
-          keyData: result.data.key,
-        });
-      }
+      if (keyDisclosureRequestRef.current === null) cancelVerification();
     } catch (error) {
-      console.error('Failed to view channel key:', error);
-      showError(error.message || t('获取密钥失败'));
+      if (keyDisclosureRequestRef.current !== request) return;
+      console.error('Failed to view channel key');
+      showError(channelErrorMessage(error) || t('获取密钥失败'));
     }
   };
 
-  const handleCodexOAuthGenerated = (key) => {
+  const handleCodexOAuthGenerated = (key: string) => {
     handleInputChange('key', key);
     formatJsonField('key');
   };
@@ -1353,17 +1590,18 @@ const EditChannelModal = (props) => {
 
     setCodexCredentialRefreshing(true);
     try {
-      const res = await API.post(
+      const raw = await API.post(
         `/api/channel/${channelId}/codex/refresh`,
         {},
         { skipErrorHandler: true },
       );
+      const res = { data: channelEnvelope(raw.data) };
       if (!res?.data?.success) {
         throw new Error(res?.data?.message || 'Failed to refresh credential');
       }
       showSuccess(t('凭证已刷新'));
     } catch (error) {
-      showError(error.message || t('刷新失败'));
+      showError(channelErrorMessage(error) || t('刷新失败'));
     } finally {
       setCodexCredentialRefreshing(false);
     }
@@ -1377,7 +1615,7 @@ const EditChannelModal = (props) => {
   }, [inputs.type]);
 
   useEffect(() => {
-    const modelMap = new Map();
+    const modelMap = new Map<string, ChannelOption>();
 
     originModelOptions.forEach((option) => {
       const v = (option.value || '').trim();
@@ -1422,15 +1660,15 @@ const EditChannelModal = (props) => {
   }, [originModelOptions, inputs.models, t]);
 
   useEffect(() => {
-    fetchModels().then();
-    fetchGroups().then();
+    void fetchModels().then();
+    void fetchGroups().then();
     if (!isEdit) {
       initialBaseUrlRef.current = '';
       setInputs(originInputs);
       if (formApiRef.current) {
         formApiRef.current.setValues(originInputs);
       }
-      let localModels = getChannelModels(inputs.type);
+      const localModels = getChannelModels(inputs.type) || [];
       setBasicModels(localModels);
       setInputs((inputs) => ({ ...inputs, models: localModels }));
     }
@@ -1446,24 +1684,28 @@ const EditChannelModal = (props) => {
     setModelSearchValue('');
     if (props.visible) {
       if (isEdit) {
-        loadChannel();
+        void loadChannel();
       } else {
         formApiRef.current?.setValues(getInitValues());
         try {
-          navigator?.clipboard?.readText()?.then((text) => {
-            const parsed = parseChannelConnectionString(text);
-            if (parsed) {
-              setClipboardConfig(parsed);
-            }
-          }).catch(() => {});
+          navigator?.clipboard
+            ?.readText()
+            ?.then((text) => {
+              const parsed = parseChannelConnectionString(text);
+              if (parsed) {
+                setClipboardConfig(parsed);
+              }
+            })
+            .catch(() => {});
         } catch {}
       }
-      fetchModelGroups();
+      void fetchModelGroups();
       // 重置手动输入模式状态
       setUseManualInput(false);
       // 编辑模式下恢复用户偏好，创建模式一律折叠
       setAdvancedSettingsOpen(
-        isEdit && localStorage.getItem(ADVANCED_SETTINGS_EXPANDED_KEY) === 'true'
+        isEdit &&
+          localStorage.getItem(ADVANCED_SETTINGS_EXPANDED_KEY) === 'true',
       );
     } else {
       // 统一的模态框关闭重置逻辑
@@ -1495,14 +1737,12 @@ const EditChannelModal = (props) => {
       return undefined;
     }
     let cancelled = false;
-    API.get('/api/task_plugin_options')
-      .then((res) => {
+    getTaskPluginBindOptions()
+      .then((options) => {
         if (cancelled) {
           return;
         }
-        if (res?.data?.success && Array.isArray(res.data.data)) {
-          setTaskPluginOptions(res.data.data);
-        }
+        setTaskPluginOptions(options);
       })
       .catch(() => {
         // 获取插件选项失败不打断表单，仅提示
@@ -1523,6 +1763,7 @@ const EditChannelModal = (props) => {
       proxy: '',
       pass_through_body_enabled: false,
       responses_websocket_enabled: false,
+      auto_convert_chat_to_responses: false,
       http_protocol: 'auto',
       http2_connection_shards: 1,
       tls_insecure_skip_verify: false,
@@ -1532,6 +1773,7 @@ const EditChannelModal = (props) => {
       system_prompt_override: false,
     });
     originalSettingRef.current = {};
+    setSavedModelGroupOptions([]);
     // 重置密钥模式状态
     setKeyMode('append');
     // 重置企业账户状态
@@ -1554,23 +1796,23 @@ const EditChannelModal = (props) => {
     setClipboardConfig(null);
   };
 
-  const handleVertexUploadChange = ({ fileList }) => {
+  const handleVertexUploadChange = ({ fileList }: OnChangeProps) => {
     vertexErroredNames.current.clear();
-    (async () => {
-      let validFiles = [];
-      let keys = [];
-      const errorNames = [];
+    void (async () => {
+      let validFiles: FileItem[] = [];
+      let keys: JsonValue[] = [];
+      const errorNames: string[] = [];
       for (const item of fileList) {
         const fileObj = item.fileInstance;
         if (!fileObj) continue;
         try {
           const txt = await fileObj.text();
-          keys.push(JSON.parse(txt));
+          keys.push(parseChannelJson(txt));
           validFiles.push(item);
-        } catch (err) {
-          if (!vertexErroredNames.current.has(item.name)) {
-            errorNames.push(item.name);
-            vertexErroredNames.current.add(item.name);
+        } catch (_err) {
+          if (!vertexErroredNames.current.has(item.name || '')) {
+            errorNames.push(item.name || '');
+            vertexErroredNames.current.add(item.name || '');
           }
         }
       }
@@ -1598,8 +1840,8 @@ const EditChannelModal = (props) => {
     })();
   };
 
-  const confirmMissingModelMappings = (missingModels) =>
-    new Promise((resolve) => {
+  const confirmMissingModelMappings = (missingModels: string[]) =>
+    new Promise<'cancel' | 'submit' | 'add'>((resolve) => {
       const modal = Modal.confirm({
         title: t('模型未加入列表，可能无法调用'),
         content: (
@@ -1656,7 +1898,7 @@ const EditChannelModal = (props) => {
       });
     });
 
-  const resolveStatusCodeRiskConfirm = (confirmed) => {
+  const resolveStatusCodeRiskConfirm = (confirmed: boolean) => {
     setStatusCodeRiskConfirmVisible(false);
     setStatusCodeRiskDetailItems([]);
     if (statusCodeRiskConfirmResolverRef.current) {
@@ -1665,14 +1907,17 @@ const EditChannelModal = (props) => {
     }
   };
 
-  const confirmStatusCodeRisk = (detailItems) =>
-    new Promise((resolve) => {
+  const confirmStatusCodeRisk = (detailItems: string[]) =>
+    new Promise<boolean>((resolve) => {
       statusCodeRiskConfirmResolverRef.current = resolve;
       setStatusCodeRiskDetailItems(detailItems);
       setStatusCodeRiskConfirmVisible(true);
     });
 
-  const hasModelConfigChanged = (normalizedModels, modelMappingStr) => {
+  const hasModelConfigChanged = (
+    normalizedModels: string[],
+    modelMappingStr: string | null | undefined,
+  ) => {
     if (!isEdit) return true;
     const initialModels = initialModelsRef.current;
     if (normalizedModels.length !== initialModels.length) {
@@ -1689,9 +1934,12 @@ const EditChannelModal = (props) => {
   };
 
   const submit = async () => {
-    const formValues = formApiRef.current ? formApiRef.current.getValues() : {};
-    let localInputs = { ...formValues };
+    const formValues: Partial<ChannelEditorValues> = formApiRef.current
+      ? formApiRef.current.getValues()
+      : {};
+    const localInputs = { ...formValues };
     localInputs.param_override = inputs.param_override;
+    localInputs.settings = inputs.settings;
 
     if (localInputs.type === 57) {
       if (batch) {
@@ -1711,13 +1959,13 @@ const EditChannelModal = (props) => {
           return;
         }
         try {
-          const parsed = JSON.parse(rawKey);
+          const parsed = parseChannelJson(rawKey);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             showInfo(t('密钥必须是 JSON 对象'));
             return;
           }
-          const accessToken = String(parsed.access_token || '').trim();
-          const accountId = String(parsed.account_id || '').trim();
+          const accessToken = serviceText(parsed.access_token || '').trim();
+          const accountId = serviceText(parsed.account_id || '').trim();
           if (!accessToken) {
             showInfo(t('密钥 JSON 必须包含 access_token'));
             return;
@@ -1727,7 +1975,7 @@ const EditChannelModal = (props) => {
             return;
           }
           localInputs.key = JSON.stringify(parsed);
-        } catch (error) {
+        } catch (_error) {
           showInfo(t('密钥必须是合法的 JSON 格式！'));
           return;
         }
@@ -1747,9 +1995,9 @@ const EditChannelModal = (props) => {
         if (useManualInput) {
           if (localInputs.key && localInputs.key.trim() !== '') {
             try {
-              const parsedKey = JSON.parse(localInputs.key);
+              const parsedKey = parseChannelJson(localInputs.key);
               localInputs.key = JSON.stringify(parsedKey);
-            } catch (err) {
+            } catch (_err) {
               showError(t('密钥格式无效，请输入有效的 JSON 格式密钥'));
               return;
             }
@@ -1767,12 +2015,16 @@ const EditChannelModal = (props) => {
                   const fileObj = item.fileInstance;
                   if (!fileObj) return null;
                   const txt = await fileObj.text();
-                  return JSON.parse(txt);
+                  return parseChannelJson(txt);
                 }),
               );
               keys = parsed.filter(Boolean);
             } catch (err) {
-              showError(t('解析密钥文件失败: {{msg}}', { msg: err.message }));
+              showError(
+                t('解析密钥文件失败: {{msg}}', {
+                  msg: channelErrorMessage(err),
+                }),
+              );
               return;
             }
           }
@@ -1826,7 +2078,9 @@ const EditChannelModal = (props) => {
         showInfo(
           check.message === 'empty'
             ? t('高级自定义渠道需要填写路由配置！')
-            : t('高级自定义路由配置必须是包含 advanced_routes 数组的 JSON 对象！'),
+            : t(
+                '高级自定义路由配置必须是包含 advanced_routes 数组的 JSON 对象！',
+              ),
         );
         return;
       }
@@ -1834,15 +2088,15 @@ const EditChannelModal = (props) => {
     const hasModelMapping =
       typeof localInputs.model_mapping === 'string' &&
       localInputs.model_mapping.trim() !== '';
-    let parsedModelMapping = null;
+    let parsedModelMapping: JsonValue = null;
     if (hasModelMapping) {
-      if (!verifyJSON(localInputs.model_mapping)) {
+      if (!verifyJSON(localInputs.model_mapping || '')) {
         showInfo(t('模型映射必须是合法的 JSON 格式！'));
         return;
       }
       try {
-        parsedModelMapping = JSON.parse(localInputs.model_mapping);
-      } catch (error) {
+        parsedModelMapping = parseChannelJson(localInputs.model_mapping || '');
+      } catch (_error) {
         showInfo(t('模型映射必须是合法的 JSON 格式！'));
         return;
       }
@@ -1919,12 +2173,15 @@ const EditChannelModal = (props) => {
     );
 
     // 处理 settings 字段（包括企业账户设置和字段透传控制）
-    let settings = {};
+    let settings: JsonObject = {};
     if (localInputs.settings) {
       try {
-        settings = JSON.parse(localInputs.settings);
+        const parsed = parseChannelJson(localInputs.settings);
+        settings = isJsonObject(parsed) ? parsed : {};
       } catch (error) {
         console.error('解析settings失败:', error);
+        showError(t('渠道 settings 格式无效，请检查后再保存。'));
+        return;
       }
     }
 
@@ -1947,7 +2204,11 @@ const EditChannelModal = (props) => {
     }
 
     // type === 1 (OpenAI) 或 type === 14 (Claude): 设置字段透传控制（显式保存布尔值）
-    if (localInputs.type === 1 || localInputs.type === 64 || localInputs.type === 14) {
+    if (
+      localInputs.type === 1 ||
+      localInputs.type === 64 ||
+      localInputs.type === 14
+    ) {
       settings.allow_service_tier = localInputs.allow_service_tier === true;
       // 仅 OpenAI 渠道需要 store / safety_identifier / include_obfuscation
       if (localInputs.type === 1 || localInputs.type === 64) {
@@ -2024,13 +2285,16 @@ const EditChannelModal = (props) => {
       settings.model_upstream_ratios = parseModelUpstreamRatios(
         localInputs.upstream_model_ratios,
       );
-    } catch (error) {
+    } catch (_error) {
       showError(t('模型额度或上游倍率的 JSON 格式不正确'));
       return;
     }
     settings.upstream_ratio = Number(localInputs.upstream_ratio) || 0;
 
-    localInputs.settings = JSON.stringify(settings);
+    localInputs.settings = pruneModelGroupOverrides(
+      JSON.stringify(settings),
+      localInputs.models,
+    );
 
     // 清理不需要发送到后端的字段
     delete localInputs.force_format;
@@ -2059,6 +2323,7 @@ const EditChannelModal = (props) => {
     delete localInputs.upstream_model_update_ignored_models;
     // 清理新增的临时表单字段
     delete localInputs.responses_websocket_enabled;
+    delete localInputs.auto_convert_chat_to_responses;
     delete localInputs.http_protocol;
     delete localInputs.http2_connection_shards;
     delete localInputs.tls_insecure_skip_verify;
@@ -2081,8 +2346,11 @@ const EditChannelModal = (props) => {
 
     let res;
     localInputs.auto_ban = localInputs.auto_ban ? 1 : 0;
-    localInputs.models = localInputs.models.join(',');
-    localInputs.group = (localInputs.groups || []).join(',');
+    const channelRequest = {
+      ...localInputs,
+      models: localInputs.models.join(','),
+      group: (localInputs.groups || []).join(','),
+    };
 
     let mode = 'single';
     if (batch) {
@@ -2091,18 +2359,18 @@ const EditChannelModal = (props) => {
 
     if (isEdit) {
       res = await API.put(`/api/channel/`, {
-        ...localInputs,
-        id: parseInt(channelId),
+        ...channelRequest,
+        id: Number(channelId),
         key_mode: isMultiKeyChannel ? keyMode : undefined, // 只在多key模式下传递
       });
     } else {
       res = await API.post(`/api/channel/`, {
         mode: mode,
         multi_key_mode: mode === 'multi_to_single' ? multiKeyMode : undefined,
-        channel: localInputs,
+        channel: channelRequest,
       });
     }
-    const { success, message } = res.data;
+    const { success, message } = channelEnvelope(res.data);
     if (success) {
       if (isEdit) {
         showSuccess(t('渠道更新成功！'));
@@ -2132,7 +2400,7 @@ const EditChannelModal = (props) => {
 
     // 使用哈希表去重，保持原有顺序
     const keySet = new Set();
-    const deduplicatedKeys = [];
+    const deduplicatedKeys: string[] = [];
 
     keyLines.forEach((line) => {
       const trimmedLine = line.trim();
@@ -2171,9 +2439,9 @@ const EditChannelModal = (props) => {
     if (customModel.trim() === '') return;
     const modelArray = customModel.split(',').map((model) => model.trim());
 
-    let localModels = [...inputs.models];
-    let localModelOptions = [...modelOptions];
-    const addedModels = [];
+    const localModels = [...inputs.models];
+    const localModelOptions = [...modelOptions];
+    const addedModels: string[] = [];
 
     modelArray.forEach((model) => {
       if (model && !localModels.includes(model)) {
@@ -2241,7 +2509,7 @@ const EditChannelModal = (props) => {
               return;
             }
 
-            setBatch(checked);
+            setBatch(checked === true);
             if (!checked) {
               setMultiToSingle(false);
               setMultiKeyMode('random');
@@ -2311,7 +2579,7 @@ const EditChannelModal = (props) => {
     [],
   );
 
-  const renderChannelOption = (renderProps) => {
+  const renderChannelOption = (renderProps: optionRenderProps) => {
     const {
       disabled,
       selected,
@@ -2322,7 +2590,7 @@ const EditChannelModal = (props) => {
       style,
       onMouseEnter,
       onClick,
-      ...rest
+      ..._rest
     } = renderProps;
 
     const searchWords = channelSearchValue ? [channelSearchValue] : [];
@@ -2344,18 +2612,23 @@ const EditChannelModal = (props) => {
       <div
         style={style}
         className={optionClassName}
-        onClick={() => !disabled && onClick()}
-        onMouseEnter={(e) => onMouseEnter()}
+        onClick={(event) => {
+          if (!disabled) onClick?.(event);
+        }}
+        onMouseEnter={(event) => {
+          onMouseEnter?.(event);
+        }}
       >
         <div className='flex items-center gap-3 w-full'>
           <div className='flex-shrink-0 w-5 h-5 flex items-center justify-center'>
-            {getChannelIcon(value)}
+            {getChannelIcon(typeof value === 'number' ? value : Number(value))}
           </div>
           <div className='flex-1 min-w-0'>
             <Highlight
-              sourceString={label}
+              sourceString={
+                typeof label === 'string' ? label : serviceText(label)
+              }
               searchWords={searchWords}
-              className='text-sm font-medium truncate'
             />
           </div>
           {selected && (
@@ -2395,7 +2668,9 @@ const EditChannelModal = (props) => {
                 type='tertiary'
                 className='ec-dbcd0a3c01b55203 shrink-0'
                 icon={<IconBolt />}
-                onClick={pasteFromClipboard}
+                onClick={() => {
+                  void pasteFromClipboard();
+                }}
               >
                 {t('从剪贴板粘贴配置')}
               </Button>
@@ -2427,103 +2702,129 @@ const EditChannelModal = (props) => {
         closeIcon={null}
         onCancel={() => handleCancel()}
       >
-        <Form
+        <Form<ChannelEditorValues>
           key={isEdit ? 'edit' : 'new'}
           initValues={originInputs}
           getFormApi={(api) => (formApiRef.current = api)}
-          onSubmit={submit}
+          onSubmit={() => {
+            void submit();
+          }}
         >
           {() => {
+            const showCoreChatToResponses =
+              inputs.type === 59 || inputs.type === 60;
+            const chatToResponsesField = (
+              <Form.Switch
+                field='auto_convert_chat_to_responses'
+                label={t('自动转换 Completions → Responses')}
+                checkedText={t('开')}
+                uncheckedText={t('关')}
+                onChange={(value) =>
+                  handleChannelSettingsChange(
+                    'auto_convert_chat_to_responses',
+                    value,
+                  )
+                }
+                extraText={t(
+                  '开启后，该渠道收到的 Chat Completions 与 Claude Messages 请求会自动转换为 Responses 请求发往上游（适用于仅支持 Responses 的上游）',
+                )}
+              />
+            );
             const advancedSettingsContent = (
               <div className='space-y-4'>
                 {/* Upstream Model Management Section */}
                 {MODEL_FETCHABLE_CHANNEL_TYPES.has(inputs.type) && (
-                <div className='pb-3 border-b border-gray-100'>
-                  <Text className='text-sm font-medium text-gray-500 mb-3 block'>
-                    {t('上游模型管理')}
-                  </Text>
+                  <div className='pb-3 border-b border-gray-100'>
+                    <Text className='text-sm font-medium text-gray-500 mb-3 block'>
+                      {t('上游模型管理')}
+                    </Text>
 
-                  <Form.Switch
-                    field='upstream_model_update_check_enabled'
-                    label={t('是否检测上游模型更新')}
-                    checkedText={t('开')}
-                    uncheckedText={t('关')}
-                    onChange={(value) =>
-                      handleChannelOtherSettingsChange(
-                        'upstream_model_update_check_enabled',
-                        value,
-                      )
-                    }
-                    extraText={t(
-                      '开启后由后端定时任务检测该渠道上游模型变化',
-                    )}
-                  />
-                  <Form.Switch
-                    field='upstream_model_update_auto_sync_enabled'
-                    label={t('是否自动同步上游模型更新')}
-                    checkedText={t('开')}
-                    uncheckedText={t('关')}
-                    disabled={!inputs.upstream_model_update_check_enabled}
-                    onChange={(value) =>
-                      handleChannelOtherSettingsChange('upstream_model_update_auto_sync_enabled', value)
-                    }
-                    extraText={t('开启后检测到新增模型会自动加入当前渠道模型列表')}
-                  />
-                  <Form.Input
-                    field='upstream_model_update_ignored_models'
-                    label={t('已忽略模型')}
-                    placeholder={t(
-                      '例如：gpt-4.1-nano,regex:^claude-.*$,regex:^sora-.*$',
-                    )}
-                    extraText={t(
-                      '支持精确匹配；使用 regex: 开头可按正则匹配。',
-                    )}
-                    onChange={(value) =>
-                      handleInputChange(
-                        'upstream_model_update_ignored_models',
-                        value,
-                      )
-                    }
-                    showClear
-                  />
-                  <div className='text-xs text-gray-500 mb-2'>
-                    {t('上次检测时间')}:&nbsp;
-                    {formatUnixTime(
-                      inputs.upstream_model_update_last_check_time,
-                    )}
-                  </div>
-                  <div className='text-xs text-gray-500 mb-3'>
-                    {t('上次检测到可加入模型')}:&nbsp;
-                    {upstreamDetectedModels.length === 0 ? (
-                      t('暂无')
-                    ) : (
-                      <>
-                        <Tooltip
-                          position='topLeft'
-                          content={
-                            <div className='max-w-[640px] break-all text-xs leading-5'>
-                              {upstreamDetectedModels.join(', ')}
-                            </div>
-                          }
-                        >
-                          <span className='cursor-help break-all'>
-                            {upstreamDetectedModelsPreview.join(', ')}
+                    <Form.Switch
+                      field='upstream_model_update_check_enabled'
+                      label={t('是否检测上游模型更新')}
+                      checkedText={t('开')}
+                      uncheckedText={t('关')}
+                      onChange={(value) =>
+                        handleChannelOtherSettingsChange(
+                          'upstream_model_update_check_enabled',
+                          value,
+                        )
+                      }
+                      extraText={t(
+                        '开启后由后端定时任务检测该渠道上游模型变化',
+                      )}
+                    />
+                    <Form.Switch
+                      field='upstream_model_update_auto_sync_enabled'
+                      label={t('是否自动同步上游模型更新')}
+                      checkedText={t('开')}
+                      uncheckedText={t('关')}
+                      disabled={!inputs.upstream_model_update_check_enabled}
+                      onChange={(value) =>
+                        handleChannelOtherSettingsChange(
+                          'upstream_model_update_auto_sync_enabled',
+                          value,
+                        )
+                      }
+                      extraText={t(
+                        '开启后检测到新增模型会自动加入当前渠道模型列表',
+                      )}
+                    />
+                    <Form.Input
+                      field='upstream_model_update_ignored_models'
+                      label={t('已忽略模型')}
+                      placeholder={t(
+                        '例如：gpt-4.1-nano,regex:^claude-.*$,regex:^sora-.*$',
+                      )}
+                      extraText={t(
+                        '支持精确匹配；使用 regex: 开头可按正则匹配。',
+                      )}
+                      onChange={(value) =>
+                        handleInputChange(
+                          'upstream_model_update_ignored_models',
+                          value,
+                        )
+                      }
+                      showClear
+                    />
+                    <div className='text-xs text-gray-500 mb-2'>
+                      {t('上次检测时间')}:&nbsp;
+                      {formatUnixTime(
+                        inputs.upstream_model_update_last_check_time,
+                      )}
+                    </div>
+                    <div className='text-xs text-gray-500 mb-3'>
+                      {t('上次检测到可加入模型')}:&nbsp;
+                      {upstreamDetectedModels.length === 0 ? (
+                        t('暂无')
+                      ) : (
+                        <>
+                          <Tooltip
+                            position='topLeft'
+                            content={
+                              <div className='max-w-[640px] break-all text-xs leading-5'>
+                                {upstreamDetectedModels.join(', ')}
+                              </div>
+                            }
+                          >
+                            <span className='cursor-help break-all'>
+                              {upstreamDetectedModelsPreview.join(', ')}
+                            </span>
+                          </Tooltip>
+                          <span className='ml-1 text-gray-400'>
+                            {upstreamDetectedModelsOmittedCount > 0
+                              ? t('（共 {{total}} 个，省略 {{omit}} 个）', {
+                                  total: upstreamDetectedModels.length,
+                                  omit: upstreamDetectedModelsOmittedCount,
+                                })
+                              : t('（共 {{total}} 个）', {
+                                  total: upstreamDetectedModels.length,
+                                })}
                           </span>
-                        </Tooltip>
-                        <span className='ml-1 text-gray-400'>
-                          {upstreamDetectedModelsOmittedCount > 0
-                            ? t('（共 {{total}} 个，省略 {{omit}} 个）', {
-                                total: upstreamDetectedModels.length,
-                                omit: upstreamDetectedModelsOmittedCount,
-                              })
-                            : t('（共 {{total}} 个）', {
-                                total: upstreamDetectedModels.length,
-                              })}
-                        </span>
-                      </>
-                    )}
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
                 )}
 
                 {/* Request Config Section */}
@@ -2534,12 +2835,14 @@ const EditChannelModal = (props) => {
 
                   <div className='mb-4'>
                     <div className='flex items-center justify-between gap-2 mb-1'>
-                      <Text className='text-sm font-medium'>{t('参数覆盖')}</Text>
+                      <Text className='text-sm font-medium'>
+                        {t('参数覆盖')}
+                      </Text>
                       <Space>
                         <Button
                           size='small'
                           type='primary'
-                          icon={<IconCode size={14} />}
+                          icon={<IconCode {...legacyChannelIconSize(14)} />}
                           onClick={() => setParamOverrideEditorVisible(true)}
                         >
                           {t('可视化编辑')}
@@ -2548,13 +2851,31 @@ const EditChannelModal = (props) => {
                           trigger='click'
                           position='bottomRight'
                           menu={[
-                            { node: 'item', name: t('填充新模板'), onClick: () => applyParamOverrideTemplate('operations', 'fill') },
-                            { node: 'item', name: t('填充旧模板'), onClick: () => applyParamOverrideTemplate('legacy', 'fill') },
-                            { node: 'item', name: t('清空'), onClick: clearParamOverride },
+                            {
+                              node: 'item' as const,
+                              name: t('填充新模板'),
+                              onClick: () =>
+                                applyParamOverrideTemplate(
+                                  'operations',
+                                  'fill',
+                                ),
+                            },
+                            {
+                              node: 'item' as const,
+                              name: t('填充旧模板'),
+                              onClick: () =>
+                                applyParamOverrideTemplate('legacy', 'fill'),
+                            },
+                            {
+                              node: 'item' as const,
+                              name: t('清空'),
+                              onClick: clearParamOverride,
+                            },
                           ]}
                         >
                           <Button size='small' type='tertiary'>
-                            {t('更多')} <IconChevronDown size={12} />
+                            {t('更多')}{' '}
+                            <IconChevronDown {...legacyChannelIconSize(12)} />
                           </Button>
                         </Dropdown>
                       </Space>
@@ -2577,7 +2898,9 @@ const EditChannelModal = (props) => {
                           size='small'
                           icon={<IconCopy />}
                           type='tertiary'
-                          onClick={copyParamOverrideJson}
+                          onClick={() => {
+                            void copyParamOverrideJson();
+                          }}
                         >
                           {t('复制')}
                         </Button>
@@ -2592,7 +2915,9 @@ const EditChannelModal = (props) => {
                     field='header_override'
                     label={t('请求头覆盖')}
                     value={inputs.header_override || ''}
-                    onChange={(value) => handleInputChange('header_override', value)}
+                    onChange={(value) =>
+                      handleInputChange('header_override', value)
+                    }
                     template={{
                       '*': true,
                       're:^X-Trace-.*$': true,
@@ -2604,7 +2929,10 @@ const EditChannelModal = (props) => {
                       <Text
                         className='!text-semi-color-primary cursor-pointer'
                         onClick={() =>
-                          handleInputChange('header_override', JSON.stringify({ '*': true }, null, 2))
+                          handleInputChange(
+                            'header_override',
+                            JSON.stringify({ '*': true }, null, 2),
+                          )
                         }
                       >
                         {t('填入透传模版')}
@@ -2616,7 +2944,9 @@ const EditChannelModal = (props) => {
                     field='status_code_mapping'
                     label={t('状态码复写')}
                     placeholder={
-                      t('此项可选，用于复写返回的状态码，仅影响本地判断，不修改返回到上游的状态码，比如将claude渠道的400错误复写为500（用于重试），请勿滥用该功能，例如：') +
+                      t(
+                        '此项可选，用于复写返回的状态码，仅影响本地判断，不修改返回到上游的状态码，比如将claude渠道的400错误复写为500（用于重试），请勿滥用该功能，例如：',
+                      ) +
                       '\n' +
                       JSON.stringify(STATUS_CODE_MAPPING_EXAMPLE, null, 2)
                     }
@@ -2628,7 +2958,9 @@ const EditChannelModal = (props) => {
                     templateLabel={t('填入模板')}
                     editorType='keyValue'
                     formApi={formApiRef.current}
-                    extraText={t('键为原状态码，值为要复写的状态码，仅影响本地判断')}
+                    extraText={t(
+                      '键为原状态码，值为要复写的状态码，仅影响本地判断',
+                    )}
                   />
                 </div>
 
@@ -2661,7 +2993,9 @@ const EditChannelModal = (props) => {
                         label={t('渠道优先级')}
                         placeholder={t('渠道优先级')}
                         min={0}
-                        onNumberChange={(value) => handleInputChange('priority', value)}
+                        onNumberChange={(value) =>
+                          handleInputChange('priority', value)
+                        }
                         style={{ width: '100%' }}
                       />
                     </Col>
@@ -2671,7 +3005,9 @@ const EditChannelModal = (props) => {
                         label={t('渠道权重')}
                         placeholder={t('渠道权重')}
                         min={0}
-                        onNumberChange={(value) => handleInputChange('weight', value)}
+                        onNumberChange={(value) =>
+                          handleInputChange('weight', value)
+                        }
                         style={{ width: '100%' }}
                       />
                     </Col>
@@ -2682,10 +3018,68 @@ const EditChannelModal = (props) => {
                       <div className='mt-4 mb-2 text-sm font-medium text-gray-700'>
                         {t('字段透传控制')}
                       </div>
-                      <Form.Switch field='allow_service_tier' label={t('允许 service_tier 透传')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('allow_service_tier', value)} extraText={t('service_tier 字段用于指定服务层级，允许透传可能导致实际计费高于预期。默认关闭以避免额外费用')} />
-                      <Form.Switch field='disable_store' label={t('禁用 store 透传')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('disable_store', value)} extraText={t('store 字段用于授权 OpenAI 存储请求数据以评估和优化产品。默认关闭，开启后可能导致 Codex 无法正常使用')} />
-                      <Form.Switch field='allow_safety_identifier' label={t('允许 safety_identifier 透传')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('allow_safety_identifier', value)} extraText={t('safety_identifier 字段用于帮助 OpenAI 识别可能违反使用政策的应用程序用户。默认关闭以保护用户隐私')} />
-                      <Form.Switch field='allow_include_obfuscation' label={t('允许 stream_options.include_obfuscation 透传')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('allow_include_obfuscation', value)} extraText={t('include_obfuscation 用于控制 Responses 流混淆字段。默认关闭以避免客户端关闭该安全保护')} />
+                      <Form.Switch
+                        field='allow_service_tier'
+                        label={t('允许 service_tier 透传')}
+                        checkedText={t('开')}
+                        uncheckedText={t('关')}
+                        onChange={(value) =>
+                          handleChannelOtherSettingsChange(
+                            'allow_service_tier',
+                            value,
+                          )
+                        }
+                        extraText={t(
+                          'service_tier 字段用于指定服务层级，允许透传可能导致实际计费高于预期。默认关闭以避免额外费用',
+                        )}
+                      />
+                      <Form.Switch
+                        field='disable_store'
+                        label={t('禁用 store 透传')}
+                        checkedText={t('开')}
+                        uncheckedText={t('关')}
+                        onChange={(value) =>
+                          handleChannelOtherSettingsChange(
+                            'disable_store',
+                            value,
+                          )
+                        }
+                        extraText={t(
+                          'store 字段用于授权 OpenAI 存储请求数据以评估和优化产品。默认关闭，开启后可能导致 Codex 无法正常使用',
+                        )}
+                      />
+                      <Form.Switch
+                        field='allow_safety_identifier'
+                        label={t('允许 safety_identifier 透传')}
+                        checkedText={t('开')}
+                        uncheckedText={t('关')}
+                        onChange={(value) =>
+                          handleChannelOtherSettingsChange(
+                            'allow_safety_identifier',
+                            value,
+                          )
+                        }
+                        extraText={t(
+                          'safety_identifier 字段用于帮助 OpenAI 识别可能违反使用政策的应用程序用户。默认关闭以保护用户隐私',
+                        )}
+                      />
+                      <Form.Switch
+                        field='allow_include_obfuscation'
+                        label={t(
+                          '允许 stream_options.include_obfuscation 透传',
+                        )}
+                        checkedText={t('开')}
+                        uncheckedText={t('关')}
+                        onChange={(value) =>
+                          handleChannelOtherSettingsChange(
+                            'allow_include_obfuscation',
+                            value,
+                          )
+                        }
+                        extraText={t(
+                          'include_obfuscation 用于控制 Responses 流混淆字段。默认关闭以避免客户端关闭该安全保护',
+                        )}
+                      />
                     </>
                   )}
 
@@ -2694,9 +3088,48 @@ const EditChannelModal = (props) => {
                       <div className='mt-4 mb-2 text-sm font-medium text-gray-700'>
                         {t('字段透传控制')}
                       </div>
-                      <Form.Switch field='allow_service_tier' label={t('允许 service_tier 透传')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('allow_service_tier', value)} extraText={t('service_tier 字段用于指定服务层级，允许透传可能导致实际计费高于预期。默认关闭以避免额外费用')} />
-                      <Form.Switch field='allow_inference_geo' label={t('允许 inference_geo 透传')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('allow_inference_geo', value)} extraText={t('inference_geo 字段用于控制 Claude 数据驻留推理区域。默认关闭以避免未经授权透传地域信息')} />
-                      <Form.Switch field='allow_speed' label={t('允许 speed 透传')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('allow_speed', value)} extraText={t('speed 字段用于控制 Claude 推理速度模式。默认关闭以避免意外切换到 fast 模式')} />
+                      <Form.Switch
+                        field='allow_service_tier'
+                        label={t('允许 service_tier 透传')}
+                        checkedText={t('开')}
+                        uncheckedText={t('关')}
+                        onChange={(value) =>
+                          handleChannelOtherSettingsChange(
+                            'allow_service_tier',
+                            value,
+                          )
+                        }
+                        extraText={t(
+                          'service_tier 字段用于指定服务层级，允许透传可能导致实际计费高于预期。默认关闭以避免额外费用',
+                        )}
+                      />
+                      <Form.Switch
+                        field='allow_inference_geo'
+                        label={t('允许 inference_geo 透传')}
+                        checkedText={t('开')}
+                        uncheckedText={t('关')}
+                        onChange={(value) =>
+                          handleChannelOtherSettingsChange(
+                            'allow_inference_geo',
+                            value,
+                          )
+                        }
+                        extraText={t(
+                          'inference_geo 字段用于控制 Claude 数据驻留推理区域。默认关闭以避免未经授权透传地域信息',
+                        )}
+                      />
+                      <Form.Switch
+                        field='allow_speed'
+                        label={t('允许 speed 透传')}
+                        checkedText={t('开')}
+                        uncheckedText={t('关')}
+                        onChange={(value) =>
+                          handleChannelOtherSettingsChange('allow_speed', value)
+                        }
+                        extraText={t(
+                          'speed 字段用于控制 Claude 推理速度模式。默认关闭以避免意外切换到 fast 模式',
+                        )}
+                      />
                     </>
                   )}
                 </div>
@@ -2715,8 +3148,12 @@ const EditChannelModal = (props) => {
                     label={t('启用额度限制')}
                     checkedText={t('开')}
                     uncheckedText={t('关')}
-                    onChange={(value) => handleInputChange('quota_enabled', value === true)}
-                    extraText={t('按用户实际扣费金额累计，任一维度达到额度后该渠道不再调度这个模型；0 表示不限制')}
+                    onChange={(value) =>
+                      handleInputChange('quota_enabled', value === true)
+                    }
+                    extraText={t(
+                      '按用户实际扣费金额累计，任一维度达到额度后该渠道不再调度这个模型；0 表示不限制',
+                    )}
                   />
                   {inputs.quota_enabled && (
                     <>
@@ -2727,7 +3164,9 @@ const EditChannelModal = (props) => {
                             label={t('日限额（美元）')}
                             min={0}
                             step={0.01}
-                            onNumberChange={(value) => handleInputChange('quota_daily_limit', value || 0)}
+                            onNumberChange={(value) =>
+                              handleInputChange('quota_daily_limit', value || 0)
+                            }
                             style={{ width: '100%' }}
                           />
                         </Col>
@@ -2737,7 +3176,12 @@ const EditChannelModal = (props) => {
                             label={t('周限额（美元）')}
                             min={0}
                             step={0.01}
-                            onNumberChange={(value) => handleInputChange('quota_weekly_limit', value || 0)}
+                            onNumberChange={(value) =>
+                              handleInputChange(
+                                'quota_weekly_limit',
+                                value || 0,
+                              )
+                            }
                             style={{ width: '100%' }}
                           />
                         </Col>
@@ -2747,7 +3191,9 @@ const EditChannelModal = (props) => {
                             label={t('总额度（美元）')}
                             min={0}
                             step={0.01}
-                            onNumberChange={(value) => handleInputChange('quota_total_limit', value || 0)}
+                            onNumberChange={(value) =>
+                              handleInputChange('quota_total_limit', value || 0)
+                            }
                             style={{ width: '100%' }}
                           />
                         </Col>
@@ -2758,10 +3204,18 @@ const EditChannelModal = (props) => {
                             field='quota_daily_reset_mode'
                             label={t('日限额重置方式')}
                             optionList={[
-                              { label: t('滚动窗口（首次使用起 24 小时）'), value: 'rolling' },
+                              {
+                                label: t('滚动窗口（首次使用起 24 小时）'),
+                                value: 'rolling',
+                              },
                               { label: t('固定时点'), value: 'fixed' },
                             ]}
-                            onChange={(value) => handleInputChange('quota_daily_reset_mode', value || 'rolling')}
+                            onChange={(value) =>
+                              handleInputChange(
+                                'quota_daily_reset_mode',
+                                typeof value === 'string' ? value : 'rolling',
+                              )
+                            }
                             style={{ width: '100%' }}
                           />
                         </Col>
@@ -2772,7 +3226,12 @@ const EditChannelModal = (props) => {
                               label={t('每日重置小时（0-23）')}
                               min={0}
                               max={23}
-                              onNumberChange={(value) => handleInputChange('quota_daily_reset_hour', value || 0)}
+                              onNumberChange={(value) =>
+                                handleInputChange(
+                                  'quota_daily_reset_hour',
+                                  value || 0,
+                                )
+                              }
                               style={{ width: '100%' }}
                             />
                           </Col>
@@ -2782,10 +3241,18 @@ const EditChannelModal = (props) => {
                             field='quota_weekly_reset_mode'
                             label={t('周限额重置方式')}
                             optionList={[
-                              { label: t('滚动窗口（首次使用起 7 天）'), value: 'rolling' },
+                              {
+                                label: t('滚动窗口（首次使用起 7 天）'),
+                                value: 'rolling',
+                              },
                               { label: t('固定时点'), value: 'fixed' },
                             ]}
-                            onChange={(value) => handleInputChange('quota_weekly_reset_mode', value || 'rolling')}
+                            onChange={(value) =>
+                              handleInputChange(
+                                'quota_weekly_reset_mode',
+                                typeof value === 'string' ? value : 'rolling',
+                              )
+                            }
                             style={{ width: '100%' }}
                           />
                         </Col>
@@ -2804,7 +3271,12 @@ const EditChannelModal = (props) => {
                                   { label: t('周五'), value: 5 },
                                   { label: t('周六'), value: 6 },
                                 ]}
-                                onChange={(value) => handleInputChange('quota_weekly_reset_day', value || 0)}
+                                onChange={(value) =>
+                                  handleInputChange(
+                                    'quota_weekly_reset_day',
+                                    typeof value === 'number' ? value : 0,
+                                  )
+                                }
                                 style={{ width: '100%' }}
                               />
                             </Col>
@@ -2814,7 +3286,12 @@ const EditChannelModal = (props) => {
                                 label={t('每周重置小时（0-23）')}
                                 min={0}
                                 max={23}
-                                onNumberChange={(value) => handleInputChange('quota_weekly_reset_hour', value || 0)}
+                                onNumberChange={(value) =>
+                                  handleInputChange(
+                                    'quota_weekly_reset_hour',
+                                    value || 0,
+                                  )
+                                }
                                 style={{ width: '100%' }}
                               />
                             </Col>
@@ -2826,13 +3303,30 @@ const EditChannelModal = (props) => {
                             label={t('重置时区')}
                             optionList={[
                               { label: 'UTC', value: 'UTC' },
-                              { label: 'Asia/Shanghai', value: 'Asia/Shanghai' },
+                              {
+                                label: 'Asia/Shanghai',
+                                value: 'Asia/Shanghai',
+                              },
                               { label: 'Asia/Tokyo', value: 'Asia/Tokyo' },
-                              { label: 'Europe/London', value: 'Europe/London' },
-                              { label: 'America/New_York', value: 'America/New_York' },
-                              { label: 'America/Los_Angeles', value: 'America/Los_Angeles' },
+                              {
+                                label: 'Europe/London',
+                                value: 'Europe/London',
+                              },
+                              {
+                                label: 'America/New_York',
+                                value: 'America/New_York',
+                              },
+                              {
+                                label: 'America/Los_Angeles',
+                                value: 'America/Los_Angeles',
+                              },
                             ]}
-                            onChange={(value) => handleInputChange('quota_reset_timezone', value || 'UTC')}
+                            onChange={(value) =>
+                              handleInputChange(
+                                'quota_reset_timezone',
+                                typeof value === 'string' ? value : 'UTC',
+                              )
+                            }
                             style={{ width: '100%' }}
                           />
                         </Col>
@@ -2895,7 +3389,12 @@ const EditChannelModal = (props) => {
                       </div>
                       <ModelQuotaOverridesEditor
                         value={inputs.quota_model_overrides || ''}
-                        onChange={(value) => handleInputChange('quota_model_overrides', value || '')}
+                        onChange={(value) =>
+                          handleInputChange(
+                            'quota_model_overrides',
+                            value || '',
+                          )
+                        }
                       />
                     </>
                   )}
@@ -2904,33 +3403,139 @@ const EditChannelModal = (props) => {
                     label={t('上游倍率（渠道默认）')}
                     min={0}
                     step={0.01}
-                    onNumberChange={(value) => handleInputChange('upstream_ratio', value || 0)}
+                    onNumberChange={(value) =>
+                      handleInputChange('upstream_ratio', value || 0)
+                    }
                     style={{ width: '100%' }}
-                    extraText={t('仅记录并用于成本展示，不影响用户计费；0 表示未配置')}
+                    extraText={t(
+                      '仅记录并用于成本展示，不影响用户计费；0 表示未配置',
+                    )}
                   />
                   <ModelUpstreamRatiosEditor
                     value={inputs.upstream_model_ratios || ''}
-                    onChange={(value) => handleInputChange('upstream_model_ratios', value || '')}
+                    onChange={(value) =>
+                      handleInputChange('upstream_model_ratios', value || '')
+                    }
                   />
 
                   {inputs.type === 14 && (
-                    <Form.Switch field='claude_beta_query' label={t('Claude 强制 beta=true')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('claude_beta_query', value)} extraText={t('开启后，该渠道请求 Claude 时将强制追加 ?beta=true（无需客户端手动传参）')} />
+                    <Form.Switch
+                      field='claude_beta_query'
+                      label={t('Claude 强制 beta=true')}
+                      checkedText={t('开')}
+                      uncheckedText={t('关')}
+                      onChange={(value) =>
+                        handleChannelOtherSettingsChange(
+                          'claude_beta_query',
+                          value,
+                        )
+                      }
+                      extraText={t(
+                        '开启后，该渠道请求 Claude 时将强制追加 ?beta=true（无需客户端手动传参）',
+                      )}
+                    />
                   )}
 
                   {inputs.type === 1 && (
-                    <Form.Switch field='force_format' label={t('强制格式化')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelSettingsChange('force_format', value)} extraText={t('强制将响应格式化为 OpenAI 标准格式（只适用于OpenAI渠道类型）')} />
+                    <Form.Switch
+                      field='force_format'
+                      label={t('强制格式化')}
+                      checkedText={t('开')}
+                      uncheckedText={t('关')}
+                      onChange={(value) =>
+                        handleChannelSettingsChange('force_format', value)
+                      }
+                      extraText={t(
+                        '强制将响应格式化为 OpenAI 标准格式（只适用于OpenAI渠道类型）',
+                      )}
+                    />
                   )}
 
-                  <Form.Switch field='thinking_to_content' label={t('思考内容转换')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelSettingsChange('thinking_to_content', value)} extraText={t('将 reasoning_content 转换为 <think> 标签拼接到内容中')} />
-                  <Form.Switch field='pass_through_body_enabled' label={t('透传请求体')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelSettingsChange('pass_through_body_enabled', value)} extraText={t('启用请求体透传功能')} />
+                  <Form.Switch
+                    field='thinking_to_content'
+                    label={t('思考内容转换')}
+                    checkedText={t('开')}
+                    uncheckedText={t('关')}
+                    onChange={(value) =>
+                      handleChannelSettingsChange('thinking_to_content', value)
+                    }
+                    extraText={t(
+                      '将 reasoning_content 转换为 <think> 标签拼接到内容中',
+                    )}
+                  />
+                  <Form.Switch
+                    field='pass_through_body_enabled'
+                    label={t('透传请求体')}
+                    checkedText={t('开')}
+                    uncheckedText={t('关')}
+                    onChange={(value) =>
+                      handleChannelSettingsChange(
+                        'pass_through_body_enabled',
+                        value,
+                      )
+                    }
+                    extraText={t('启用请求体透传功能')}
+                  />
+                  {!showCoreChatToResponses && chatToResponsesField}
 
-                  <Form.Input field='proxy' label={t('代理地址')} placeholder={t('例如: socks5://user:pass@host:port')} onChange={(value) => handleChannelSettingsChange('proxy', value)} showClear extraText={t('用于配置网络代理，支持 socks5 协议')} />
+                  <Form.Input
+                    field='proxy'
+                    label={t('代理地址')}
+                    placeholder={t('例如: socks5://user:pass@host:port')}
+                    onChange={(value) =>
+                      handleChannelSettingsChange('proxy', value)
+                    }
+                    showClear
+                    extraText={t('用于配置网络代理，支持 socks5 协议')}
+                  />
 
-                  <Form.TextArea field='system_prompt' label={t('系统提示词')} placeholder={t('输入系统提示词，用户的系统提示词将优先于此设置')} onChange={(value) => handleChannelSettingsChange('system_prompt', value)} autosize showClear extraText={t('用户优先：如果用户在请求中指定了系统提示词，将优先使用用户的设置')} />
-                  <Form.Switch field='system_prompt_override' label={t('系统提示词拼接')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelSettingsChange('system_prompt_override', value)} extraText={t('如果用户请求中包含系统提示词，则使用此设置拼接到用户的系统提示词前面')} />
+                  <Form.TextArea
+                    field='system_prompt'
+                    label={t('系统提示词')}
+                    placeholder={t(
+                      '输入系统提示词，用户的系统提示词将优先于此设置',
+                    )}
+                    onChange={(value) =>
+                      handleChannelSettingsChange('system_prompt', value)
+                    }
+                    autosize
+                    showClear
+                    extraText={t(
+                      '用户优先：如果用户在请求中指定了系统提示词，将优先使用用户的设置',
+                    )}
+                  />
+                  <Form.Switch
+                    field='system_prompt_override'
+                    label={t('系统提示词拼接')}
+                    checkedText={t('开')}
+                    uncheckedText={t('关')}
+                    onChange={(value) =>
+                      handleChannelSettingsChange(
+                        'system_prompt_override',
+                        value,
+                      )
+                    }
+                    extraText={t(
+                      '如果用户请求中包含系统提示词，则使用此设置拼接到用户的系统提示词前面',
+                    )}
+                  />
 
                   {RESPONSES_WEBSOCKET_CHANNEL_TYPES.has(inputs.type) && (
-                    <Form.Switch field='responses_websocket_enabled' label={t('Responses WebSocket')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelSettingsChange('responses_websocket_enabled', value)} extraText={t('启用后通过 WebSocket 承载 Responses 协议请求（仅部分渠道类型支持）')} />
+                    <Form.Switch
+                      field='responses_websocket_enabled'
+                      label={t('Responses WebSocket')}
+                      checkedText={t('开')}
+                      uncheckedText={t('关')}
+                      onChange={(value) =>
+                        handleChannelSettingsChange(
+                          'responses_websocket_enabled',
+                          value,
+                        )
+                      }
+                      extraText={t(
+                        '启用后通过 WebSocket 承载 Responses 协议请求（仅部分渠道类型支持）',
+                      )}
+                    />
                   )}
 
                   <Form.Select
@@ -2940,7 +3545,12 @@ const EditChannelModal = (props) => {
                       { label: 'Auto (HTTP/2 优先)', value: 'auto' },
                       { label: 'HTTP/1.1', value: 'http1' },
                     ]}
-                    onChange={(value) => handleChannelSettingsChange('http_protocol', value || 'auto')}
+                    onChange={(value) =>
+                      handleChannelSettingsChange(
+                        'http_protocol',
+                        typeof value === 'string' ? value : 'auto',
+                      )
+                    }
                     style={{ width: '100%' }}
                     extraText={t('控制该渠道出站请求的 HTTP 协议版本协商')}
                   />
@@ -2949,9 +3559,16 @@ const EditChannelModal = (props) => {
                     label={t('HTTP/2 连接分片数')}
                     min={1}
                     max={8}
-                    onChange={(value) => handleChannelSettingsChange('http2_connection_shards', value || 1)}
+                    onChange={(value) =>
+                      handleChannelSettingsChange(
+                        'http2_connection_shards',
+                        value || 1,
+                      )
+                    }
                     style={{ width: '100%' }}
-                    extraText={t('将 HTTP/2 流量分散到多条独立连接（1-8）；HTTP/1.1 模式下固定为 1')}
+                    extraText={t(
+                      '将 HTTP/2 流量分散到多条独立连接（1-8）；HTTP/1.1 模式下固定为 1',
+                    )}
                   />
 
                   <Form.Switch
@@ -2959,8 +3576,15 @@ const EditChannelModal = (props) => {
                     label={t('跳过上游 TLS 证书校验')}
                     checkedText={t('开')}
                     uncheckedText={t('关')}
-                    onChange={(value) => handleChannelSettingsChange('tls_insecure_skip_verify', value === true)}
-                    extraText={t('接受自签名或校验失败的上游证书，仅用于可信内网环境，开启有中间人风险')}
+                    onChange={(value) =>
+                      handleChannelSettingsChange(
+                        'tls_insecure_skip_verify',
+                        value === true,
+                      )
+                    }
+                    extraText={t(
+                      '接受自签名或校验失败的上游证书，仅用于可信内网环境，开启有中间人风险',
+                    )}
                   />
 
                   {inputs.type === CHANNEL_TYPE_TASK_PLUGIN && (
@@ -2974,7 +3598,12 @@ const EditChannelModal = (props) => {
                       }))}
                       filter
                       showClear
-                      onChange={(value) => handleChannelSettingsChange('task_plugin_key', value || '')}
+                      onChange={(value) =>
+                        handleChannelSettingsChange(
+                          'task_plugin_key',
+                          typeof value === 'string' ? value : '',
+                        )
+                      }
                       style={{ width: '100%' }}
                       extraText={(() => {
                         const selected = taskPluginOptions.find(
@@ -2986,7 +3615,7 @@ const EditChannelModal = (props) => {
                         return [
                           selected.baseUrl,
                           (selected.models || []).length > 0
-                            ? `${t('模型')}: ${selected.models.join(', ')}`
+                            ? `${t('模型')}: ${selected.models?.join(', ')}`
                             : '',
                         ]
                           .filter(Boolean)
@@ -3006,9 +3635,20 @@ const EditChannelModal = (props) => {
                       }))}
                       multiple
                       filter
-                      onChange={(value) => handleChannelSettingsChange('task_extend_plugin_keys', value || [])}
+                      onChange={(value) =>
+                        handleChannelSettingsChange(
+                          'task_extend_plugin_keys',
+                          Array.isArray(value)
+                            ? value.filter(
+                                (key): key is string => typeof key === 'string',
+                              )
+                            : [],
+                        )
+                      }
                       style={{ width: '100%' }}
-                      extraText={t('New API 渠道可同时扩展多个任务插件，请求仍会固定由所选插件执行')}
+                      extraText={t(
+                        'New API 渠道可同时扩展多个任务插件，请求仍会固定由所选插件执行',
+                      )}
                     />
                   )}
 
@@ -3017,11 +3657,17 @@ const EditChannelModal = (props) => {
                       key={`advanced_custom-${isEdit ? channelId : 'new'}`}
                       field='advanced_custom'
                       label={t('高级自定义路由配置')}
-                      placeholder={t('一个包含 advanced_routes 数组的 JSON 对象，定义入站路径到上游路径的转发与协议转换')}
+                      placeholder={t(
+                        '一个包含 advanced_routes 数组的 JSON 对象，定义入站路径到上游路径的转发与协议转换',
+                      )}
                       value={inputs.advanced_custom || ''}
-                      onChange={(value) => handleInputChange('advanced_custom', value)}
+                      onChange={(value) =>
+                        handleInputChange('advanced_custom', value)
+                      }
                       formApi={formApiRef.current}
-                      extraText={t('配置保存在渠道 settings 的 advanced_custom 字段')}
+                      extraText={t(
+                        '配置保存在渠道 settings 的 advanced_custom 字段',
+                      )}
                     />
                   )}
                 </div>
@@ -3029,439 +3675,298 @@ const EditChannelModal = (props) => {
             );
 
             return (
-            <>
-            <Spin spinning={loading}>
-              <div className='p-2 space-y-3' ref={formContainerRef}>
-                {!isEdit && clipboardConfig && (
-                  <Banner
-                    type='info'
-                    className='ec-dbcd0a3c01b55203'
-                    description={
-                      <div className='flex items-center justify-between gap-2'>
-                        <span>{t('检测到剪贴板中的连接信息')}</span>
-                        <div className='flex gap-1'>
-                          <Button
-                            size='small'
-                            theme='solid'
-                            type='primary'
-                            onClick={() => applyClipboardConfig(clipboardConfig)}
-                          >
-                            {t('自动填入')}
-                          </Button>
-                          <Button
-                            size='small'
-                            type='tertiary'
-                            onClick={() => setClipboardConfig(null)}
-                          >
-                            {t('忽略')}
-                          </Button>
-                        </div>
-                      </div>
-                    }
-                  />
-                )}
-                {/* Core Configuration Card - Always Visible */}
-                <Card className='!rounded-2xl shadow-sm border-0'>
-                  {/* Header */}
-                  <div className='flex items-center mb-4'>
-                    <Avatar
-                      size='small'
-                      color='blue'
-                      className='mr-2 shadow-md'
-                    >
-                      <IconServer size={16} />
-                    </Avatar>
-                    <div>
-                      <Text className='text-lg font-medium'>
-                        {t('核心配置')}
-                      </Text>
-                      <div className='text-xs text-gray-600'>
-                        {t('创建渠道所需的基本信息')}
-                      </div>
-                    </div>
-                  </div>
-
-                    {isIonetChannel && (
+              <>
+                <Spin spinning={loading}>
+                  <div className='p-2 space-y-3' ref={formContainerRef}>
+                    {!isEdit && clipboardConfig && (
                       <Banner
                         type='info'
-                        closeIcon={null}
-                        className='mb-4 rounded-xl'
-                        description={t(
-                          '此渠道由 IO.NET 自动同步，类型、密钥和 API 地址已锁定。',
-                        )}
-                      >
-                        <Space>
-                          {ionetMetadata?.deployment_id && (
-                            <Button
-                              size='small'
-                              theme='light'
-                              type='primary'
-                              icon={<IconGlobe />}
-                              onClick={handleOpenIonetDeployment}
-                            >
-                              {t('查看关联部署')}
-                            </Button>
-                          )}
-                        </Space>
-                      </Banner>
-                    )}
-
-                    <Form.Select
-                      field='type'
-                      label={t('类型')}
-                      placeholder={t('请选择渠道类型')}
-                      rules={[{ required: true, message: t('请选择渠道类型') }]}
-                      optionList={channelOptionList}
-                      style={{ width: '100%' }}
-                      filter={selectFilter}
-                      autoClearSearchValue={false}
-                      searchPosition='dropdown'
-                      onSearch={(value) => setChannelSearchValue(value)}
-                      renderOptionItem={renderChannelOption}
-                      onChange={(value) => handleInputChange('type', value)}
-                      disabled={isIonetLocked}
-                    />
-
-                    {inputs.type === 57 && (
-                      <Banner
-                        type='warning'
-                        closeIcon={null}
-                        className='mb-4 rounded-xl'
-                        description={t(
-                          '免责声明：仅限个人使用，请勿分发或共享任何凭证。该渠道存在前置条件与使用门槛，请在充分了解流程与风险后使用，并遵守 OpenAI 的相关条款与政策。相关凭证与配置仅限接入 Codex CLI 使用，不适用于其他客户端、平台或渠道。',
-                        )}
-                      />
-                    )}
-
-                    {inputs.type === 20 && (
-                      <Form.Switch
-                        field='is_enterprise_account'
-                        label={t('是否为企业账户')}
-                        checkedText={t('是')}
-                        uncheckedText={t('否')}
-                        onChange={(value) => {
-                          setIsEnterpriseAccount(value);
-                          handleInputChange('is_enterprise_account', value);
-                        }}
-                        extraText={t(
-                          '企业账户为特殊返回格式，需要特殊处理，如果非企业账户，请勿勾选',
-                        )}
-                        initValue={inputs.is_enterprise_account}
-                      />
-                    )}
-
-                    <Form.Input
-                      field='name'
-                      label={t('名称')}
-                      placeholder={t('请为渠道命名')}
-                      rules={[{ required: true, message: t('请为渠道命名') }]}
-                      showClear
-                      onChange={(value) => handleInputChange('name', value)}
-                      autoComplete='new-password'
-                    />
-
-                    {inputs.type === 33 && (
-                      <>
-                        <Form.Select
-                          field='aws_key_type'
-                          label={t('密钥格式')}
-                          placeholder={t('请选择密钥格式')}
-                          optionList={[
-                            {
-                              label: 'AccessKey / SecretAccessKey',
-                              value: 'ak_sk',
-                            },
-                            { label: 'API Key', value: 'api_key' },
-                          ]}
-                          style={{ width: '100%' }}
-                          value={inputs.aws_key_type || 'ak_sk'}
-                          onChange={(value) => {
-                            handleChannelOtherSettingsChange(
-                              'aws_key_type',
-                              value,
-                            );
-                          }}
-                          extraText={t(
-                            'AK/SK 模式：使用 AccessKey 和 SecretAccessKey；API Key 模式：使用 API Key',
-                          )}
-                        />
-                      </>
-                    )}
-
-                    {inputs.type === 41 && (
-                      <Form.Select
-                        field='vertex_key_type'
-                        label={t('密钥格式')}
-                        placeholder={t('请选择密钥格式')}
-                        optionList={[
-                          { label: 'JSON', value: 'json' },
-                          { label: 'API Key', value: 'api_key' },
-                        ]}
-                        style={{ width: '100%' }}
-                        value={inputs.vertex_key_type || 'json'}
-                        onChange={(value) => {
-                          // 更新设置中的 vertex_key_type
-                          handleChannelOtherSettingsChange(
-                            'vertex_key_type',
-                            value,
-                          );
-                          // 切换为 api_key 时，关闭批量与手动/文件切换，并清理已选文件
-                          if (value === 'api_key') {
-                            setBatch(false);
-                            setUseManualInput(false);
-                            setVertexKeys([]);
-                            setVertexFileList([]);
-                            if (formApiRef.current) {
-                              formApiRef.current.setValue('vertex_files', []);
-                            }
-                          }
-                        }}
-                        extraText={
-                          inputs.vertex_key_type === 'api_key'
-                            ? t('API Key 模式下不支持批量创建')
-                            : t('JSON 模式支持手动输入或上传服务账号 JSON')
+                        className='ec-dbcd0a3c01b55203'
+                        description={
+                          <div className='flex items-center justify-between gap-2'>
+                            <span>{t('检测到剪贴板中的连接信息')}</span>
+                            <div className='flex gap-1'>
+                              <Button
+                                size='small'
+                                theme='solid'
+                                type='primary'
+                                onClick={() =>
+                                  applyClipboardConfig(clipboardConfig)
+                                }
+                              >
+                                {t('自动填入')}
+                              </Button>
+                              <Button
+                                size='small'
+                                type='tertiary'
+                                onClick={() => setClipboardConfig(null)}
+                              >
+                                {t('忽略')}
+                              </Button>
+                            </div>
+                          </div>
                         }
                       />
                     )}
-                    {batch ? (
-                      inputs.type === 41 &&
-                      (inputs.vertex_key_type || 'json') === 'json' ? (
-                        <Form.Upload
-                          field='vertex_files'
-                          label={t('密钥文件 (.json)')}
-                          accept='.json'
-                          multiple
-                          draggable
-                          dragIcon={<IconBolt />}
-                          dragMainText={t('点击上传文件或拖拽文件到这里')}
-                          dragSubText={t('仅支持 JSON 文件，支持多文件')}
-                          style={{ marginTop: 10 }}
-                          uploadTrigger='custom'
-                          beforeUpload={() => false}
-                          onChange={handleVertexUploadChange}
-                          fileList={vertexFileList}
-                          rules={
-                            isEdit
-                              ? []
-                              : [
-                                  {
-                                    required: true,
-                                    message: t('请上传密钥文件'),
-                                  },
-                                ]
-                          }
-                          extraText={batchExtra}
+                    {/* Core Configuration Card - Always Visible */}
+                    <Card className='!rounded-2xl shadow-sm border-0'>
+                      {/* Header */}
+                      <div className='flex items-center mb-4'>
+                        <Avatar
+                          size='small'
+                          color='blue'
+                          className='mr-2 shadow-md'
+                        >
+                          <IconServer {...legacyChannelIconSize(16)} />
+                        </Avatar>
+                        <div>
+                          <Text className='text-lg font-medium'>
+                            {t('核心配置')}
+                          </Text>
+                          <div className='text-xs text-gray-600'>
+                            {t('创建渠道所需的基本信息')}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isIonetChannel && (
+                        <Banner
+                          type='info'
+                          closeIcon={null}
+                          className='mb-4 rounded-xl'
+                          description={t(
+                            '此渠道由 IO.NET 自动同步，类型、密钥和 API 地址已锁定。',
+                          )}
+                        >
+                          <Space>
+                            {ionetMetadata?.deployment_id && (
+                              <Button
+                                size='small'
+                                theme='light'
+                                type='primary'
+                                icon={<IconGlobe />}
+                                onClick={handleOpenIonetDeployment}
+                              >
+                                {t('查看关联部署')}
+                              </Button>
+                            )}
+                          </Space>
+                        </Banner>
+                      )}
+
+                      <Form.Select
+                        field='type'
+                        label={t('类型')}
+                        placeholder={t('请选择渠道类型')}
+                        rules={[
+                          { required: true, message: t('请选择渠道类型') },
+                        ]}
+                        optionList={channelOptionList}
+                        style={{ width: '100%' }}
+                        filter={selectFilter}
+                        autoClearSearchValue={false}
+                        searchPosition='dropdown'
+                        onSearch={(value) => setChannelSearchValue(value)}
+                        renderOptionItem={renderChannelOption}
+                        onChange={(value) =>
+                          handleInputChange(
+                            'type',
+                            typeof value === 'number' ? value : Number(value),
+                          )
+                        }
+                        disabled={isIonetLocked}
+                      />
+
+                      {inputs.type === 57 && (
+                        <Banner
+                          type='warning'
+                          closeIcon={null}
+                          className='mb-4 rounded-xl'
+                          description={t(
+                            '免责声明：仅限个人使用，请勿分发或共享任何凭证。该渠道存在前置条件与使用门槛，请在充分了解流程与风险后使用，并遵守 OpenAI 的相关条款与政策。相关凭证与配置仅限接入 Codex CLI 使用，不适用于其他客户端、平台或渠道。',
+                          )}
                         />
-                      ) : (
-                        <Form.TextArea
-                          field='key'
-                          label={t('密钥')}
-                          placeholder={
-                            inputs.type === 33
-                              ? inputs.aws_key_type === 'api_key'
-                                ? t(
-                                    '请输入 API Key，一行一个，格式：APIKey|Region',
-                                  )
-                                : t(
-                                    '请输入密钥，一行一个，格式：AccessKey|SecretAccessKey|Region',
-                                  )
-                              : t('请输入密钥，一行一个')
-                          }
-                          rules={
-                            isEdit
-                              ? []
-                              : [{ required: true, message: t('请输入密钥') }]
-                          }
-                          autosize
-                          autoComplete='new-password'
-                          onChange={(value) => handleInputChange('key', value)}
-                          disabled={isIonetLocked}
+                      )}
+
+                      {inputs.type === 20 && (
+                        <Form.Switch
+                          field='is_enterprise_account'
+                          label={t('是否为企业账户')}
+                          checkedText={t('是')}
+                          uncheckedText={t('否')}
+                          onChange={(value) => {
+                            setIsEnterpriseAccount(value);
+                            handleInputChange('is_enterprise_account', value);
+                          }}
+                          extraText={t(
+                            '企业账户为特殊返回格式，需要特殊处理，如果非企业账户，请勿勾选',
+                          )}
+                          initValue={inputs.is_enterprise_account}
+                        />
+                      )}
+
+                      <Form.Input
+                        field='name'
+                        label={t('名称')}
+                        placeholder={t('请为渠道命名')}
+                        rules={[{ required: true, message: t('请为渠道命名') }]}
+                        showClear
+                        onChange={(value) => handleInputChange('name', value)}
+                        autoComplete='new-password'
+                      />
+
+                      {inputs.type === 33 && (
+                        <>
+                          <Form.Select
+                            field='aws_key_type'
+                            label={t('密钥格式')}
+                            placeholder={t('请选择密钥格式')}
+                            optionList={[
+                              {
+                                label: 'AccessKey / SecretAccessKey',
+                                value: 'ak_sk',
+                              },
+                              { label: 'API Key', value: 'api_key' },
+                            ]}
+                            style={{ width: '100%' }}
+
+                            onChange={(value) => {
+                              handleChannelOtherSettingsChange(
+                                'aws_key_type',
+                                typeof value === 'string' ? value : '',
+                              );
+                            }}
+                            extraText={t(
+                              'AK/SK 模式：使用 AccessKey 和 SecretAccessKey；API Key 模式：使用 API Key',
+                            )}
+                          />
+                        </>
+                      )}
+
+                      {inputs.type === 41 && (
+                        <Form.Select
+                          field='vertex_key_type'
+                          label={t('密钥格式')}
+                          placeholder={t('请选择密钥格式')}
+                          optionList={[
+                            { label: 'JSON', value: 'json' },
+                            { label: 'API Key', value: 'api_key' },
+                          ]}
+                          style={{ width: '100%' }}
+
+                          onChange={(value) => {
+                            // 更新设置中的 vertex_key_type
+                            handleChannelOtherSettingsChange(
+                              'vertex_key_type',
+                              typeof value === 'string' ? value : '',
+                            );
+                            // 切换为 api_key 时，关闭批量与手动/文件切换，并清理已选文件
+                            if (value === 'api_key') {
+                              setBatch(false);
+                              setUseManualInput(false);
+                              setVertexKeys([]);
+                              setVertexFileList([]);
+                              if (formApiRef.current) {
+                                formApiRef.current.setValue('vertex_files', []);
+                              }
+                            }
+                          }}
                           extraText={
-                            <div className='flex items-center gap-2 flex-wrap'>
-                              {isEdit &&
-                                isMultiKeyChannel &&
-                                keyMode === 'append' && (
-                                  <Text type='warning' size='small'>
-                                    {t(
-                                      '追加模式：新密钥将添加到现有密钥列表的末尾',
-                                    )}
-                                  </Text>
-                                )}
-                              {isEdit && (
-                                <Button
-                                  size='small'
-                                  type='primary'
-                                  theme='outline'
-                                  onClick={handleShow2FAModal}
-                                >
-                                  {t('查看密钥')}
-                                </Button>
-                              )}
-                              {batchExtra}
-                            </div>
+                            inputs.vertex_key_type === 'api_key'
+                              ? t('API Key 模式下不支持批量创建')
+                              : t('JSON 模式支持手动输入或上传服务账号 JSON')
                           }
-                          showClear
                         />
-                      )
-                    ) : (
-                      <>
-                        {inputs.type === 57 ? (
-                          <>
-                            <Form.TextArea
-                              field='key'
-                              label={
-                                isEdit
-                                  ? t('密钥（编辑模式下，保存的密钥不会显示）')
-                                  : t('密钥')
-                              }
-                              placeholder={t(
-                                '请输入 JSON 格式的 OAuth 凭据，例如：\n{\n  "access_token": "...",\n  "account_id": "..." \n}',
-                              )}
-                              rules={
-                                isEdit
-                                  ? []
-                                  : [
-                                      {
-                                        required: true,
-                                        message: t('请输入密钥'),
-                                      },
-                                    ]
-                              }
-                              autoComplete='new-password'
-                              onChange={(value) =>
-                                handleInputChange('key', value)
-                              }
-                              disabled={isIonetLocked}
-                              extraText={
-                                <div className='flex flex-col gap-2'>
-                                  <Text type='tertiary' size='small'>
-                                    {t(
-                                      '仅支持 JSON 对象，必须包含 access_token 与 account_id',
-                                    )}
-                                  </Text>
-
-                                  <Space wrap spacing='tight'>
-                                    <Button
-                                      size='small'
-                                      type='primary'
-                                      theme='outline'
-                                      onClick={() =>
-                                        setCodexOAuthModalVisible(true)
-                                      }
-                                      disabled={isIonetLocked}
-                                    >
-                                      {t('Codex 授权')}
-                                    </Button>
-                                    {isEdit && (
-                                      <Button
-                                        size='small'
-                                        type='primary'
-                                        theme='outline'
-                                        onClick={handleRefreshCodexCredential}
-                                        loading={codexCredentialRefreshing}
-                                        disabled={isIonetLocked}
-                                      >
-                                        {t('刷新凭证')}
-                                      </Button>
-                                    )}
-                                    <Button
-                                      size='small'
-                                      type='primary'
-                                      theme='outline'
-                                      onClick={() => formatJsonField('key')}
-                                      disabled={isIonetLocked}
-                                    >
-                                      {t('格式化')}
-                                    </Button>
-                                    {isEdit && (
-                                      <Button
-                                        size='small'
-                                        type='primary'
-                                        theme='outline'
-                                        onClick={handleShow2FAModal}
-                                        disabled={isIonetLocked}
-                                      >
-                                        {t('查看密钥')}
-                                      </Button>
-                                    )}
-                                    {batchExtra}
-                                  </Space>
-                                </div>
-                              }
-                              autosize
-                              showClear
-                            />
-
-                            <CodexOAuthModal
-                              visible={codexOAuthModalVisible}
-                              onCancel={() => setCodexOAuthModalVisible(false)}
-                              onSuccess={handleCodexOAuthGenerated}
-                            />
-                          </>
-                        ) : inputs.type === 41 &&
-                          (inputs.vertex_key_type || 'json') === 'json' ? (
-                          <>
-                            {!batch && (
-                              <div className='flex items-center justify-between mb-3'>
-                                <Text className='text-sm font-medium'>
-                                  {t('密钥输入方式')}
-                                </Text>
-                                <Space>
+                      )}
+                      {batch ? (
+                        inputs.type === 41 &&
+                        (inputs.vertex_key_type || 'json') === 'json' ? (
+                          <Form.Upload
+                            action=''
+                            field='vertex_files'
+                            label={t('密钥文件 (.json)')}
+                            accept='.json'
+                            multiple
+                            draggable
+                            dragIcon={<IconBolt />}
+                            dragMainText={t('点击上传文件或拖拽文件到这里')}
+                            dragSubText={t('仅支持 JSON 文件，支持多文件')}
+                            style={{ marginTop: 10 }}
+                            uploadTrigger='custom'
+                            beforeUpload={() => false}
+                            onChange={handleVertexUploadChange}
+                            fileList={vertexFileList}
+                            rules={
+                              isEdit
+                                ? []
+                                : [
+                                    {
+                                      required: true,
+                                      message: t('请上传密钥文件'),
+                                    },
+                                  ]
+                            }
+                            extraText={batchExtra}
+                          />
+                        ) : (
+                          <Form.TextArea
+                            field='key'
+                            label={t('密钥')}
+                            placeholder={
+                              inputs.type === 33
+                                ? inputs.aws_key_type === 'api_key'
+                                  ? t(
+                                      '请输入 API Key，一行一个，格式：APIKey|Region',
+                                    )
+                                  : t(
+                                      '请输入密钥，一行一个，格式：AccessKey|SecretAccessKey|Region',
+                                    )
+                                : t('请输入密钥，一行一个')
+                            }
+                            rules={
+                              isEdit
+                                ? []
+                                : [{ required: true, message: t('请输入密钥') }]
+                            }
+                            autosize
+                            autoComplete='new-password'
+                            onChange={(value) =>
+                              handleInputChange('key', value)
+                            }
+                            disabled={isIonetLocked}
+                            extraText={
+                              <div className='flex items-center gap-2 flex-wrap'>
+                                {isEdit &&
+                                  isMultiKeyChannel &&
+                                  keyMode === 'append' && (
+                                    <Text type='warning' size='small'>
+                                      {t(
+                                        '追加模式：新密钥将添加到现有密钥列表的末尾',
+                                      )}
+                                    </Text>
+                                  )}
+                                {isEdit && canRevealChannelKey && (
                                   <Button
                                     size='small'
-                                    type={
-                                      !useManualInput ? 'primary' : 'tertiary'
-                                    }
+                                    type='primary'
+                                    theme='outline'
                                     onClick={() => {
-                                      setUseManualInput(false);
-                                      // 切换到文件上传模式时清空手动输入的密钥
-                                      if (formApiRef.current) {
-                                        formApiRef.current.setValue('key', '');
-                                      }
-                                      handleInputChange('key', '');
+                                      void handleShow2FAModal();
                                     }}
                                   >
-                                    {t('文件上传')}
+                                    {t('查看密钥')}
                                   </Button>
-                                  <Button
-                                    size='small'
-                                    type={
-                                      useManualInput ? 'primary' : 'tertiary'
-                                    }
-                                    onClick={() => {
-                                      setUseManualInput(true);
-                                      // 切换到手动输入模式时清空文件上传相关状态
-                                      setVertexKeys([]);
-                                      setVertexFileList([]);
-                                      if (formApiRef.current) {
-                                        formApiRef.current.setValue(
-                                          'vertex_files',
-                                          [],
-                                        );
-                                      }
-                                      setInputs((prev) => ({
-                                        ...prev,
-                                        vertex_files: [],
-                                      }));
-                                    }}
-                                  >
-                                    {t('手动输入')}
-                                  </Button>
-                                </Space>
-                              </div>
-                            )}
-
-                            {batch && (
-                              <Banner
-                                type='info'
-                                description={t(
-                                  '批量创建模式下仅支持文件上传，不支持手动输入',
                                 )}
-                                className='!rounded-lg mb-3'
-                              />
-                            )}
-
-                            {useManualInput && !batch ? (
+                                {batchExtra}
+                              </div>
+                            }
+                            showClear
+                          />
+                        )
+                      ) : (
+                        <>
+                          {inputs.type === 57 ? (
+                            <>
                               <Form.TextArea
                                 field='key'
                                 label={
@@ -3472,7 +3977,7 @@ const EditChannelModal = (props) => {
                                     : t('密钥')
                                 }
                                 placeholder={t(
-                                  '请输入 JSON 格式的密钥内容，例如：\n{\n  "type": "service_account",\n  "project_id": "your-project-id",\n  "private_key_id": "...",\n  "private_key": "...",\n  "client_email": "...",\n  "client_id": "...",\n  "auth_uri": "...",\n  "token_uri": "...",\n  "auth_provider_x509_cert_url": "...",\n  "client_x509_cert_url": "..."\n}',
+                                  '请输入 JSON 格式的 OAuth 凭据，例如：\n{\n  "access_token": "...",\n  "account_id": "..." \n}',
                                 )}
                                 rules={
                                   isEdit
@@ -3488,788 +3993,1230 @@ const EditChannelModal = (props) => {
                                 onChange={(value) =>
                                   handleInputChange('key', value)
                                 }
+                                disabled={isIonetLocked}
                                 extraText={
-                                  <div className='flex items-center gap-2'>
+                                  <div className='flex flex-col gap-2'>
                                     <Text type='tertiary' size='small'>
-                                      {t('请输入完整的 JSON 格式密钥内容')}
-                                    </Text>
-                                    {isEdit &&
-                                      isMultiKeyChannel &&
-                                      keyMode === 'append' && (
-                                        <Text type='warning' size='small'>
-                                          {t(
-                                            '追加模式：新密钥将添加到现有密钥列表的末尾',
-                                          )}
-                                        </Text>
+                                      {t(
+                                        '仅支持 JSON 对象，必须包含 access_token 与 account_id',
                                       )}
-                                    {isEdit && (
+                                    </Text>
+
+                                    <Space wrap spacing='tight'>
                                       <Button
                                         size='small'
                                         type='primary'
                                         theme='outline'
-                                        onClick={handleShow2FAModal}
+                                        onClick={() =>
+                                          setCodexOAuthModalVisible(true)
+                                        }
+                                        disabled={isIonetLocked}
                                       >
-                                        {t('查看密钥')}
+                                        {t('Codex 授权')}
                                       </Button>
-                                    )}
-                                    {batchExtra}
+                                      {isEdit && (
+                                        <Button
+                                          size='small'
+                                          type='primary'
+                                          theme='outline'
+                                          onClick={() => {
+                                            void handleRefreshCodexCredential();
+                                          }}
+                                          loading={codexCredentialRefreshing}
+                                          disabled={isIonetLocked}
+                                        >
+                                          {t('刷新凭证')}
+                                        </Button>
+                                      )}
+                                      <Button
+                                        size='small'
+                                        type='primary'
+                                        theme='outline'
+                                        onClick={() => formatJsonField('key')}
+                                        disabled={isIonetLocked}
+                                      >
+                                        {t('格式化')}
+                                      </Button>
+                                      {isEdit && canRevealChannelKey && (
+                                        <Button
+                                          size='small'
+                                          type='primary'
+                                          theme='outline'
+                                          onClick={() => {
+                                            void handleShow2FAModal();
+                                          }}
+                                          disabled={isIonetLocked}
+                                        >
+                                          {t('查看密钥')}
+                                        </Button>
+                                      )}
+                                      {batchExtra}
+                                    </Space>
                                   </div>
                                 }
                                 autosize
                                 showClear
                               />
-                            ) : (
-                              <Form.Upload
-                                field='vertex_files'
-                                label={t('密钥文件 (.json)')}
-                                accept='.json'
-                                draggable
-                                dragIcon={<IconBolt />}
-                                dragMainText={t('点击上传文件或拖拽文件到这里')}
-                                dragSubText={t('仅支持 JSON 文件')}
-                                style={{ marginTop: 10 }}
-                                uploadTrigger='custom'
-                                beforeUpload={() => false}
-                                onChange={handleVertexUploadChange}
-                                fileList={vertexFileList}
-                                rules={
-                                  isEdit
-                                    ? []
-                                    : [
-                                        {
-                                          required: true,
-                                          message: t('请上传密钥文件'),
-                                        },
-                                      ]
-                                }
-                                extraText={batchExtra}
-                              />
-                            )}
-                          </>
-                        ) : (
-                          <Form.Input
-                            field='key'
-                            label={
-                              isEdit
-                                ? t('密钥（编辑模式下，保存的密钥不会显示）')
-                                : t('密钥')
-                            }
-                            placeholder={
-                              inputs.type === 33
-                                ? inputs.aws_key_type === 'api_key'
-                                  ? t('请输入 API Key，格式：APIKey|Region')
-                                  : t(
-                                      '按照如下格式输入：AccessKey|SecretAccessKey|Region',
-                                    )
-                                : t(type2secretPrompt(inputs.type))
-                            }
-                            rules={
-                              isEdit
-                                ? []
-                                : [{ required: true, message: t('请输入密钥') }]
-                            }
-                            autoComplete='new-password'
-                            onChange={(value) =>
-                              handleInputChange('key', value)
-                            }
-                            extraText={
-                              <div className='flex items-center gap-2'>
-                                {isEdit &&
-                                  isMultiKeyChannel &&
-                                  keyMode === 'append' && (
-                                    <Text type='warning' size='small'>
-                                      {t(
-                                        '追加模式：新密钥将添加到现有密钥列表的末尾',
-                                      )}
-                                    </Text>
-                                  )}
-                                {isEdit && (
-                                  <Button
-                                    size='small'
-                                    type='primary'
-                                    theme='outline'
-                                    onClick={handleShow2FAModal}
-                                  >
-                                    {t('查看密钥')}
-                                  </Button>
-                                )}
-                                {batchExtra}
-                              </div>
-                            }
-                            showClear
-                          />
-                        )}
-                      </>
-                    )}
 
-                    {isEdit && isMultiKeyChannel && (
-                      <Form.Select
-                        field='key_mode'
-                        label={t('密钥更新模式')}
-                        placeholder={t('请选择密钥更新模式')}
-                        optionList={[
-                          { label: t('追加到现有密钥'), value: 'append' },
-                          { label: t('覆盖现有密钥'), value: 'replace' },
-                        ]}
-                        style={{ width: '100%' }}
-                        value={keyMode}
-                        onChange={(value) => setKeyMode(value)}
-                        extraText={
-                          <Text type='tertiary' size='small'>
-                            {keyMode === 'replace'
-                              ? t('覆盖模式：将完全替换现有的所有密钥')
-                              : t('追加模式：将新密钥添加到现有密钥列表末尾')}
-                          </Text>
-                        }
-                      />
-                    )}
-                    {batch && multiToSingle && (
-                      <>
+                              <CodexOAuthModal
+                                visible={codexOAuthModalVisible}
+                                onCancel={() =>
+                                  setCodexOAuthModalVisible(false)
+                                }
+                                onSuccess={handleCodexOAuthGenerated}
+                              />
+                            </>
+                          ) : inputs.type === 41 &&
+                            (inputs.vertex_key_type || 'json') === 'json' ? (
+                            <>
+                              {!batch && (
+                                <div className='flex items-center justify-between mb-3'>
+                                  <Text className='text-sm font-medium'>
+                                    {t('密钥输入方式')}
+                                  </Text>
+                                  <Space>
+                                    <Button
+                                      size='small'
+                                      type={
+                                        !useManualInput ? 'primary' : 'tertiary'
+                                      }
+                                      onClick={() => {
+                                        setUseManualInput(false);
+                                        // 切换到文件上传模式时清空手动输入的密钥
+                                        if (formApiRef.current) {
+                                          formApiRef.current.setValue(
+                                            'key',
+                                            '',
+                                          );
+                                        }
+                                        handleInputChange('key', '');
+                                      }}
+                                    >
+                                      {t('文件上传')}
+                                    </Button>
+                                    <Button
+                                      size='small'
+                                      type={
+                                        useManualInput ? 'primary' : 'tertiary'
+                                      }
+                                      onClick={() => {
+                                        setUseManualInput(true);
+                                        // 切换到手动输入模式时清空文件上传相关状态
+                                        setVertexKeys([]);
+                                        setVertexFileList([]);
+                                        if (formApiRef.current) {
+                                          formApiRef.current.setValue(
+                                            'vertex_files',
+                                            [],
+                                          );
+                                        }
+                                        setInputs((prev) => ({
+                                          ...prev,
+                                          vertex_files: [],
+                                        }));
+                                      }}
+                                    >
+                                      {t('手动输入')}
+                                    </Button>
+                                  </Space>
+                                </div>
+                              )}
+
+                              {batch && (
+                                <Banner
+                                  type='info'
+                                  description={t(
+                                    '批量创建模式下仅支持文件上传，不支持手动输入',
+                                  )}
+                                  className='!rounded-lg mb-3'
+                                />
+                              )}
+
+                              {useManualInput && !batch ? (
+                                <Form.TextArea
+                                  field='key'
+                                  label={
+                                    isEdit
+                                      ? t(
+                                          '密钥（编辑模式下，保存的密钥不会显示）',
+                                        )
+                                      : t('密钥')
+                                  }
+                                  placeholder={t(
+                                    '请输入 JSON 格式的密钥内容，例如：\n{\n  "type": "service_account",\n  "project_id": "your-project-id",\n  "private_key_id": "...",\n  "private_key": "...",\n  "client_email": "...",\n  "client_id": "...",\n  "auth_uri": "...",\n  "token_uri": "...",\n  "auth_provider_x509_cert_url": "...",\n  "client_x509_cert_url": "..."\n}',
+                                  )}
+                                  rules={
+                                    isEdit
+                                      ? []
+                                      : [
+                                          {
+                                            required: true,
+                                            message: t('请输入密钥'),
+                                          },
+                                        ]
+                                  }
+                                  autoComplete='new-password'
+                                  onChange={(value) =>
+                                    handleInputChange('key', value)
+                                  }
+                                  extraText={
+                                    <div className='flex items-center gap-2'>
+                                      <Text type='tertiary' size='small'>
+                                        {t('请输入完整的 JSON 格式密钥内容')}
+                                      </Text>
+                                      {isEdit &&
+                                        isMultiKeyChannel &&
+                                        keyMode === 'append' && (
+                                          <Text type='warning' size='small'>
+                                            {t(
+                                              '追加模式：新密钥将添加到现有密钥列表的末尾',
+                                            )}
+                                          </Text>
+                                        )}
+                                      {isEdit && canRevealChannelKey && (
+                                        <Button
+                                          size='small'
+                                          type='primary'
+                                          theme='outline'
+                                          onClick={() => {
+                                            void handleShow2FAModal();
+                                          }}
+                                        >
+                                          {t('查看密钥')}
+                                        </Button>
+                                      )}
+                                      {batchExtra}
+                                    </div>
+                                  }
+                                  autosize
+                                  showClear
+                                />
+                              ) : (
+                                <Form.Upload
+                                  action=''
+                                  field='vertex_files'
+                                  label={t('密钥文件 (.json)')}
+                                  accept='.json'
+                                  draggable
+                                  dragIcon={<IconBolt />}
+                                  dragMainText={t(
+                                    '点击上传文件或拖拽文件到这里',
+                                  )}
+                                  dragSubText={t('仅支持 JSON 文件')}
+                                  style={{ marginTop: 10 }}
+                                  uploadTrigger='custom'
+                                  beforeUpload={() => false}
+                                  onChange={handleVertexUploadChange}
+                                  fileList={vertexFileList}
+                                  rules={
+                                    isEdit
+                                      ? []
+                                      : [
+                                          {
+                                            required: true,
+                                            message: t('请上传密钥文件'),
+                                          },
+                                        ]
+                                  }
+                                  extraText={batchExtra}
+                                />
+                              )}
+                            </>
+                          ) : (
+                            <Form.Input
+                              field='key'
+                              label={
+                                isEdit
+                                  ? t('密钥（编辑模式下，保存的密钥不会显示）')
+                                  : t('密钥')
+                              }
+                              placeholder={
+                                inputs.type === 33
+                                  ? inputs.aws_key_type === 'api_key'
+                                    ? t('请输入 API Key，格式：APIKey|Region')
+                                    : t(
+                                        '按照如下格式输入：AccessKey|SecretAccessKey|Region',
+                                      )
+                                  : t(type2secretPrompt(inputs.type))
+                              }
+                              rules={
+                                isEdit
+                                  ? []
+                                  : [
+                                      {
+                                        required: true,
+                                        message: t('请输入密钥'),
+                                      },
+                                    ]
+                              }
+                              autoComplete='new-password'
+                              onChange={(value) =>
+                                handleInputChange('key', value)
+                              }
+                              extraText={
+                                <div className='flex items-center gap-2'>
+                                  {isEdit &&
+                                    isMultiKeyChannel &&
+                                    keyMode === 'append' && (
+                                      <Text type='warning' size='small'>
+                                        {t(
+                                          '追加模式：新密钥将添加到现有密钥列表的末尾',
+                                        )}
+                                      </Text>
+                                    )}
+                                  {isEdit && canRevealChannelKey && (
+                                    <Button
+                                      size='small'
+                                      type='primary'
+                                      theme='outline'
+                                      onClick={() => {
+                                        void handleShow2FAModal();
+                                      }}
+                                    >
+                                      {t('查看密钥')}
+                                    </Button>
+                                  )}
+                                  {batchExtra}
+                                </div>
+                              }
+                              showClear
+                            />
+                          )}
+                        </>
+                      )}
+
+                      {isEdit && isMultiKeyChannel && (
                         <Form.Select
-                          field='multi_key_mode'
-                          label={t('密钥聚合模式')}
-                          placeholder={t('请选择多密钥使用策略')}
+                          field='key_mode'
+                          label={t('密钥更新模式')}
+                          placeholder={t('请选择密钥更新模式')}
                           optionList={[
-                            { label: t('随机'), value: 'random' },
-                            { label: t('轮询'), value: 'polling' },
+                            { label: t('追加到现有密钥'), value: 'append' },
+                            { label: t('覆盖现有密钥'), value: 'replace' },
                           ]}
                           style={{ width: '100%' }}
-                          value={inputs.multi_key_mode || 'random'}
-                          onChange={(value) => {
-                            setMultiKeyMode(value);
-                            handleInputChange('multi_key_mode', value);
-                          }}
+
+                          onChange={(value) =>
+                            setKeyMode(typeof value === 'string' ? value : '')
+                          }
+                          extraText={
+                            <Text type='tertiary' size='small'>
+                              {keyMode === 'replace'
+                                ? t('覆盖模式：将完全替换现有的所有密钥')
+                                : t('追加模式：将新密钥添加到现有密钥列表末尾')}
+                            </Text>
+                          }
                         />
-                        {inputs.multi_key_mode === 'polling' && (
-                          <Banner
-                            type='warning'
-                            description={t(
-                              '轮询模式必须搭配Redis和内存缓存功能使用，否则性能将大幅降低，并且无法实现轮询功能',
-                            )}
-                            className='!rounded-lg mt-2'
+                      )}
+                      {batch && multiToSingle && (
+                        <>
+                          <Form.Select
+                            field='multi_key_mode'
+                            label={t('密钥聚合模式')}
+                            placeholder={t('请选择多密钥使用策略')}
+                            optionList={[
+                              { label: t('随机'), value: 'random' },
+                              { label: t('轮询'), value: 'polling' },
+                            ]}
+                            style={{ width: '100%' }}
+
+                            onChange={(value) => {
+                              setMultiKeyMode(
+                                typeof value === 'string' ? value : '',
+                              );
+                              handleInputChange(
+                                'multi_key_mode',
+                                typeof value === 'string' ? value : '',
+                              );
+                            }}
                           />
-                        )}
-                      </>
-                    )}
+                          {inputs.multi_key_mode === 'polling' && (
+                            <Banner
+                              type='warning'
+                              description={t(
+                                '轮询模式必须搭配Redis和内存缓存功能使用，否则性能将大幅降低，并且无法实现轮询功能',
+                              )}
+                              className='!rounded-lg mt-2'
+                            />
+                          )}
+                        </>
+                      )}
 
-                    {inputs.type === 18 && (
-                      <Form.Input
-                        field='other'
-                        label={t('模型版本')}
-                        placeholder={
-                          '请输入星火大模型版本，注意是接口地址中的版本号，例如：v2.1'
-                        }
-                        onChange={(value) => handleInputChange('other', value)}
-                        showClear
-                      />
-                    )}
+                      {inputs.type === 18 && (
+                        <Form.Input
+                          field='other'
+                          label={t('模型版本')}
+                          placeholder={
+                            '请输入星火大模型版本，注意是接口地址中的版本号，例如：v2.1'
+                          }
+                          onChange={(value) =>
+                            handleInputChange('other', value)
+                          }
+                          showClear
+                        />
+                      )}
 
-                    {inputs.type === 41 && (
-                      <JSONEditor
-                        key={`region-${isEdit ? channelId : 'new'}`}
-                        field='other'
-                        label={t('部署地区')}
-                        placeholder={t(
-                          '请输入部署地区，例如：us-central1\n支持使用模型映射格式\n{\n    "default": "us-central1",\n    "claude-3-5-sonnet-20240620": "europe-west1"\n}',
-                        )}
-                        value={inputs.other || ''}
-                        onChange={(value) => handleInputChange('other', value)}
-                        rules={[
-                          { required: true, message: t('请填写部署地区') },
-                        ]}
-                        template={REGION_EXAMPLE}
-                        templateLabel={t('填入模板')}
-                        editorType='region'
-                        formApi={formApiRef.current}
-                        extraText={t('设置默认地区和特定模型的专用地区')}
-                      />
-                    )}
+                      {inputs.type === 41 && (
+                        <JSONEditor
+                          key={`region-${isEdit ? channelId : 'new'}`}
+                          field='other'
+                          label={t('部署地区')}
+                          placeholder={t(
+                            '请输入部署地区，例如：us-central1\n支持使用模型映射格式\n{\n    "default": "us-central1",\n    "claude-3-5-sonnet-20240620": "europe-west1"\n}',
+                          )}
+                          value={inputs.other || ''}
+                          onChange={(value) =>
+                            handleInputChange('other', value)
+                          }
+                          rules={[
+                            { required: true, message: t('请填写部署地区') },
+                          ]}
+                          template={REGION_EXAMPLE}
+                          templateLabel={t('填入模板')}
+                          editorType='region'
+                          formApi={formApiRef.current}
+                          extraText={t('设置默认地区和特定模型的专用地区')}
+                        />
+                      )}
 
-                    {inputs.type === 21 && (
-                      <Form.Input
-                        field='other'
-                        label={t('知识库 ID')}
-                        placeholder={'请输入知识库 ID，例如：123456'}
-                        onChange={(value) => handleInputChange('other', value)}
-                        showClear
-                      />
-                    )}
+                      {inputs.type === 21 && (
+                        <Form.Input
+                          field='other'
+                          label={t('知识库 ID')}
+                          placeholder={'请输入知识库 ID，例如：123456'}
+                          onChange={(value) =>
+                            handleInputChange('other', value)
+                          }
+                          showClear
+                        />
+                      )}
 
-                    {inputs.type === 39 && (
-                      <Form.Input
-                        field='other'
-                        label='Account ID'
-                        placeholder={
-                          '请输入Account ID，例如：d6b5da8hk1awo8nap34ube6gh'
-                        }
-                        onChange={(value) => handleInputChange('other', value)}
-                        showClear
-                      />
-                    )}
+                      {inputs.type === 39 && (
+                        <Form.Input
+                          field='other'
+                          label='Account ID'
+                          placeholder={
+                            '请输入Account ID，例如：d6b5da8hk1awo8nap34ube6gh'
+                          }
+                          onChange={(value) =>
+                            handleInputChange('other', value)
+                          }
+                          showClear
+                        />
+                      )}
 
-                    {inputs.type === 49 && (
-                      <Form.Input
-                        field='other'
-                        label={t('智能体ID')}
-                        placeholder={'请输入智能体ID，例如：7342866812345'}
-                        onChange={(value) => handleInputChange('other', value)}
-                        showClear
-                      />
-                    )}
+                      {inputs.type === 49 && (
+                        <Form.Input
+                          field='other'
+                          label={t('智能体ID')}
+                          placeholder={'请输入智能体ID，例如：7342866812345'}
+                          onChange={(value) =>
+                            handleInputChange('other', value)
+                          }
+                          showClear
+                        />
+                      )}
 
-                    {isOpenAICompatibleType(inputs.type) && (
-                      <Form.Input
-                        field='openai_organization'
-                        label={t('组织')}
-                        placeholder={t('请输入组织org-xxx')}
-                        showClear
-                        helpText={t('组织，不填则为默认组织')}
-                        onChange={(value) =>
-                          handleInputChange('openai_organization', value)
-                        }
-                      />
-                    )}
+                      {isOpenAICompatibleType(inputs.type) && (
+                        <Form.Input
+                          field='openai_organization'
+                          label={t('组织')}
+                          placeholder={t('请输入组织org-xxx')}
+                          showClear
+                          helpText={t('组织，不填则为默认组织')}
+                          onChange={(value) =>
+                            handleInputChange('openai_organization', value)
+                          }
+                        />
+                      )}
 
-                  {/* API Configuration Section */}
-                  {showApiConfigCard && (
-                    <div onClick={handleApiConfigSecretClick}>
+                      {/* API Configuration Section */}
+                      {showApiConfigCard && (
+                        <div onClick={handleApiConfigSecretClick}>
+                          {inputs.type === 40 && (
+                            <Banner
+                              type='info'
+                              description={
+                                <div>
+                                  <Text strong>{t('邀请链接')}:</Text>
+                                  <Text
+                                    link
+                                    underline
+                                    className='ml-2 cursor-pointer'
+                                    onClick={() =>
+                                      window.open(
+                                        'https://cloud.siliconflow.cn/i/hij0YNTZ',
+                                      )
+                                    }
+                                  >
+                                    https://cloud.siliconflow.cn/i/hij0YNTZ
+                                  </Text>
+                                </div>
+                              }
+                              className='!rounded-lg'
+                            />
+                          )}
 
-                      {inputs.type === 40 && (
-                        <Banner
-                          type='info'
-                          description={
+                          {inputs.type === 3 && (
+                            <>
+                              <Banner
+                                type='warning'
+                                description={t(
+                                  '2025年5月10日后添加的渠道，不需要再在部署的时候移除模型名称中的"."',
+                                )}
+                                className='!rounded-lg'
+                              />
+                              <div>
+                                <Form.Input
+                                  field='base_url'
+                                  label='AZURE_OPENAI_ENDPOINT'
+                                  placeholder={t(
+                                    '请输入 AZURE_OPENAI_ENDPOINT，例如：https://docs-test-001.openai.azure.com',
+                                  )}
+                                  onChange={(value) =>
+                                    handleInputChange(
+                                      'base_url',
+                                      typeof value === 'string' ? value : '',
+                                    )
+                                  }
+                                  showClear
+                                  disabled={isIonetLocked}
+                                />
+                              </div>
+                              <div>
+                                <Form.Input
+                                  field='other'
+                                  label={t('默认 API 版本')}
+                                  placeholder={t(
+                                    '请输入默认 API 版本，例如：2025-04-01-preview',
+                                  )}
+                                  onChange={(value) =>
+                                    handleInputChange('other', value)
+                                  }
+                                  showClear
+                                />
+                              </div>
+                              <div>
+                                <Form.Input
+                                  field='azure_responses_version'
+                                  label={t(
+                                    '默认 Responses API 版本，为空则使用上方版本',
+                                  )}
+                                  placeholder={t('例如：preview')}
+                                  onChange={(value) =>
+                                    handleChannelOtherSettingsChange(
+                                      'azure_responses_version',
+                                      value,
+                                    )
+                                  }
+                                  showClear
+                                />
+                              </div>
+                            </>
+                          )}
+
+                          {inputs.type === 8 && (
+                            <>
+                              <Banner
+                                type='warning'
+                                description={t(
+                                  '如果你对接的是上游One API或者New API等转发项目，请使用OpenAI类型，不要使用此类型，除非你知道你在做什么。',
+                                )}
+                                className='!rounded-lg'
+                              />
+                              <div>
+                                <Form.Input
+                                  field='base_url'
+                                  label={t('完整的 Base URL，支持变量{model}')}
+                                  placeholder={t(
+                                    '请输入完整的URL，例如：https://api.openai.com/v1/chat/completions',
+                                  )}
+                                  onChange={(value) =>
+                                    handleInputChange(
+                                      'base_url',
+                                      typeof value === 'string' ? value : '',
+                                    )
+                                  }
+                                  showClear
+                                  disabled={isIonetLocked}
+                                />
+                              </div>
+                            </>
+                          )}
+
+                          {inputs.type === 37 && (
+                            <Banner
+                              type='warning'
+                              description={t(
+                                'Dify渠道只适配chatflow和agent，并且agent不支持图片！',
+                              )}
+                              className='!rounded-lg'
+                            />
+                          )}
+
+                          {inputs.type !== 3 &&
+                            inputs.type !== 8 &&
+                            inputs.type !== 22 &&
+                            inputs.type !== 36 &&
+                            (inputs.type !== 45 || doubaoApiEditUnlocked) && (
+                              <div>
+                                <Form.Input
+                                  field='base_url'
+                                  label={t('API地址')}
+                                  placeholder={t(
+                                    '此项可选，用于通过自定义API地址来进行 API 调用，末尾不要带/v1和/',
+                                  )}
+                                  onChange={(value) =>
+                                    handleInputChange(
+                                      'base_url',
+                                      typeof value === 'string' ? value : '',
+                                    )
+                                  }
+                                  showClear
+                                  disabled={isIonetLocked}
+                                  extraText={t(
+                                    '对于官方渠道，new-api已经内置地址，除非是第三方代理站点或者Azure的特殊接入地址，否则不需要填写',
+                                  )}
+                                />
+                              </div>
+                            )}
+
+                          {inputs.type === 22 && (
                             <div>
-                              <Text strong>{t('邀请链接')}:</Text>
-                              <Text
-                                link
-                                underline
-                                className='ml-2 cursor-pointer'
-                                onClick={() =>
-                                  window.open(
-                                    'https://cloud.siliconflow.cn/i/hij0YNTZ',
+                              <Form.Input
+                                field='base_url'
+                                label={t('私有部署地址')}
+                                placeholder={t(
+                                  '请输入私有部署地址，格式为：https://fastgpt.run/api/openapi',
+                                )}
+                                onChange={(value) =>
+                                  handleInputChange(
+                                    'base_url',
+                                    typeof value === 'string' ? value : '',
                                   )
                                 }
-                              >
-                                https://cloud.siliconflow.cn/i/hij0YNTZ
-                              </Text>
+                                showClear
+                                disabled={isIonetLocked}
+                              />
                             </div>
-                          }
-                          className='!rounded-lg'
-                        />
-                      )}
-
-                      {inputs.type === 3 && (
-                        <>
-                          <Banner
-                            type='warning'
-                            description={t(
-                              '2025年5月10日后添加的渠道，不需要再在部署的时候移除模型名称中的"."',
-                            )}
-                            className='!rounded-lg'
-                          />
-                          <div>
-                            <Form.Input
-                              field='base_url'
-                              label='AZURE_OPENAI_ENDPOINT'
-                              placeholder={t(
-                                '请输入 AZURE_OPENAI_ENDPOINT，例如：https://docs-test-001.openai.azure.com',
-                              )}
-                              onChange={(value) =>
-                                handleInputChange('base_url', value)
-                              }
-                              showClear
-                              disabled={isIonetLocked}
-                            />
-                          </div>
-                          <div>
-                            <Form.Input
-                              field='other'
-                              label={t('默认 API 版本')}
-                              placeholder={t(
-                                '请输入默认 API 版本，例如：2025-04-01-preview',
-                              )}
-                              onChange={(value) =>
-                                handleInputChange('other', value)
-                              }
-                              showClear
-                            />
-                          </div>
-                          <div>
-                            <Form.Input
-                              field='azure_responses_version'
-                              label={t(
-                                '默认 Responses API 版本，为空则使用上方版本',
-                              )}
-                              placeholder={t('例如：preview')}
-                              onChange={(value) =>
-                                handleChannelOtherSettingsChange(
-                                  'azure_responses_version',
-                                  value,
-                                )
-                              }
-                              showClear
-                            />
-                          </div>
-                        </>
-                      )}
-
-                      {inputs.type === 8 && (
-                        <>
-                          <Banner
-                            type='warning'
-                            description={t(
-                              '如果你对接的是上游One API或者New API等转发项目，请使用OpenAI类型，不要使用此类型，除非你知道你在做什么。',
-                            )}
-                            className='!rounded-lg'
-                          />
-                          <div>
-                            <Form.Input
-                              field='base_url'
-                              label={t('完整的 Base URL，支持变量{model}')}
-                              placeholder={t(
-                                '请输入完整的URL，例如：https://api.openai.com/v1/chat/completions',
-                              )}
-                              onChange={(value) =>
-                                handleInputChange('base_url', value)
-                              }
-                              showClear
-                              disabled={isIonetLocked}
-                            />
-                          </div>
-                        </>
-                      )}
-
-                      {inputs.type === 37 && (
-                        <Banner
-                          type='warning'
-                          description={t(
-                            'Dify渠道只适配chatflow和agent，并且agent不支持图片！',
                           )}
-                          className='!rounded-lg'
-                        />
-                      )}
 
-                      {inputs.type !== 3 &&
-                        inputs.type !== 8 &&
-                        inputs.type !== 22 &&
-                        inputs.type !== 36 &&
-                        (inputs.type !== 45 || doubaoApiEditUnlocked) && (
-                          <div>
-                            <Form.Input
-                              field='base_url'
-                              label={t('API地址')}
-                              placeholder={t(
-                                '此项可选，用于通过自定义API地址来进行 API 调用，末尾不要带/v1和/',
-                              )}
-                              onChange={(value) =>
-                                handleInputChange('base_url', value)
-                              }
-                              showClear
-                              disabled={isIonetLocked}
-                              extraText={t(
-                                '对于官方渠道，new-api已经内置地址，除非是第三方代理站点或者Azure的特殊接入地址，否则不需要填写',
-                              )}
-                            />
-                          </div>
-                        )}
-
-                      {inputs.type === 22 && (
-                        <div>
-                          <Form.Input
-                            field='base_url'
-                            label={t('私有部署地址')}
-                            placeholder={t(
-                              '请输入私有部署地址，格式为：https://fastgpt.run/api/openapi',
-                            )}
-                            onChange={(value) =>
-                              handleInputChange('base_url', value)
-                            }
-                            showClear
-                            disabled={isIonetLocked}
-                          />
-                        </div>
-                      )}
-
-                      {inputs.type === 36 && (
-                        <div>
-                          <Form.Input
-                            field='base_url'
-                            label={t(
-                              '注意非Chat API，请务必填写正确的API地址，否则可能导致无法使用',
-                            )}
-                            placeholder={t(
-                              '请输入到 /suno 前的路径，通常就是域名，例如：https://api.example.com',
-                            )}
-                            onChange={(value) =>
-                              handleInputChange('base_url', value)
-                            }
-                            showClear
-                            disabled={isIonetLocked}
-                          />
-                        </div>
-                      )}
-
-                      {inputs.type === 45 && !doubaoApiEditUnlocked && (
-                        <div>
-                          <Form.Select
-                            field='base_url'
-                            label={t('API地址')}
-                            placeholder={t('请选择API地址')}
-                            onChange={(value) =>
-                              handleInputChange('base_url', value)
-                            }
-                            optionList={[
-                              {
-                                value: 'https://ark.cn-beijing.volces.com',
-                                label: 'https://ark.cn-beijing.volces.com',
-                              },
-                              {
-                                value:
-                                  'https://ark.ap-southeast.bytepluses.com',
-                                label:
-                                  'https://ark.ap-southeast.bytepluses.com',
-                              },
-                              {
-                                value: DEPRECATED_DOUBAO_CODING_PLAN_BASE_URL,
-                                label: doubaoCodingPlanOptionLabel,
-                                disabled: !canKeepDeprecatedDoubaoCodingPlan,
-                              },
-                            ]}
-                            defaultValue='https://ark.cn-beijing.volces.com'
-                            disabled={isIonetLocked}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Model Selection - Part of Core Config */}
-                  <Form.Select
-                      field='models'
-                      label={t('模型')}
-                      placeholder={t('请选择该渠道所支持的模型')}
-                      rules={[{ required: true, message: t('请选择模型') }]}
-                      multiple
-                      filter={selectFilter}
-                      allowCreate
-                      autoClearSearchValue={false}
-                      searchPosition='dropdown'
-                      optionList={modelOptions}
-                      onSearch={(value) => setModelSearchValue(value)}
-                      innerBottomSlot={
-                        modelSearchHintText ? (
-                          <Text className='px-3 py-2 block text-xs !text-semi-color-text-2'>
-                            {modelSearchHintText}
-                          </Text>
-                        ) : null
-                      }
-                      style={{ width: '100%' }}
-                      onChange={(value) => handleInputChange('models', value)}
-                      renderSelectedItem={(optionNode) => {
-                        const modelName = String(optionNode?.value ?? '');
-                        return {
-                          isRenderInTag: true,
-                          content: (
-                            <span
-                              className='cursor-pointer select-none'
-                              role='button'
-                              tabIndex={0}
-                              title={t('点击复制模型名称')}
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                const ok = await copy(modelName);
-                                if (ok) {
-                                  showSuccess(
-                                    t('已复制：{{name}}', { name: modelName }),
-                                  );
-                                } else {
-                                  showError(t('复制失败'));
+                          {inputs.type === 36 && (
+                            <div>
+                              <Form.Input
+                                field='base_url'
+                                label={t(
+                                  '注意非Chat API，请务必填写正确的API地址，否则可能导致无法使用',
+                                )}
+                                placeholder={t(
+                                  '请输入到 /suno 前的路径，通常就是域名，例如：https://api.example.com',
+                                )}
+                                onChange={(value) =>
+                                  handleInputChange(
+                                    'base_url',
+                                    typeof value === 'string' ? value : '',
+                                  )
                                 }
-                              }}
+                                showClear
+                                disabled={isIonetLocked}
+                              />
+                            </div>
+                          )}
+
+                          {inputs.type === 45 && !doubaoApiEditUnlocked && (
+                            <div>
+                              <Form.Select
+                                field='base_url'
+                                label={t('API地址')}
+                                placeholder={t('请选择API地址')}
+                                onChange={(value) =>
+                                  handleInputChange(
+                                    'base_url',
+                                    typeof value === 'string' ? value : '',
+                                  )
+                                }
+                                optionList={[
+                                  {
+                                    value: 'https://ark.cn-beijing.volces.com',
+                                    label: 'https://ark.cn-beijing.volces.com',
+                                  },
+                                  {
+                                    value:
+                                      'https://ark.ap-southeast.bytepluses.com',
+                                    label:
+                                      'https://ark.ap-southeast.bytepluses.com',
+                                  },
+                                  {
+                                    value:
+                                      DEPRECATED_DOUBAO_CODING_PLAN_BASE_URL,
+                                    label: doubaoCodingPlanOptionLabel,
+                                    disabled:
+                                      !canKeepDeprecatedDoubaoCodingPlan,
+                                  },
+                                ]}
+
+                                disabled={isIonetLocked}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Model Selection - Part of Core Config */}
+                      <Form.Select
+                        field='models'
+                        label={t('模型')}
+                        placeholder={t('请选择该渠道所支持的模型')}
+                        rules={[{ required: true, message: t('请选择模型') }]}
+                        multiple
+                        filter={selectFilter}
+                        allowCreate
+                        autoClearSearchValue={false}
+                        searchPosition='dropdown'
+                        optionList={modelOptions}
+                        onSearch={(value) => setModelSearchValue(value)}
+                        innerBottomSlot={
+                          modelSearchHintText ? (
+                            <Text className='px-3 py-2 block text-xs !text-semi-color-text-2'>
+                              {modelSearchHintText}
+                            </Text>
+                          ) : null
+                        }
+                        style={{ width: '100%' }}
+                        onChange={(value) =>
+                          handleModelsChange(Array.isArray(value) ? value : [])
+                        }
+                        renderSelectedItem={(optionNode: {
+                          value?: string | number;
+                          label?: React.ReactNode;
+                        }) => {
+                          const modelName = String(optionNode?.value ?? '');
+                          return {
+                            isRenderInTag: true,
+                            content: (
+                              <span
+                                className='cursor-pointer select-none'
+                                role='button'
+                                tabIndex={0}
+                                title={t('点击复制模型名称')}
+                                onClick={(e) => {
+                                  void (async () => {
+                                    e.stopPropagation();
+                                    const ok = await copy(modelName);
+                                    if (ok) {
+                                      showSuccess(
+                                        t('已复制：{{name}}', {
+                                          name: modelName,
+                                        }),
+                                      );
+                                    } else {
+                                      showError(t('复制失败'));
+                                    }
+                                  })();
+                                }}
+                              >
+                                {optionNode.label || modelName}
+                              </span>
+                            ),
+                          };
+                        }}
+                        extraText={
+                          <Space>
+                            <Button
+                              size='small'
+                              type='primary'
+                              onClick={() =>
+                                handleInputChange('models', basicModels)
+                              }
                             >
-                              {optionNode.label || modelName}
-                            </span>
-                          ),
-                        };
-                      }}
-                      extraText={
-                        <Space>
+                              {t('填入相关模型')}
+                            </Button>
+                            {MODEL_FETCHABLE_CHANNEL_TYPES.has(inputs.type) && (
+                              <Button
+                                size='small'
+                                type='tertiary'
+                                onClick={() => {
+                                  void fetchUpstreamModelList('models');
+                                }}
+                              >
+                                {t('获取模型列表')}
+                              </Button>
+                            )}
+                            <Dropdown
+                              trigger='click'
+                              position='bottomRight'
+                              menu={[
+                                {
+                                  node: 'item' as const,
+                                  name: t('填入所有模型'),
+                                  onClick: () =>
+                                    handleInputChange('models', fullModels),
+                                },
+                                ...(inputs.type === 4 && isEdit
+                                  ? [
+                                      {
+                                        node: 'item' as const,
+                                        name: t('Ollama 模型管理'),
+                                        onClick: () =>
+                                          setOllamaModalVisible(true),
+                                      },
+                                    ]
+                                  : []),
+                                { node: 'divider' as const },
+                                {
+                                  node: 'item' as const,
+                                  name: t('复制所有模型'),
+                                  onClick: () => {
+                                    if (inputs.models.length === 0) {
+                                      showInfo(t('没有模型可以复制'));
+                                      return;
+                                    }
+                                    try {
+                                      void copy(inputs.models.join(','));
+                                      showSuccess(t('模型列表已复制到剪贴板'));
+                                    } catch (_error) {
+                                      showError(t('复制失败'));
+                                    }
+                                  },
+                                },
+                                {
+                                  node: 'item' as const,
+                                  name: t('清除所有模型'),
+                                  type: 'danger' as const,
+                                  onClick: () =>
+                                    handleInputChange('models', []),
+                                },
+                                ...(modelGroups && modelGroups.length > 0
+                                  ? [
+                                      { node: 'divider' as const },
+                                      ...modelGroups.map((group) => ({
+                                        node: 'item' as const,
+                                        name: group.name,
+                                        onClick: () => {
+                                          let items: string[] = [];
+                                          try {
+                                            if (Array.isArray(group.items)) {
+                                              items = group.items;
+                                            } else if (
+                                              typeof group.items === 'string'
+                                            ) {
+                                              const parsed = parseChannelJson(
+                                                group.items || '[]',
+                                              );
+                                              if (Array.isArray(parsed))
+                                                items = parsed.filter(
+                                                  (item): item is string =>
+                                                    typeof item === 'string',
+                                                );
+                                            }
+                                          } catch {}
+                                          const current =
+                                            formApiRef.current?.getValue(
+                                              'models',
+                                            ) ||
+                                            inputs.models ||
+                                            [];
+                                          const merged = Array.from(
+                                            new Set(
+                                              [...current, ...items]
+                                                .map((m) => (m || '').trim())
+                                                .filter(Boolean),
+                                            ),
+                                          );
+                                          handleInputChange('models', merged);
+                                        },
+                                      })),
+                                    ]
+                                  : []),
+                              ]}
+                            >
+                              <Button size='small' type='tertiary'>
+                                {t('更多')}{' '}
+                                <IconChevronDown
+                                  {...legacyChannelIconSize(12)}
+                                />
+                              </Button>
+                            </Dropdown>
+                          </Space>
+                        }
+                      />
+
+                      {/* Custom Model Name - Core Config */}
+                      <Form.Input
+                        field='custom_model'
+                        label={t('自定义模型名称')}
+                        placeholder={t('输入自定义模型名称')}
+                        onChange={(value) => setCustomModel(value.trim())}
+
+                        suffix={
                           <Button
                             size='small'
                             type='primary'
-                            onClick={() =>
-                              handleInputChange('models', basicModels)
-                            }
+                            onClick={addCustomModels}
                           >
-                            {t('填入相关模型')}
+                            {t('填入')}
                           </Button>
-                          {MODEL_FETCHABLE_CHANNEL_TYPES.has(inputs.type) && (
-                            <Button
-                              size='small'
-                              type='tertiary'
-                              onClick={() => fetchUpstreamModelList('models')}
+                        }
+                      />
+
+                      {/* Groups - Core Config */}
+                      <Form.Select
+                        field='groups'
+                        label={t('分组')}
+                        placeholder={t('请选择可以使用该渠道的分组')}
+                        multiple
+
+                        optionList={groupOptions}
+                        style={{ width: '100%' }}
+                        position='top'
+                        onChange={(value) =>
+                          handleInputChange(
+                            'groups',
+                            Array.isArray(value)
+                              ? value.filter(
+                                  (group): group is string =>
+                                    typeof group === 'string',
+                                )
+                              : [],
+                          )
+                        }
+                      />
+
+                      {Array.isArray(inputs.models) &&
+                        inputs.models.length > 0 && (
+                          <section aria-labelledby='channel-model-groups-heading'>
+                            <Form.Slot
+                              label={
+                                <span id='channel-model-groups-heading'>
+                                  {t('模型分组覆盖')}
+                                </span>
+                              }
                             >
-                              {t('获取模型列表')}
-                            </Button>
-                          )}
-                          <Dropdown
-                            trigger='click'
-                            position='bottomRight'
-                            menu={[
-                              { node: 'item', name: t('填入所有模型'), onClick: () => handleInputChange('models', fullModels) },
-                              ...(inputs.type === 4 && isEdit ? [{ node: 'item', name: t('Ollama 模型管理'), onClick: () => setOllamaModalVisible(true) }] : []),
-                              { node: 'divider' },
-                              { node: 'item', name: t('复制所有模型'), onClick: () => {
-                                if (inputs.models.length === 0) { showInfo(t('没有模型可以复制')); return; }
-                                try { copy(inputs.models.join(',')); showSuccess(t('模型列表已复制到剪贴板')); } catch (error) { showError(t('复制失败')); }
-                              }},
-                              { node: 'item', name: t('清除所有模型'), type: 'danger', onClick: () => handleInputChange('models', []) },
-                              ...((modelGroups && modelGroups.length > 0) ? [
-                                { node: 'divider' },
-                                ...modelGroups.map((group) => ({
-                                  node: 'item',
-                                  name: group.name,
-                                  onClick: () => {
-                                    let items = [];
-                                    try {
-                                      if (Array.isArray(group.items)) { items = group.items; }
-                                      else if (typeof group.items === 'string') {
-                                        const parsed = JSON.parse(group.items || '[]');
-                                        if (Array.isArray(parsed)) items = parsed;
-                                      }
-                                    } catch {}
-                                    const current = formApiRef.current?.getValue('models') || inputs.models || [];
-                                    const merged = Array.from(new Set([...current, ...items].map((m) => (m || '').trim()).filter(Boolean)));
-                                    handleInputChange('models', merged);
-                                  },
-                                })),
-                              ] : []),
-                            ]}
-                          >
-                            <Button size='small' type='tertiary'>
-                              {t('更多')} <IconChevronDown size={12} />
-                            </Button>
-                          </Dropdown>
-                        </Space>
-                      }
-                    />
+                              <Card
+                                className='!rounded-2xl'
+                                bodyStyle={{ padding: '16px' }}
+                              >
+                                <div className='space-y-1'>
+                                  {inputs.models.map((model, modelIndex) => {
+                                    const selectedGroups =
+                                      modelGroupOverrides[model] || [];
+                                    const availableGroups = Array.from(
+                                      new Set([
+                                        ...groupOptions.map(
+                                          (option) => option.value,
+                                        ),
+                                        ...(inputs.groups || []),
+                                        ...savedModelGroupOptions,
+                                        ...selectedGroups,
+                                      ]),
+                                    );
+                                    return (
+                                      <Row
+                                        key={model}
+                                        gutter={8}
+                                        align='middle'
+                                      >
+                                        <Col span={10}>
+                                          <Input
+                                            value={model}
+                                            readonly
+                                            title={model}
+                                            aria-label={`${t('模型')} ${model}`}
+                                          />
+                                        </Col>
+                                        <Col span={12}>
+                                          <span
+                                            id={`channel-model-group-${modelIndex}-label`}
+                                            className='sr-only'
+                                          >
+                                            {t('模型 {{model}} 的分组覆盖', {
+                                              model,
+                                            })}
+                                          </span>
+                                          <Select
+                                            aria-labelledby={`channel-model-group-${modelIndex}-label`}
+                                            searchPosition='dropdown'
+                                            inputProps={{
+                                              'aria-label': t(
+                                                '模型 {{model}} 的分组覆盖',
+                                                { model },
+                                              ),
+                                            }}
+                                            placeholder={t(
+                                              '留空以使用渠道分组',
+                                            )}
+                                            multiple
 
-                  {/* Custom Model Name - Core Config */}
-                  <Form.Input
-                    field='custom_model'
-                    label={t('自定义模型名称')}
-                    placeholder={t('输入自定义模型名称')}
-                    onChange={(value) => setCustomModel(value.trim())}
-                    value={customModel}
-                    suffix={
-                      <Button
-                        size='small'
-                        type='primary'
-                        onClick={addCustomModels}
+                                            optionList={availableGroups.map(
+                                              (group) => ({
+                                                value: group,
+                                                label: group,
+                                              }),
+                                            )}
+                                            value={selectedGroups}
+                                            filter
+                                            showClear
+                                            style={{ width: '100%' }}
+                                            onChange={(value) =>
+                                              handleModelGroupsChange(
+                                                model,
+                                                Array.isArray(value)
+                                                  ? value
+                                                  : [],
+                                              )
+                                            }
+                                          />
+                                        </Col>
+                                        <Col span={2}>
+                                          <Button
+                                            icon={<IconDelete />}
+                                            type='danger'
+                                            theme='borderless'
+                                            aria-label={`${t('清空')} ${model}`}
+                                            title={t('留空以使用渠道分组')}
+                                            disabled={
+                                              selectedGroups.length === 0
+                                            }
+                                            onClick={() =>
+                                              handleModelGroupsChange(model, [])
+                                            }
+                                            style={{ width: '100%' }}
+                                          />
+                                        </Col>
+                                      </Row>
+                                    );
+                                  })}
+                                </div>
+                                <Divider margin='12px' align='center'>
+                                  <Text
+                                    type='tertiary'
+                                    size='small'
+                                    className='whitespace-normal'
+                                  >
+                                    {t(
+                                      '为模型选择非空分组会替换渠道分组；清空该模型的选择后，将继承渠道分组。',
+                                    )}
+                                  </Text>
+                                </Divider>
+                              </Card>
+                            </Form.Slot>
+                          </section>
+                        )}
+
+                      {/* Model Mapping - Core Config */}
+                      <JSONEditor
+                        key={`model_mapping-${isEdit ? channelId : 'new'}`}
+                        field='model_mapping'
+                        label={t('模型重定向')}
+                        placeholder={
+                          t(
+                            '此项可选，用于修改请求体中的模型名称，为一个 JSON 字符串，键为请求中模型名称，值为要替换的模型名称，例如：',
+                          ) +
+                          `\n${JSON.stringify(MODEL_MAPPING_EXAMPLE, null, 2)}`
+                        }
+                        value={inputs.model_mapping || ''}
+                        onChange={(value) =>
+                          handleInputChange('model_mapping', value)
+                        }
+                        template={MODEL_MAPPING_EXAMPLE}
+                        templateLabel={t('填入模板')}
+                        editorType='keyValue'
+                        formApi={formApiRef.current}
+                        renderStringValueSuffix={({ pairKey, value }) => {
+                          if (!MODEL_FETCHABLE_CHANNEL_TYPES.has(inputs.type)) {
+                            return null;
+                          }
+                          const disabled = !String(pairKey ?? '').trim();
+                          return (
+                            <Tooltip content={t('选择模型')}>
+                              <Button
+                                type='tertiary'
+                                theme='borderless'
+                                size='small'
+                                icon={
+                                  <IconSearch {...legacyChannelIconSize(14)} />
+                                }
+                                disabled={disabled}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void openModelMappingValueModal({
+                                    pairKey,
+                                    value,
+                                  });
+                                }}
+                              />
+                            </Tooltip>
+                          );
+                        }}
+                        extraText={t(
+                          '键为请求中的模型名称，值为要替换的模型名称',
+                        )}
+                      />
+
+                      {/* Auto Ban - Core Config */}
+                      <Form.Switch
+                        field='auto_ban'
+                        label={t('是否自动禁用')}
+                        checkedText={t('开')}
+                        uncheckedText={t('关')}
+                        onChange={(value) => setAutoBan(value)}
+                        extraText={t(
+                          '仅当自动禁用开启时有效，关闭后不会自动禁用该渠道',
+                        )}
+                        initValue={autoBan}
+                      />
+
+                      {showCoreChatToResponses && chatToResponsesField}
+                      {/* Test Model - Core Config */}
+                      <Form.Input
+                        field='test_model'
+                        label={t('默认测试模型')}
+                        placeholder={t('不填则为模型列表第一个')}
+                        onChange={(value) =>
+                          handleInputChange('test_model', value)
+                        }
+                        showClear
+                      />
+                    </Card>
+
+                    {/* Advanced Settings Toggle / Collapse */}
+                    {isMobile ? (
+                      <Collapse
+                        activeKey={advancedSettingsOpen ? ['advanced'] : []}
+                        onChange={(keys) =>
+                          toggleAdvancedSettings(
+                            keys?.includes('advanced') ?? false,
+                          )
+                        }
                       >
-                        {t('填入')}
-                      </Button>
-                    }
-                  />
-
-                  {/* Groups - Core Config */}
-                  <Form.Select
-                    field='groups'
-                    label={t('分组')}
-                    placeholder={t('请选择可以使用该渠道的分组')}
-                    multiple
-                    allowAdditions
-                    additionLabel={t(
-                      '请在系统设置页面编辑分组倍率以添加新的分组：',
-                    )}
-                    optionList={groupOptions}
-                    style={{ width: '100%' }}
-                    position='top'
-                    onChange={(value) => handleInputChange('groups', value)}
-                  />
-
-                  {/* Model Mapping - Core Config */}
-                  <JSONEditor
-                    key={`model_mapping-${isEdit ? channelId : 'new'}`}
-                    field='model_mapping'
-                    label={t('模型重定向')}
-                    placeholder={
-                      t(
-                        '此项可选，用于修改请求体中的模型名称，为一个 JSON 字符串，键为请求中模型名称，值为要替换的模型名称，例如：',
-                      ) +
-                      `\n${JSON.stringify(MODEL_MAPPING_EXAMPLE, null, 2)}`
-                    }
-                    value={inputs.model_mapping || ''}
-                    onChange={(value) =>
-                      handleInputChange('model_mapping', value)
-                    }
-                    template={MODEL_MAPPING_EXAMPLE}
-                    templateLabel={t('填入模板')}
-                    editorType='keyValue'
-                    formApi={formApiRef.current}
-                    renderStringValueSuffix={({ pairKey, value }) => {
-                      if (!MODEL_FETCHABLE_CHANNEL_TYPES.has(inputs.type)) {
-                        return null;
-                      }
-                      const disabled = !String(pairKey ?? '').trim();
-                      return (
-                        <Tooltip content={t('选择模型')}>
-                          <Button
-                            type='tertiary'
-                            theme='borderless'
+                        <Collapse.Panel
+                          header={
+                            <div className='flex items-center gap-2'>
+                              <IconSetting {...legacyChannelIconSize(16)} />
+                              <Text className='font-medium'>
+                                {t('高级设置')}
+                              </Text>
+                            </div>
+                          }
+                          itemKey='advanced'
+                        >
+                          {advancedSettingsContent}
+                        </Collapse.Panel>
+                      </Collapse>
+                    ) : (
+                      /* Desktop: toggle button to open side panel */
+                      <div
+                        className='flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors hover:bg-gray-50'
+                        style={{
+                          backgroundColor: advancedSettingsOpen
+                            ? 'var(--semi-color-primary-light-default)'
+                            : 'var(--semi-color-fill-0)',
+                          border: '1px solid var(--semi-color-fill-2)',
+                        }}
+                        onClick={() =>
+                          toggleAdvancedSettings(!advancedSettingsOpen)
+                        }
+                      >
+                        <div className='flex items-center gap-2'>
+                          <IconSetting {...legacyChannelIconSize(16)} />
+                          <Text className='font-medium'>{t('高级设置')}</Text>
+                        </div>
+                        <div
+                          className='flex items-center gap-1 text-sm'
+                          style={{ color: 'var(--semi-color-primary)' }}
+                        >
+                          <Text
                             size='small'
-                            icon={<IconSearch size={14} />}
-                            disabled={disabled}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openModelMappingValueModal({ pairKey, value });
+                            style={{ color: 'var(--semi-color-primary)' }}
+                          >
+                            {advancedSettingsOpen
+                              ? t('收起')
+                              : isEdit
+                                ? t('向左展开')
+                                : t('向右展开')}
+                          </Text>
+                          <IconChevronDown
+                            {...legacyChannelIconSize(14)}
+                            style={{
+                              transform: advancedSettingsOpen
+                                ? 'rotate(180deg)'
+                                : isEdit
+                                  ? 'rotate(90deg)'
+                                  : 'rotate(-90deg)',
+                              transition: 'transform 0.2s',
                             }}
                           />
-                        </Tooltip>
-                      );
-                    }}
-                    extraText={t(
-                      '键为请求中的模型名称，值为要替换的模型名称',
-                    )}
-                  />
-
-                  {/* Auto Ban - Core Config */}
-                  <Form.Switch
-                    field='auto_ban'
-                    label={t('是否自动禁用')}
-                    checkedText={t('开')}
-                    uncheckedText={t('关')}
-                    onChange={(value) => setAutoBan(value)}
-                    extraText={t(
-                      '仅当自动禁用开启时有效，关闭后不会自动禁用该渠道',
-                    )}
-                    initValue={autoBan}
-                  />
-
-                  {/* Test Model - Core Config */}
-                  <Form.Input
-                    field='test_model'
-                    label={t('默认测试模型')}
-                    placeholder={t('不填则为模型列表第一个')}
-                    onChange={(value) =>
-                      handleInputChange('test_model', value)
-                    }
-                    showClear
-                  />
-                </Card>
-
-                {/* Advanced Settings Toggle / Collapse */}
-                {isMobile ? (
-                <Collapse
-                  activeKey={advancedSettingsOpen ? ['advanced'] : []}
-                  onChange={(keys) => toggleAdvancedSettings(keys.includes('advanced'))}
-                >
-                  <Collapse.Panel
-                    header={
-                      <div className='flex items-center gap-2'>
-                        <IconSetting size={16} />
-                        <Text className='font-medium'>{t('高级设置')}</Text>
+                        </div>
                       </div>
-                    }
-                    itemKey='advanced'
-                  >
-                    {advancedSettingsContent}
-                  </Collapse.Panel>
-                </Collapse>
-                ) : (
-                  /* Desktop: toggle button to open side panel */
+                    )}
+                  </div>
+                </Spin>
+
+                {/* Desktop: Advanced Settings Side Panel - rendered inside Form tree */}
+                {!isMobile && advancedSettingsOpen && (
                   <div
-                    className='flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors hover:bg-gray-50'
+                    className='fixed top-0 h-full overflow-y-auto z-[999] semi-sidesheet-inner'
                     style={{
-                      backgroundColor: advancedSettingsOpen ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-fill-0)',
-                      border: '1px solid var(--semi-color-fill-2)',
+                      width: 600,
+                      [isEdit ? 'right' : 'left']: 600,
+                      backgroundColor: 'var(--semi-color-bg-0)',
+                      borderLeft: isEdit
+                        ? 'none'
+                        : '1px solid var(--semi-color-border)',
+                      borderRight: isEdit
+                        ? '1px solid var(--semi-color-border)'
+                        : 'none',
+                      animation: `slideIn${isEdit ? 'Left' : 'Right'} 0.3s ease-out`,
                     }}
-                    onClick={() => toggleAdvancedSettings(!advancedSettingsOpen)}
                   >
-                    <div className='flex items-center gap-2'>
-                      <IconSetting size={16} />
-                      <Text className='font-medium'>{t('高级设置')}</Text>
-                    </div>
-                    <div className='flex items-center gap-1 text-sm' style={{ color: 'var(--semi-color-primary)' }}>
-                      <Text size='small' style={{ color: 'var(--semi-color-primary)' }}>
-                        {advancedSettingsOpen ? t('收起') : isEdit ? t('向左展开') : t('向右展开')}
-                      </Text>
-                      <IconChevronDown
-                        size={14}
-                        style={{
-                          transform: advancedSettingsOpen
-                            ? 'rotate(180deg)'
-                            : isEdit ? 'rotate(90deg)' : 'rotate(-90deg)',
-                          transition: 'transform 0.2s',
-                        }}
+                    <div className='semi-sidesheet-header'>
+                      <div className='semi-sidesheet-title'>
+                        <Space>
+                          <Tag color='cyan' shape='circle'>
+                            {t('高级')}
+                          </Tag>
+                          <Title heading={4} className='m-0'>
+                            {t('高级设置')}
+                          </Title>
+                        </Space>
+                      </div>
+                      <Button
+                        className='semi-sidesheet-close'
+                        type='tertiary'
+                        theme='borderless'
+                        icon={<IconClose />}
+                        size='small'
+                        onClick={() => setAdvancedSettingsOpen(false)}
                       />
+                    </div>
+                    <div className='semi-sidesheet-body' style={{ padding: 0 }}>
+                      <div className='p-2 space-y-3'>
+                        <Card className='!rounded-2xl shadow-sm border-0'>
+                          <div className='flex items-center mb-4'>
+                            <Avatar
+                              size='small'
+                              color='orange'
+                              className='mr-2 shadow-md'
+                            >
+                              <IconSetting {...legacyChannelIconSize(16)} />
+                            </Avatar>
+                            <div>
+                              <Text className='text-lg font-medium'>
+                                {t('高级设置')}
+                              </Text>
+                              <div className='text-xs text-gray-600'>
+                                {t('渠道的高级配置选项')}
+                              </div>
+                            </div>
+                          </div>
+                          {advancedSettingsContent}
+                        </Card>
+                      </div>
                     </div>
                   </div>
                 )}
-              </div>
-            </Spin>
-
-            {/* Desktop: Advanced Settings Side Panel - rendered inside Form tree */}
-            {!isMobile && advancedSettingsOpen && (
-              <div
-                className='fixed top-0 h-full overflow-y-auto z-[999] semi-sidesheet-inner'
-                style={{
-                  width: 600,
-                  [isEdit ? 'right' : 'left']: 600,
-                  backgroundColor: 'var(--semi-color-bg-0)',
-                  borderLeft: isEdit ? 'none' : '1px solid var(--semi-color-border)',
-                  borderRight: isEdit ? '1px solid var(--semi-color-border)' : 'none',
-                  animation: `slideIn${isEdit ? 'Left' : 'Right'} 0.3s ease-out`,
-                }}
-              >
-                <div className='semi-sidesheet-header'>
-                  <div className='semi-sidesheet-title'>
-                    <Space>
-                      <Tag color='cyan' shape='circle'>
-                        {t('高级')}
-                      </Tag>
-                      <Title heading={4} className='m-0'>
-                        {t('高级设置')}
-                      </Title>
-                    </Space>
-                  </div>
-                  <Button
-                    className='semi-sidesheet-close'
-                    type='tertiary'
-                    theme='borderless'
-                    icon={<IconClose />}
-                    size='small'
-                    onClick={() => setAdvancedSettingsOpen(false)}
-                  />
-                </div>
-                <div className='semi-sidesheet-body' style={{ padding: 0 }}>
-                  <div className='p-2 space-y-3'>
-                    <Card className='!rounded-2xl shadow-sm border-0'>
-                      <div className='flex items-center mb-4'>
-                        <Avatar
-                          size='small'
-                          color='orange'
-                          className='mr-2 shadow-md'
-                        >
-                          <IconSetting size={16} />
-                        </Avatar>
-                        <div>
-                          <Text className='text-lg font-medium'>
-                            {t('高级设置')}
-                          </Text>
-                          <div className='text-xs text-gray-600'>
-                            {t('渠道的高级配置选项')}
-                          </div>
-                        </div>
-                      </div>
-                      {advancedSettingsContent}
-                    </Card>
-                  </div>
-                </div>
-              </div>
-            )}
-            </>
-          );
+              </>
+            );
           }}
         </Form>
 
@@ -4286,18 +5233,23 @@ const EditChannelModal = (props) => {
         onConfirm={() => resolveStatusCodeRiskConfirm(true)}
       />
       {/* 使用通用安全验证模态框 */}
-      <SecureVerificationModal
-        visible={isModalVisible}
-        verificationMethods={verificationMethods}
-        verificationState={verificationState}
-        onVerify={executeVerification}
-        onCancel={cancelVerification}
-        onCodeChange={setVerificationCode}
-        onPasswordChange={setVerificationPassword}
-        onMethodSwitch={switchVerificationMethod}
-        title={verificationState.title}
-        description={verificationState.description}
-      />
+      {canRevealChannelKey && props.visible && (
+        <SecureVerificationModal
+          visible={isModalVisible}
+          verificationMethods={verificationMethods}
+          verificationState={verificationState}
+          onVerify={(overrides) => {
+            if (!canRevealChannelKey || !props.visible) return;
+            return executeVerification(overrides);
+          }}
+          onCancel={cancelKeyVerification}
+          onCodeChange={setVerificationCode}
+          onPasswordChange={setVerificationPassword}
+          onMethodSwitch={switchVerificationMethod}
+          title={verificationState.title}
+          description={verificationState.description}
+        />
+      )}
 
       {/* 使用ChannelKeyDisplay组件显示密钥 */}
       <Modal
@@ -4319,7 +5271,9 @@ const EditChannelModal = (props) => {
             {t('渠道密钥信息')}
           </div>
         }
-        visible={keyDisplayState.showModal}
+        visible={
+          canRevealChannelKey && props.visible && keyDisplayState.showModal
+        }
         onCancel={resetKeyDisplayState}
         footer={
           <Button type='primary' onClick={resetKeyDisplayState}>
@@ -4330,7 +5284,9 @@ const EditChannelModal = (props) => {
         style={{ maxWidth: '90vw' }}
       >
         <ChannelKeyDisplay
-          keyData={keyDisplayState.keyData}
+          keyData={
+            canRevealChannelKey && props.visible ? keyDisplayState.keyData : ''
+          }
           showSuccessIcon={true}
           successText={t('密钥获取成功')}
           showWarning={true}
@@ -4381,12 +5337,13 @@ const EditChannelModal = (props) => {
             return;
           }
 
-          let parsed = {};
+          let parsed: JsonObject = {};
           const currentMapping = inputs.model_mapping;
           if (typeof currentMapping === 'string' && currentMapping.trim()) {
             try {
-              parsed = JSON.parse(currentMapping);
-            } catch (error) {
+              const value = parseChannelJson(currentMapping);
+              parsed = isJsonObject(value) ? value : {};
+            } catch (_error) {
               parsed = {};
             }
           } else if (
@@ -4418,9 +5375,9 @@ const EditChannelModal = (props) => {
         channelInfo={inputs}
         onModelsUpdate={(options = {}) => {
           // 当模型更新后，重新获取模型列表以更新表单
-          fetchUpstreamModelList('models', { silent: !!options.silent });
+          void fetchUpstreamModelList('models', { silent: !!options.silent });
         }}
-        onApplyModels={({ mode, modelIds } = {}) => {
+        onApplyModels={({ modelIds }) => {
           if (!Array.isArray(modelIds) || modelIds.length === 0) {
             return;
           }

@@ -18,10 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { SecureVerificationDialog } from '@/features/auth/secure-verification'
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { useChannelKeyDisclosure } from '../use-channel-key-disclosure'
 
@@ -73,9 +75,17 @@ function channelVerification() {
   }
 }
 
-afterEach(() => vi.restoreAllMocks())
+beforeEach(() => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  useAuthStore.getState().auth.reset()
+})
 
-it.each(['switch', 'close'] as const)(
+it.each(['switch', 'close', 'revoke'] as const)(
   'discards a pending channel key response after %s',
   async (change) => {
     const proof = channelVerification()
@@ -102,6 +112,13 @@ it.each(['switch', 'close'] as const)(
         expect.anything()
       )
     )
+    if (change === 'revoke') {
+      act(() =>
+        useAuthStore
+          .getState()
+          .auth.setUser({ id: 1, username: 'admin', role: ROLE.ADMIN })
+      )
+    }
     view.rerender(
       <Harness
         open={change !== 'close'}
@@ -150,4 +167,60 @@ it('cancels a pending verification when the selected channel changes', async () 
   })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/verify'])
+})
+
+it.each([null, ROLE.USER, ROLE.ADMIN])(
+  'does not initiate disclosure for role %s',
+  async (role) => {
+    useAuthStore
+      .getState()
+      .auth.setUser(
+        role === null ? null : { id: 1, username: 'not-root', role }
+      )
+    const get = vi.spyOn(api, 'get')
+    const post = vi.spyOn(api, 'post')
+    render(<Harness open channelId={123} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+    expect(get).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Channel key')).toHaveTextContent('Hidden')
+  }
+)
+
+it('forgets an already disclosed key when the account loses super-admin privileges', async () => {
+  const proof = channelVerification()
+  vi.spyOn(api, 'post').mockImplementation((url) => {
+    if (url === '/api/verify') return Promise.resolve(proof)
+    if (url === '/api/channel/123/key') {
+      return Promise.resolve({
+        data: { success: true, data: { key: 'PREVIOUS_ROOT_KEY' } },
+      })
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  render(<Harness open channelId={123} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+  await userEvent.type(
+    await screen.findByLabelText('Authenticator code or backup code'),
+    '123456'
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Verify' }))
+  await waitFor(() =>
+    expect(screen.getByLabelText('Channel key')).toHaveTextContent(
+      'PREVIOUS_ROOT_KEY'
+    )
+  )
+  act(() =>
+    useAuthStore
+      .getState()
+      .auth.setUser({ id: 1, username: 'admin', role: ROLE.ADMIN })
+  )
+  expect(screen.getByLabelText('Channel key')).toHaveTextContent('Hidden')
+  act(() =>
+    useAuthStore
+      .getState()
+      .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  )
+  expect(screen.getByLabelText('Channel key')).toHaveTextContent('Hidden')
 })

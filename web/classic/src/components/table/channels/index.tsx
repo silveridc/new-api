@@ -17,24 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Banner } from '@douyinfe/semi-ui';
 import { IconAlertTriangle } from '@douyinfe/semi-icons';
-import CardPro from '../../common/ui/CardPro';
-import ChannelsTable from './ChannelsTable';
-import ChannelsActions from './ChannelsActions';
-import ChannelsFilters from './ChannelsFilters';
-import ChannelsTabs from './ChannelsTabs';
+import { Banner } from '@douyinfe/semi-ui';
+import { createCardProPagination } from '../../../helpers/utils';
 import { useChannelsData } from '../../../hooks/channels/useChannelsData';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
+import CardPro from '../../common/ui/CardPro';
+import ChannelsActions from './ChannelsActions';
+import ChannelsFilters from './ChannelsFilters';
+import ChannelsTable from './ChannelsTable';
+import ChannelsTabs from './ChannelsTabs';
 import BatchTagModal from './modals/BatchTagModal';
-import ModelTestModal from './modals/ModelTestModal';
+import ChannelUpstreamUpdateModal from './modals/ChannelUpstreamUpdateModal';
 import ColumnSelectorModal from './modals/ColumnSelectorModal';
 import EditChannelModal from './modals/EditChannelModal';
 import EditTagModal from './modals/EditTagModal';
+import ModelTestModal from './modals/ModelTestModal';
 import MultiKeyManageModal from './modals/MultiKeyManageModal';
-import ChannelUpstreamUpdateModal from './modals/ChannelUpstreamUpdateModal';
-import { createCardProPagination } from '../../../helpers/utils';
 
 const ChannelsPage = () => {
   const channelsData = useChannelsData();
@@ -48,10 +47,14 @@ const ChannelsPage = () => {
         visible={channelsData.showEditTag}
         tag={channelsData.editingTag}
         handleClose={() => channelsData.setShowEditTag(false)}
-        refresh={channelsData.refresh}
+        refresh={() => {
+          void channelsData.refresh();
+        }}
       />
       <EditChannelModal
-        refresh={channelsData.refresh}
+        refresh={() => {
+          void channelsData.refresh();
+        }}
         visible={channelsData.showEdit}
         handleClose={channelsData.closeEdit}
         editingChannel={channelsData.editingChannel}
@@ -62,7 +65,9 @@ const ChannelsPage = () => {
         visible={channelsData.showMultiKeyManageModal}
         onCancel={() => channelsData.setShowMultiKeyManageModal(false)}
         channel={channelsData.currentMultiKeyChannel}
-        onRefresh={channelsData.refresh}
+        onRefresh={() => {
+          void channelsData.refresh();
+        }}
       />
       <ChannelUpstreamUpdateModal
         visible={channelsData.showUpstreamUpdateModal}
@@ -70,7 +75,9 @@ const ChannelsPage = () => {
         removeModels={channelsData.upstreamUpdateRemoveModels}
         preferredTab={channelsData.upstreamUpdatePreferredTab}
         confirmLoading={channelsData.upstreamApplyLoading}
-        onConfirm={channelsData.applyUpstreamUpdates}
+        onConfirm={(value0) => {
+          void channelsData.applyUpstreamUpdates(value0);
+        }}
         onCancel={channelsData.closeUpstreamUpdateModal}
       />
 
@@ -101,7 +108,9 @@ const ChannelsPage = () => {
           pageSize: channelsData.pageSize,
           total: channelsData.channelCount,
           onPageChange: channelsData.handlePageChange,
-          onPageSizeChange: channelsData.handlePageSizeChange,
+          onPageSizeChange: (size) => {
+            void channelsData.handlePageSizeChange(size);
+          },
           isMobile: isMobile,
           t: channelsData.t,
         })}

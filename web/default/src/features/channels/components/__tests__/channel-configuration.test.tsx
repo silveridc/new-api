@@ -132,6 +132,15 @@ function ConfigurationHarness(props: {
   )
 }
 
+test('editing uses rounded solid cards for model groups and the saved key', async () => {
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  for (const title of ['Model-specific groups', 'Current key']) {
+    const card = (await screen.findByText(title)).closest('.border')
+    expect(card).toHaveClass('rounded-xl', 'border-solid')
+    expect(card).not.toHaveClass('border-dashed')
+  }
+})
+
 beforeEach(() => {
   pluginOptions = plugins
   requestPluginInstances = []
@@ -321,7 +330,10 @@ test.each([
     if (savedUrl) await user.type(address, savedUrl)
     await user.click(screen.getByRole('button', { name: 'Update Channel' }))
     await waitFor(() => expect(put).toHaveBeenCalled())
-    expect(put.mock.calls[0]?.[1]).toMatchObject({ id: 42, base_url: savedUrl })
+    expect(put.mock.calls[0]?.[1]).toMatchObject({
+      id: 42,
+      base_url: savedUrl,
+    })
   }
 )
 
@@ -476,6 +488,27 @@ test('selecting a plugin opens a prefilled channel and creates its explicit bind
   await user.click(screen.getByRole('button', { name: 'Open channel' }))
   await user.click(await screen.findByRole('option', { name: /Video A/ }))
   expect(screen.getByLabelText('API Key *')).toHaveValue('')
+})
+
+test('keeps connection fields visible and preserves advanced edits when closed', async () => {
+  const user = userEvent.setup()
+  render(<ConfigurationHarness />)
+  await user.click(await screen.findByRole('option', { name: /Video A/ }))
+  const name = screen.getByLabelText('Name *')
+  fireEvent.change(name, { target: { value: 'My channel' } })
+  const routingTab = screen.getByRole('tab', { name: /Routing & Mapping/ })
+  await user.click(routingTab)
+  expect(name).toBeVisible()
+  fireEvent.change(screen.getByLabelText('Priority'), {
+    target: { value: '7' },
+  })
+  await user.click(
+    screen.getByRole('button', { name: 'Close advanced settings' })
+  )
+  expect(routingTab).toHaveAttribute('aria-selected', 'false')
+  expect(name).toHaveValue('My channel')
+  await user.click(routingTab)
+  expect(screen.getByLabelText('Priority')).toHaveValue(7)
 })
 
 test('changing plugins preserves credentials and custom settings while applying existing model and address rules', async () => {
@@ -685,7 +718,9 @@ test('creating a migrated provider uses its plugin binding instead of the legacy
     .mockResolvedValue({ data: { success: true } })
   const user = userEvent.setup()
   render(<ConfigurationHarness />)
-  const plugin = await screen.findByRole('option', { name: 'Sora Plugin sora' })
+  const plugin = await screen.findByRole('option', {
+    name: 'Sora Plugin sora',
+  })
   expect(
     screen.queryByRole('option', { name: 'Sora Built-in #55' })
   ).not.toBeInTheDocument()
@@ -923,7 +958,9 @@ test('plugin model shortcuts truncate long names and omit plugins without model 
   const row = screen.getByRole('group', { name: 'Plugin extensions' })
   expect(row).toHaveClass('flex-wrap')
   expect(screen.getByText(name)).toHaveClass('truncate', 'max-w-36')
-  const trigger = screen.getByRole('button', { name: `${name} Selected 0 / 1` })
+  const trigger = screen.getByRole('button', {
+    name: `${name} Selected 0 / 1`,
+  })
   expect(trigger).toHaveAttribute('title', name)
   expect(trigger).toHaveClass('min-w-0', 'max-w-full')
   expect(screen.getAllByRole('button')).toHaveLength(1)
@@ -1144,7 +1181,7 @@ test('model discovery discards a response for old credentials and retains manual
   expect(
     screen.getByRole('button', { name: 'current-upstream-model' })
   ).toBeVisible()
-  expect(screen.getByText('custom-model')).toBeVisible()
+  expect(screen.getAllByText('custom-model').length).toBeGreaterThan(0)
 })
 
 test('model discovery reports failures inline and allows an empty result to fall back to manual models', async () => {
@@ -1207,18 +1244,29 @@ test('quick options and detailed settings share changes across tabs and save the
   expect(
     screen.getByRole('switch', { name: 'Enable Responses WebSocket' })
   ).not.toBeChecked()
-  const passthrough = screen.getByRole('switch', { name: 'Pass Through Body' })
-  expect(passthrough).not.toBeChecked()
-  await user.click(passthrough)
-  expect(passthrough).not.toBeChecked()
+  const passthrough = screen.getAllByRole('switch', {
+    name: 'Pass Through Body',
+  })
+  expect(passthrough).toHaveLength(2)
+  for (const toggle of passthrough) expect(toggle).not.toBeChecked()
+  const secondPassthrough = passthrough[1]
+  if (!secondPassthrough) throw new Error('second passthrough toggle missing')
+  await user.click(secondPassthrough)
+  for (const toggle of passthrough) expect(toggle).not.toBeChecked()
   await user.click(
     await screen.findByRole('button', { name: 'Enable passthrough' })
   )
-  expect(passthrough).toBeChecked()
+  for (const toggle of passthrough) expect(toggle).toBeChecked()
   expect(screen.getByRole('switch', { name: 'Force Format' })).toBeVisible()
   expect(
     screen.getByRole('switch', { name: 'Allow service_tier passthrough' })
   ).toBeVisible()
+  const autoConvert = screen.getByRole('switch', {
+    name: 'Auto-convert Completions to Responses',
+  })
+  expect(autoConvert).not.toBeChecked()
+  await user.click(autoConvert)
+  expect(autoConvert).toBeChecked()
 
   await user.click(screen.getByRole('tab', { name: /Other Settings/ }))
   const modelCheck = screen.getByRole('switch', {
@@ -1258,12 +1306,84 @@ test('quick options and detailed settings share changes across tabs and save the
   expect(JSON.parse(payload.setting)).toMatchObject({
     pass_through_body_enabled: true,
     responses_websocket_enabled: false,
+    auto_convert_chat_to_responses: true,
   })
   expect(JSON.parse(payload.settings)).toMatchObject({
     upstream_model_update_check_enabled: true,
     upstream_model_update_auto_sync_enabled: true,
   })
 })
+
+test.each([
+  { type: 59, name: 'Sub2API', layout: 'stacked' },
+  { type: 60, name: 'New API', layout: 'stacked' },
+  { type: 59, name: 'Sub2API', layout: 'inline' },
+  { type: 60, name: 'New API', layout: 'inline' },
+])(
+  '$name auto-conversion saves and reloads from $layout quick options and stays in sync with detailed settings',
+  async ({ type, layout }) => {
+    if (layout === 'inline') useWideScreen()
+    editingChannel = {
+      ...editingChannel,
+      type,
+      setting: JSON.stringify({ proxy: 'http://proxy.example:8080' }),
+    }
+    const put = vi
+      .spyOn(api, 'put')
+      .mockImplementation(async (_url, payload) => {
+        editingChannel = { ...editingChannel, ...(payload as Partial<Channel>) }
+        return { data: { success: true } }
+      })
+    const user = userEvent.setup()
+    render(<ConfigurationHarness currentRow={editingChannel} />)
+    await screen.findByDisplayValue('Existing channel')
+    const quick = within(screen.getByRole('group', { name: 'Quick options' }))
+    const toggle = quick.getByRole('switch', {
+      name: 'Auto-convert Completions to Responses',
+    })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    expect(toggle).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(editingChannel.setting ?? '{}')).toMatchObject({
+      auto_convert_chat_to_responses: true,
+      proxy: 'http://proxy.example:8080',
+    })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Update Channel' })
+      ).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole('button', { name: 'Open channel' }))
+    await screen.findByDisplayValue('Existing channel')
+    expect(
+      within(screen.getByRole('group', { name: 'Quick options' })).getByRole(
+        'switch',
+        { name: 'Auto-convert Completions to Responses' }
+      )
+    ).toBeChecked()
+    await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
+    const detailed = within(
+      screen.getByRole('group', { name: 'Request processing' })
+    ).getByRole('switch', { name: 'Auto-convert Completions to Responses' })
+    expect(detailed).toBeChecked()
+    await user.click(detailed)
+    await user.click(screen.getByRole('tab', { name: /Connection & Models/ }))
+    expect(
+      within(screen.getByRole('group', { name: 'Quick options' })).getByRole(
+        'switch',
+        { name: 'Auto-convert Completions to Responses' }
+      )
+    ).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+    expect(JSON.parse(editingChannel.setting ?? '{}')).toMatchObject({
+      auto_convert_chat_to_responses: false,
+      proxy: 'http://proxy.example:8080',
+    })
+  }
+)
 
 test.each(['stacked', 'inline'])(
   'advanced custom body passthrough saves and reloads from %s quick options and can be disabled in detailed settings',
@@ -1289,7 +1409,10 @@ test.each(['stacked', 'inline'])(
     const put = vi
       .spyOn(api, 'put')
       .mockImplementation(async (_url, payload) => {
-        editingChannel = { ...editingChannel, ...(payload as Partial<Channel>) }
+        editingChannel = {
+          ...editingChannel,
+          ...(payload as Partial<Channel>),
+        }
         return { data: { success: true } }
       })
     const user = userEvent.setup()
@@ -1473,7 +1596,7 @@ test('editing legacy channels retains the full provider list and saves the origi
   const legacy = screen.getByRole('option', { name: 'Sora Built-in #55' })
   expect(legacy).toHaveAttribute('aria-current', 'true')
   await user.click(legacy)
-  expect(screen.getByText('custom-model')).toBeVisible()
+  expect(screen.getAllByText('custom-model').length).toBeGreaterThan(0)
   expect(screen.getByDisplayValue('https://saved.example')).toBeVisible()
   fireEvent.change(screen.getByLabelText('Name *'), {
     target: { value: 'Renamed legacy channel' },
@@ -1505,25 +1628,25 @@ test('opening and reselecting an existing plugin preserves its saved configurati
   render(<ConfigurationHarness currentRow={editingChannel} />)
   expect(await screen.findByDisplayValue('Existing channel')).toBeVisible()
   expect(screen.getByDisplayValue('https://saved.example')).toBeVisible()
-  expect(screen.getByText('custom-model')).toBeVisible()
+  expect(screen.getAllByText('custom-model').length).toBeGreaterThan(0)
   expect(screen.queryByLabelText('Task plugin *')).not.toBeInTheDocument()
   const providerControl = screen.getByRole('button', {
     name: 'Change provider',
   })
   await user.click(await within(providerControl).findByText('Video A'))
   await user.click(await screen.findByRole('option', { name: /Video A/ }))
-  expect(screen.getByText('custom-model')).toBeVisible()
+  expect(screen.getAllByText('custom-model').length).toBeGreaterThan(0)
   expect(screen.getByDisplayValue('https://saved.example')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Change provider' }))
   await user.click(
     screen.getByRole('button', { name: 'Back to configuration' })
   )
-  expect(screen.getByText('custom-model')).toBeVisible()
+  expect(screen.getAllByText('custom-model').length).toBeGreaterThan(0)
   await user.click(screen.getByRole('button', { name: 'Change provider' }))
   await user.click(screen.getByRole('option', { name: /^Video B Plugin/ }))
   expect(screen.getByDisplayValue('Existing channel')).toBeVisible()
   expect(screen.getByDisplayValue('https://saved.example')).toBeVisible()
-  expect(screen.getByText('video-b-1')).toBeVisible()
+  expect(screen.getAllByText('video-b-1').length).toBeGreaterThan(0)
   await user.click(screen.getByRole('tab', { name: /Routing & Mapping/ }))
   expect(screen.getByLabelText('Priority')).toHaveValue(7)
 })
@@ -2189,65 +2312,76 @@ test('advanced custom edits preview draft connection settings with the saved key
   )
 })
 
-test('an operator without sensitive write permission can discover saved models and update routing', async () => {
-  useAuthStore.setState({
-    auth: {
-      ...originalAuth,
-      user: {
-        id: 10,
-        username: 'operator',
-        role: ROLE.ADMIN,
-        permissions: {
-          admin_permissions: {
-            channel: { read: true, write: true, operate: true },
+test.each([1, 59, 60])(
+  'an operator without sensitive write permission can discover saved models and update routing for channel type %i',
+  async (type) => {
+    editingChannel = { ...editingChannel, type }
+    useAuthStore.setState({
+      auth: {
+        ...originalAuth,
+        user: {
+          id: 10,
+          username: 'operator',
+          role: ROLE.ADMIN,
+          permissions: {
+            admin_permissions: {
+              channel: { read: true, write: true, operate: true },
+            },
           },
         },
       },
-    },
-  })
-  const put = vi
-    .spyOn(api, 'put')
-    .mockResolvedValue({ data: { success: true } })
-  const user = userEvent.setup()
-  render(<ConfigurationHarness currentRow={editingChannel} />)
-  await screen.findByDisplayValue('Existing channel')
-  expect(screen.getByRole('button', { name: 'Change provider' })).toBeDisabled()
-  expect(screen.getByLabelText('API Key *')).toBeDisabled()
-  const quick = within(screen.getByRole('group', { name: 'Quick options' }))
-  for (const name of [
-    'Pass Through Body',
-    'Detect model updates',
-    'Responses WebSocket',
-  ]) {
-    const toggle = quick.getByRole('switch', { name })
-    expect(toggle).toHaveAttribute('aria-disabled', 'true')
-    await user.click(toggle)
-    expect(toggle).not.toBeChecked()
+    })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const user = userEvent.setup()
+    render(<ConfigurationHarness currentRow={editingChannel} />)
+    await screen.findByDisplayValue('Existing channel')
+    expect(
+      screen.getByRole('button', { name: 'Change provider' })
+    ).toBeDisabled()
+    expect(screen.getByLabelText('API Key *')).toBeDisabled()
+    const quick = within(screen.getByRole('group', { name: 'Quick options' }))
+    for (const name of [
+      'Pass Through Body',
+      'Detect model updates',
+      'Responses WebSocket',
+      ...(type === 59 || type === 60
+        ? ['Auto-convert Completions to Responses']
+        : []),
+    ]) {
+      const toggle = quick.getByRole('switch', { name })
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+      await user.click(toggle)
+      expect(toggle).not.toBeChecked()
+    }
+    expect(
+      quick.getByRole('switch', { name: 'Auto-disable channel' })
+    ).not.toHaveAttribute('aria-disabled', 'true')
+    await user.click(
+      screen.getByRole('button', { name: 'Fetch from Upstream' })
+    )
+    expect(
+      await screen.findByRole('checkbox', { name: 'upstream-model' })
+    ).toBeVisible()
+    await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
+    const thinking = screen.getByRole('switch', { name: 'Thinking to Content' })
+    expect(thinking).toHaveAttribute('aria-disabled', 'true')
+    await user.click(thinking)
+    expect(thinking).not.toBeChecked()
+    await user.click(screen.getByRole('tab', { name: /Other Settings/ }))
+    expect(screen.getByLabelText('Proxy Address')).toBeDisabled()
+    await user.click(screen.getByRole('tab', { name: /Routing & Mapping/ }))
+    fireEvent.change(screen.getByLabelText('Priority'), {
+      target: { value: '8' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    expect(put.mock.calls[0]?.[1]).toMatchObject({ id: 42, priority: 8 })
+    expect(put.mock.calls[0]?.[1]).not.toHaveProperty('setting')
+    expect(put.mock.calls[0]?.[1]).not.toHaveProperty('key')
   }
-  expect(
-    quick.getByRole('switch', { name: 'Auto-disable channel' })
-  ).not.toHaveAttribute('aria-disabled', 'true')
-  await user.click(screen.getByRole('button', { name: 'Fetch from Upstream' }))
-  expect(
-    await screen.findByRole('checkbox', { name: 'upstream-model' })
-  ).toBeVisible()
-  await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
-  const thinking = screen.getByRole('switch', { name: 'Thinking to Content' })
-  expect(thinking).toHaveAttribute('aria-disabled', 'true')
-  await user.click(thinking)
-  expect(thinking).not.toBeChecked()
-  await user.click(screen.getByRole('tab', { name: /Other Settings/ }))
-  expect(screen.getByLabelText('Proxy Address')).toBeDisabled()
-  await user.click(screen.getByRole('tab', { name: /Routing & Mapping/ }))
-  fireEvent.change(screen.getByLabelText('Priority'), {
-    target: { value: '8' },
-  })
-  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
-  await waitFor(() => expect(put).toHaveBeenCalled())
-  expect(put.mock.calls[0]?.[1]).toMatchObject({ id: 42, priority: 8 })
-  expect(put.mock.calls[0]?.[1]).not.toHaveProperty('setting')
-  expect(put.mock.calls[0]?.[1]).not.toHaveProperty('key')
-})
+)
 
 test.each([
   ['random', 'Random', 'polling', 'Polling'],
@@ -3023,9 +3157,15 @@ test('header passthrough quick option confirms before writing the wildcard rule 
   expect(headers).toBeChecked()
 
   await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
-  const editor = screen.getByLabelText(
-    'Request Header Override'
-  ) as HTMLTextAreaElement
+  const headerOverride = screen
+    .getByText('Request Header Override')
+    .closest<HTMLElement>('[data-slot="form-item"]')
+  if (!headerOverride) throw new Error('header override form item missing')
+  const headerEditor = within(headerOverride)
+  await user.click(headerEditor.getByRole('button', { name: 'JSON Mode' }))
+  const editor = headerEditor.getByRole('textbox', {
+    name: 'JSON',
+  }) as HTMLTextAreaElement
   expect(JSON.parse(editor.value)).toEqual({ '*': true })
 
   await user.click(screen.getByRole('tab', { name: /Connection & Models/ }))
@@ -3054,9 +3194,15 @@ test('the header override passthrough template button confirms before filling th
   render(<ConfigurationHarness currentRow={editingChannel} />)
   await screen.findByDisplayValue('Existing channel')
   await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
-  const editor = screen.getByLabelText(
-    'Request Header Override'
-  ) as HTMLTextAreaElement
+  const headerOverride = screen
+    .getByText('Request Header Override')
+    .closest<HTMLElement>('[data-slot="form-item"]')
+  if (!headerOverride) throw new Error('header override form item missing')
+  const headerEditor = within(headerOverride)
+  await user.click(headerEditor.getByRole('button', { name: 'JSON Mode' }))
+  const editor = headerEditor.getByRole('textbox', {
+    name: 'JSON',
+  }) as HTMLTextAreaElement
   expect(editor.value).toBe('')
 
   await user.click(screen.getByRole('button', { name: 'Passthrough Template' }))
@@ -3664,7 +3810,9 @@ test('a plugin channel edits the settings its plugin declares, shows its key for
     .mockResolvedValue({ data: { success: true } })
   const user = userEvent.setup()
   render(<ConfigurationHarness currentRow={editingChannel} />)
-  const settings = await screen.findByRole('group', { name: 'Plugin settings' })
+  const settings = await screen.findByRole('group', {
+    name: 'Plugin settings',
+  })
   const address = within(settings).getByRole('textbox', {
     name: 'Upload address',
   })

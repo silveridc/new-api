@@ -19,8 +19,13 @@ type ChannelSettings struct {
 	Proxy                     string `json:"proxy"`
 	PassThroughBodyEnabled    bool   `json:"pass_through_body_enabled,omitempty"`
 	ResponsesWebSocketEnabled bool   `json:"responses_websocket_enabled,omitempty"`
-	SystemPrompt              string `json:"system_prompt,omitempty"`
-	SystemPromptOverride      bool   `json:"system_prompt_override,omitempty"`
+	// AutoConvertChatToResponses sends OpenAI-family chat traffic (chat
+	// completions and Claude messages) to this channel as Responses requests.
+	// Enable it for upstreams that retired the chat completions endpoint. On an
+	// OpenAI Responses channel it also admits that traffic to selection.
+	AutoConvertChatToResponses bool   `json:"auto_convert_chat_to_responses,omitempty"`
+	SystemPrompt               string `json:"system_prompt,omitempty"`
+	SystemPromptOverride       bool   `json:"system_prompt_override,omitempty"`
 	// TaskExtendPluginKeys lists the task plugins a New API channel (type 60)
 	// is extended with. The upstream gateway may host many plugins, so the
 	// channel serves every listed plugin's models while the request still pins

@@ -17,32 +17,33 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect } from 'react';
-import { useTranslation } from 'react-i18next';
+import { serviceText } from '../../../../services/dto';
 import {
-  Modal,
-  Button,
-  Typography,
-  Card,
-  List,
-  Space,
-  Input,
-  Spin,
-  Popconfirm,
-  Tag,
-  Empty,
-  Row,
-  Col,
-  Progress,
-  Checkbox,
-} from '@douyinfe/semi-ui';
-import {
-  IconDownload,
   IconDelete,
+  IconDownload,
+  IconPlus,
   IconRefresh,
   IconSearch,
-  IconPlus,
 } from '@douyinfe/semi-icons';
+import {
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Empty,
+  Input,
+  List,
+  Modal,
+  Popconfirm,
+  Progress,
+  Row,
+  Space,
+  Spin,
+  Tag,
+  Typography,
+} from '@douyinfe/semi-ui';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
   authHeader,
@@ -51,24 +52,59 @@ import {
   showSuccess,
 } from '../../../../helpers';
 
+import { isNumber, isObject, isString } from '../../../../services/dto';
+import type {
+  ChannelForm,
+  JsonObject,
+  JsonValue,
+} from '../../../../types/channels';
+import {
+  channelEnvelope,
+  channelErrorMessage,
+  isJsonObject,
+} from '../../../../types/channels';
+interface OllamaModel extends JsonObject {
+  id: string;
+  owned_by?: string;
+  size?: number;
+  digest?: string;
+  modified_at?: string;
+  details?: JsonValue;
+}
+interface PullProgress {
+  status: string;
+  completed?: number;
+  total?: number;
+}
+interface Props {
+  visible: boolean;
+  onCancel: () => void;
+  channelId?: number;
+  channelInfo: Partial<ChannelForm> & { ollama_base_url?: string };
+  onModelsUpdate?: (options?: { silent?: boolean }) => void;
+  onApplyModels?: (options: { mode: 'append'; modelIds: string[] }) => void;
+}
+
 const { Text, Title } = Typography;
 
 const CHANNEL_TYPE_OLLAMA = 4;
 
-const parseMaybeJSON = (value) => {
+const parseMaybeJSON = (value: unknown): unknown => {
   if (!value) return null;
   if (typeof value === 'object') return value;
   if (typeof value === 'string') {
     try {
       return JSON.parse(value);
-    } catch (error) {
+    } catch (_error) {
       return null;
     }
   }
   return null;
 };
 
-const resolveOllamaBaseUrl = (info) => {
+const resolveOllamaBaseUrl = (
+  info: Props['channelInfo'] | null | undefined,
+) => {
   if (!info) {
     return '';
   }
@@ -85,7 +121,7 @@ const resolveOllamaBaseUrl = (info) => {
   }
 
   const parsed = parseMaybeJSON(info.other_info);
-  if (parsed && typeof parsed === 'object') {
+  if (isObject(parsed)) {
     const candidate =
       (typeof parsed.base_url === 'string' && parsed.base_url.trim()) ||
       (typeof parsed.public_url === 'string' && parsed.public_url.trim()) ||
@@ -98,13 +134,14 @@ const resolveOllamaBaseUrl = (info) => {
   return '';
 };
 
-const normalizeModels = (items) => {
+const normalizeModels = (items: unknown): OllamaModel[] => {
   if (!Array.isArray(items)) {
     return [];
   }
 
-  return items
-    .map((item) => {
+  const list: unknown[] = items;
+  return list
+    .map((item): OllamaModel | null => {
       if (!item) {
         return null;
       }
@@ -116,24 +153,24 @@ const normalizeModels = (items) => {
         };
       }
 
-      if (typeof item === 'object') {
+      if (isJsonObject(item)) {
         const candidateId =
           item.id || item.ID || item.name || item.model || item.Model;
-        if (!candidateId) {
+        if (typeof candidateId !== 'string' || !candidateId) {
           return null;
         }
 
         const metadata = item.metadata || item.Metadata;
-        const normalized = {
+        const normalized: OllamaModel = {
           ...item,
           id: candidateId,
-          owned_by: item.owned_by || item.ownedBy || 'ollama',
+          owned_by: serviceText(item.owned_by || item.ownedBy || 'ollama'),
         };
 
         if (typeof item.size === 'number' && !normalized.size) {
           normalized.size = item.size;
         }
-        if (metadata && typeof metadata === 'object') {
+        if (isJsonObject(metadata)) {
           if (typeof metadata.size === 'number' && !normalized.size) {
             normalized.size = metadata.size;
           }
@@ -156,7 +193,7 @@ const normalizeModels = (items) => {
 
       return null;
     })
-    .filter(Boolean);
+    .filter((model): model is OllamaModel => model !== null);
 };
 
 const OllamaModelModal = ({
@@ -166,17 +203,19 @@ const OllamaModelModal = ({
   channelInfo,
   onModelsUpdate,
   onApplyModels,
-}) => {
+}: Props) => {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const [models, setModels] = useState([]);
-  const [filteredModels, setFilteredModels] = useState([]);
+  const [models, setModels] = useState<OllamaModel[]>([]);
+  const [filteredModels, setFilteredModels] = useState<OllamaModel[]>([]);
   const [searchValue, setSearchValue] = useState('');
   const [pullModelName, setPullModelName] = useState('');
   const [pullLoading, setPullLoading] = useState(false);
-  const [pullProgress, setPullProgress] = useState(null);
-  const [eventSource, setEventSource] = useState(null);
-  const [selectedModelIds, setSelectedModelIds] = useState([]);
+  const [pullProgress, setPullProgress] = useState<PullProgress | null>(null);
+  const [eventSource, setEventSource] = useState<{ close: () => void } | null>(
+    null,
+  );
+  const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
 
   const handleApplyAllModels = () => {
     if (!onApplyModels || selectedModelIds.length === 0) {
@@ -185,7 +224,7 @@ const OllamaModelModal = ({
     onApplyModels({ mode: 'append', modelIds: selectedModelIds });
   };
 
-  const handleToggleModel = (modelId, checked) => {
+  const handleToggleModel = (modelId: string, checked: unknown) => {
     if (!modelId) {
       return;
     }
@@ -218,7 +257,7 @@ const OllamaModelModal = ({
     let liveFetchSucceeded = false;
     let fallbackSucceeded = false;
     let lastError = '';
-    let nextModels = [];
+    let nextModels: OllamaModel[] = [];
 
     try {
       if (shouldTryLiveFetch && resolvedBaseUrl) {
@@ -229,9 +268,10 @@ const OllamaModelModal = ({
             key: channelInfo?.key || '',
           };
 
-          const res = await API.post('/api/channel/fetch_models', payload, {
+          const raw = await API.post('/api/channel/fetch_models', payload, {
             skipErrorHandler: true,
           });
+          const res = { data: channelEnvelope(raw.data) };
 
           if (res?.data?.success) {
             nextModels = normalizeModels(res.data.data);
@@ -240,7 +280,7 @@ const OllamaModelModal = ({
             lastError = res.data.message;
           }
         } catch (error) {
-          const message = error?.response?.data?.message || error.message;
+          const message = channelErrorMessage(error);
           if (message) {
             lastError = message;
           }
@@ -251,9 +291,10 @@ const OllamaModelModal = ({
 
       if ((!liveFetchSucceeded || nextModels.length === 0) && channelId) {
         try {
-          const res = await API.get(`/api/channel/fetch_models/${channelId}`, {
+          const raw = await API.get(`/api/channel/fetch_models/${channelId}`, {
             skipErrorHandler: true,
           });
+          const res = { data: channelEnvelope(raw.data) };
 
           if (res?.data?.success) {
             nextModels = normalizeModels(res.data.data);
@@ -263,7 +304,7 @@ const OllamaModelModal = ({
             lastError = res.data.message;
           }
         } catch (error) {
-          const message = error?.response?.data?.message || error.message;
+          const message = channelErrorMessage(error);
           if (message) {
             lastError = message;
           }
@@ -335,7 +376,7 @@ const OllamaModelModal = ({
       const fetchHeaders = {
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
-        'New-API-User': String(userId),
+        'New-API-User': serviceText(userId),
         ...authHeaders,
       };
 
@@ -353,6 +394,7 @@ const OllamaModelModal = ({
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
+      if (!response.body) throw new Error('Missing response stream');
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -383,11 +425,23 @@ const OllamaModelModal = ({
                   return;
                 }
 
-                const data = JSON.parse(eventData);
+                const data: unknown = JSON.parse(eventData);
+                if (!isObject(data)) throw new Error('Invalid progress event');
 
                 if (data.status) {
                   // 处理进度数据
-                  setPullProgress(data);
+                  if (
+                    !isString(data.status) ||
+                    (data.completed !== undefined &&
+                      !isNumber(data.completed)) ||
+                    (data.total !== undefined && !isNumber(data.total))
+                  )
+                    throw new Error('Invalid progress event');
+                  setPullProgress({
+                    status: data.status,
+                    completed: data.completed,
+                    total: data.total,
+                  });
                 } else if (data.error) {
                   // 处理错误
                   showError(data.error);
@@ -397,7 +451,7 @@ const OllamaModelModal = ({
                   return;
                 } else if (data.message) {
                   // 处理成功消息
-                  showSuccess(data.message);
+                  showSuccess(serviceText(data.message));
                   setPullModelName('');
                   setPullProgress(null);
                   setPullLoading(false);
@@ -420,7 +474,7 @@ const OllamaModelModal = ({
           setEventSource(null);
           await refreshModels();
         } catch (error) {
-          if (error?.name === 'AbortError') {
+          if (isObject(error) && error.name === 'AbortError') {
             setPullProgress(null);
             setPullLoading(false);
             setEventSource(null);
@@ -437,8 +491,10 @@ const OllamaModelModal = ({
 
       await processStream();
     } catch (error) {
-      if (error?.name !== 'AbortError') {
-        showError(t('模型拉取失败: {{error}}', { error: error.message }));
+      if (!isObject(error) || error.name !== 'AbortError') {
+        showError(
+          t('模型拉取失败: {{error}}', { error: channelErrorMessage(error) }),
+        );
       }
       setPullLoading(false);
       setPullProgress(null);
@@ -448,14 +504,15 @@ const OllamaModelModal = ({
   };
 
   // 删除模型
-  const deleteModel = async (modelName) => {
+  const deleteModel = async (modelName: string) => {
     try {
-      const res = await API.delete('/api/channel/ollama/delete', {
+      const raw = await API.delete('/api/channel/ollama/delete', {
         data: {
           channel_id: channelId,
           model_name: modelName,
         },
       });
+      const res = { data: channelEnvelope(raw.data) };
 
       if (res.data.success) {
         showSuccess(t('模型删除成功'));
@@ -467,7 +524,9 @@ const OllamaModelModal = ({
         showError(res.data.message || t('模型删除失败'));
       }
     } catch (error) {
-      showError(t('模型删除失败: {{error}}', { error: error.message }));
+      showError(
+        t('模型删除失败: {{error}}', { error: channelErrorMessage(error) }),
+      );
     }
   };
 
@@ -499,7 +558,7 @@ const OllamaModelModal = ({
     }
 
     if (channelId || Number(channelInfo?.type) === CHANNEL_TYPE_OLLAMA) {
-      fetchModels();
+      void fetchModels();
     }
   }, [
     visible,
@@ -519,7 +578,7 @@ const OllamaModelModal = ({
     };
   }, [eventSource]);
 
-  const formatModelSize = (size) => {
+  const formatModelSize = (size: number | undefined) => {
     if (!size) return '-';
     const gb = size / (1024 * 1024 * 1024);
     return gb >= 1
@@ -560,7 +619,9 @@ const OllamaModelModal = ({
                 placeholder={t('请输入模型名称，例如: llama3.2, qwen2.5:7b')}
                 value={pullModelName}
                 onChange={(value) => setPullModelName(value)}
-                onEnterPress={pullModel}
+                onEnterPress={() => {
+                  void pullModel();
+                }}
                 disabled={pullLoading}
                 showClear
               />
@@ -569,7 +630,9 @@ const OllamaModelModal = ({
               <Button
                 theme='solid'
                 type='primary'
-                onClick={pullModel}
+                onClick={() => {
+                  void pullModel();
+                }}
                 loading={pullLoading}
                 disabled={!pullModelName.trim()}
                 icon={<IconDownload />}
@@ -693,7 +756,9 @@ const OllamaModelModal = ({
               <Button
                 theme='light'
                 type='primary'
-                onClick={fetchModels}
+                onClick={() => {
+                  void fetchModels();
+                }}
                 loading={loading}
                 icon={<IconRefresh />}
                 size='small'
@@ -718,7 +783,7 @@ const OllamaModelModal = ({
               <List
                 dataSource={filteredModels}
                 split
-                renderItem={(model) => (
+                renderItem={(model: OllamaModel) => (
                   <List.Item key={model.id}>
                     <div className='flex items-center justify-between w-full'>
                       <div className='flex items-center flex-1 min-w-0 gap-3'>

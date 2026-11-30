@@ -17,21 +17,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
-  Modal,
+  Banner,
   Button,
+  Input,
+  Modal,
   Space,
   Typography,
-  Input,
-  Banner,
 } from '@douyinfe/semi-ui';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { API, copy, showError, showSuccess } from '../../../../helpers';
+import { isObject, isString, optional } from '../../../../services/dto';
+import {
+  channelErrorMessage,
+  channelResponse,
+} from '../../../../types/channels';
+interface Props {
+  visible: boolean;
+  onCancel: () => void;
+  onSuccess: (key: string) => void;
+}
 
 const { Text } = Typography;
 
-const CodexOAuthModal = ({ visible, onCancel, onSuccess }) => {
+const CodexOAuthModal = ({ visible, onCancel, onSuccess }: Props) => {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [authorizeUrl, setAuthorizeUrl] = useState('');
@@ -40,28 +50,32 @@ const CodexOAuthModal = ({ visible, onCancel, onSuccess }) => {
   const startOAuth = async () => {
     setLoading(true);
     try {
-      const res = await API.post(
+      const raw = await API.post(
         '/api/channel/codex/oauth/start',
         {},
         { skipErrorHandler: true },
       );
+      const res = {
+        data: channelResponse(
+          raw.data,
+          (value): value is { authorize_url?: string } =>
+            isObject(value) && optional(value.authorize_url, isString),
+        ),
+      };
       if (!res?.data?.success) {
-        console.error('Codex OAuth start failed:', res?.data?.message);
+        console.error('Codex OAuth start failed');
         throw new Error(t('启动授权失败'));
       }
       const url = res?.data?.data?.authorize_url || '';
       if (!url) {
-        console.error(
-          'Codex OAuth start response missing authorize_url:',
-          res?.data,
-        );
+        console.error('Codex OAuth start response missing authorize_url');
         throw new Error(t('响应缺少授权链接'));
       }
       setAuthorizeUrl(url);
       window.open(url, '_blank', 'noopener,noreferrer');
       showSuccess(t('已打开授权页面'));
     } catch (error) {
-      showError(error?.message || t('启动授权失败'));
+      showError(channelErrorMessage(error) || t('启动授权失败'));
     } finally {
       setLoading(false);
     }
@@ -75,27 +89,34 @@ const CodexOAuthModal = ({ visible, onCancel, onSuccess }) => {
 
     setLoading(true);
     try {
-      const res = await API.post(
+      const raw = await API.post(
         '/api/channel/codex/oauth/complete',
         { input },
         { skipErrorHandler: true },
       );
+      const res = {
+        data: channelResponse(
+          raw.data,
+          (value): value is { key?: string } =>
+            isObject(value) && optional(value.key, isString),
+        ),
+      };
       if (!res?.data?.success) {
-        console.error('Codex OAuth complete failed:', res?.data?.message);
+        console.error('Codex OAuth complete failed');
         throw new Error(t('授权失败'));
       }
 
       const key = res?.data?.data?.key || '';
       if (!key) {
-        console.error('Codex OAuth complete response missing key:', res?.data);
+        console.error('Codex OAuth complete response missing key');
         throw new Error(t('响应缺少凭据'));
       }
 
-      onSuccess && onSuccess(key);
+      onSuccess(key);
       showSuccess(t('已生成授权凭据'));
-      onCancel && onCancel();
+      onCancel();
     } catch (error) {
-      showError(error?.message || t('授权失败'));
+      showError(channelErrorMessage(error) || t('授权失败'));
     } finally {
       setLoading(false);
     }
@@ -123,7 +144,9 @@ const CodexOAuthModal = ({ visible, onCancel, onSuccess }) => {
           <Button
             theme='solid'
             type='primary'
-            onClick={completeOAuth}
+            onClick={() => {
+              void completeOAuth();
+            }}
             loading={loading}
           >
             {t('生成并填入')}
@@ -140,13 +163,21 @@ const CodexOAuthModal = ({ visible, onCancel, onSuccess }) => {
         />
 
         <Space wrap>
-          <Button type='primary' onClick={startOAuth} loading={loading}>
+          <Button
+            type='primary'
+            onClick={() => {
+              void startOAuth();
+            }}
+            loading={loading}
+          >
             {t('打开授权页面')}
           </Button>
           <Button
             theme='outline'
             disabled={!authorizeUrl || loading}
-            onClick={() => copy(authorizeUrl)}
+            onClick={() => {
+              void copy(authorizeUrl);
+            }}
           >
             {t('复制授权链接')}
           </Button>

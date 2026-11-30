@@ -17,8 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Modal, Input, Typography } from '@douyinfe/semi-ui';
+import { Input, Modal, Typography } from '@douyinfe/semi-ui';
+import type { useChannelsData } from '../../../../hooks/channels/useChannelsData';
+type Props = ReturnType<typeof useChannelsData>;
 
 const BatchTagModal = ({
   showBatchSetTag,
@@ -28,7 +29,7 @@ const BatchTagModal = ({
   setBatchSetTagValue,
   selectedChannels,
   t,
-}) => {
+}: Props) => {
   return (
     <Modal
       title={t('批量设置标签')}
@@ -52,7 +53,7 @@ const BatchTagModal = ({
         <Typography.Text type='secondary'>
           {t('已选择 ${count} 个渠道').replace(
             '${count}',
-            selectedChannels.length,
+            String(selectedChannels.length),
           )}
         </Typography.Text>
       </div>

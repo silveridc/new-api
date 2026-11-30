@@ -17,38 +17,63 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { legacyChannelIconSize } from '../../../../types/channels';
+import {
+  IconBookmark,
+  IconClose,
+  IconCode,
+  IconSave,
+  IconSetting,
+  IconUser,
+} from '@douyinfe/semi-icons';
+import {
+  Avatar,
+  Banner,
+  Button,
+  Card,
+  Form,
+  SideSheet,
+  Space,
+  Spin,
+  Tag,
+  Typography,
+} from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
+  getChannelModels,
+  selectFilter,
   showError,
   showInfo,
   showSuccess,
   showWarning,
   verifyJSON,
-  selectFilter,
 } from '../../../../helpers';
+import { isList, isObject, isString } from '../../../../services/dto';
+import type { ChannelOption, JsonObject } from '../../../../types/channels';
 import {
-  SideSheet,
-  Space,
-  Button,
-  Typography,
-  Spin,
-  Banner,
-  Card,
-  Tag,
-  Avatar,
-  Form,
-} from '@douyinfe/semi-ui';
-import {
-  IconSave,
-  IconClose,
-  IconBookmark,
-  IconUser,
-  IconCode,
-  IconSetting,
-} from '@douyinfe/semi-icons';
-import { getChannelModels } from '../../../../helpers';
-import { useTranslation } from 'react-i18next';
+  channelEnvelope,
+  channelErrorMessage,
+  channelResponse,
+} from '../../../../types/channels';
+interface Props {
+  visible: boolean;
+  tag: string;
+  handleClose: () => void;
+  refresh: () => void;
+}
+interface TagForm {
+  tag: string;
+  new_tag: string | null;
+  model_mapping: string | null;
+  groups: string[];
+  models: string[];
+  param_override: string | null;
+  header_override: string | null;
+  type?: number;
+}
 
 const { Text, Title } = Typography;
 
@@ -56,16 +81,18 @@ const MODEL_MAPPING_EXAMPLE = {
   'gpt-3.5-turbo': 'gpt-3.5-turbo-0125',
 };
 
-const EditTagModal = (props) => {
+const EditTagModal = (props: Props) => {
   const { t } = useTranslation();
   const { visible, tag, handleClose, refresh } = props;
   const [loading, setLoading] = useState(false);
-  const [originModelOptions, setOriginModelOptions] = useState([]);
-  const [modelOptions, setModelOptions] = useState([]);
-  const [groupOptions, setGroupOptions] = useState([]);
+  const [originModelOptions, setOriginModelOptions] = useState<ChannelOption[]>(
+    [],
+  );
+  const [modelOptions, setModelOptions] = useState<ChannelOption[]>([]);
+  const [groupOptions, setGroupOptions] = useState<ChannelOption[]>([]);
   const [customModel, setCustomModel] = useState('');
   const [modelSearchValue, setModelSearchValue] = useState('');
-  const originInputs = {
+  const originInputs: TagForm = {
     tag: '',
     new_tag: null,
     model_mapping: null,
@@ -94,16 +121,19 @@ const EditTagModal = (props) => {
       name: keyword,
     });
   }, [modelSearchMatchedCount, modelSearchValue, t]);
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<TagForm> | null>(null);
   const getInitValues = () => ({ ...originInputs });
 
-  const handleInputChange = (name, value) => {
+  const handleInputChange = (
+    name: keyof TagForm,
+    value: TagForm[keyof TagForm],
+  ) => {
     setInputs((inputs) => ({ ...inputs, [name]: value }));
     if (formApiRef.current) {
       formApiRef.current.setValue(name, value);
     }
     if (name === 'type') {
-      let localModels = [];
+      let localModels: string[] = [];
       switch (value) {
         case 2:
           localModels = [
@@ -156,7 +186,8 @@ const EditTagModal = (props) => {
           ];
           break;
         default:
-          localModels = getChannelModels(value);
+          localModels =
+            getChannelModels(typeof value === 'number' ? value : 0) || [];
           break;
       }
       if (inputs.models.length === 0) {
@@ -167,20 +198,36 @@ const EditTagModal = (props) => {
 
   const fetchModels = async () => {
     try {
-      let res = await API.get(`/api/channel/models`);
-      let localModelOptions = res.data.data.map((model) => ({
+      const raw = await API.get(`/api/channel/models`);
+      const res = {
+        data: channelResponse(raw.data, (value): value is { id: string }[] =>
+          isList(
+            value,
+            (model): model is { id: string } =>
+              isObject(model) && isString(model.id),
+          ),
+        ),
+      };
+      if (!res.data.success) return;
+      const localModelOptions = res.data.data.map((model) => ({
         label: model.id,
         value: model.id,
       }));
       setOriginModelOptions(localModelOptions);
     } catch (error) {
-      showError(error.message);
+      showError(channelErrorMessage(error));
     }
   };
 
   const fetchGroups = async () => {
     try {
-      let res = await API.get(`/api/group/`);
+      const raw = await API.get(`/api/group/`);
+      const res = {
+        data: channelResponse(raw.data, (value): value is string[] =>
+          isList(value, isString),
+        ),
+      };
+      if (!res.data.success) return;
       if (res === undefined) {
         return;
       }
@@ -191,14 +238,23 @@ const EditTagModal = (props) => {
         })),
       );
     } catch (error) {
-      showError(error.message);
+      showError(channelErrorMessage(error));
     }
   };
 
-  const handleSave = async (values) => {
+  const handleSave = async (values?: TagForm) => {
     setLoading(true);
-    const formVals = values || formApiRef.current?.getValues() || {};
-    let data = { tag };
+    const formVals: Partial<TagForm> =
+      values || formApiRef.current?.getValues() || {};
+    const data: {
+      tag: string;
+      new_tag?: string | null;
+      model_mapping?: string;
+      groups?: string;
+      models?: string;
+      param_override?: string;
+      header_override?: string;
+    } = { tag };
     if (formVals.model_mapping) {
       if (!verifyJSON(formVals.model_mapping)) {
         showInfo('模型映射必须是合法的 JSON 格式！');
@@ -264,9 +320,10 @@ const EditTagModal = (props) => {
     setLoading(false);
   };
 
-  const submit = async (data) => {
+  const submit = async (data: JsonObject) => {
     try {
-      const res = await API.put('/api/channel/tag', data);
+      const raw = await API.put('/api/channel/tag', data);
+      const res = { data: channelEnvelope(raw.data) };
       if (res?.data?.success) {
         showSuccess('标签更新成功！');
         refresh();
@@ -278,7 +335,7 @@ const EditTagModal = (props) => {
   };
 
   useEffect(() => {
-    let localModelOptions = [...originModelOptions];
+    const localModelOptions = [...originModelOptions];
     inputs.models.forEach((model) => {
       if (!localModelOptions.find((option) => option.label === model)) {
         localModelOptions.push({
@@ -295,7 +352,8 @@ const EditTagModal = (props) => {
       if (!tag) return;
       setLoading(true);
       try {
-        const res = await API.get(`/api/channel/tag/models?tag=${tag}`);
+        const raw = await API.get(`/api/channel/tag/models?tag=${tag}`);
+        const res = { data: channelResponse(raw.data, isString) };
         if (res?.data?.success) {
           const models = res.data.data ? res.data.data.split(',') : [];
           handleInputChange('models', models);
@@ -303,15 +361,15 @@ const EditTagModal = (props) => {
           showError(res.data.message);
         }
       } catch (error) {
-        showError(error.message);
+        showError(channelErrorMessage(error));
       } finally {
         setLoading(false);
       }
     };
 
-    fetchModels().then();
-    fetchGroups().then();
-    fetchTagModels().then();
+    void fetchModels().then();
+    void fetchGroups().then();
+    void fetchTagModels().then();
     setModelSearchValue('');
     if (formApiRef.current) {
       formApiRef.current.setValues({
@@ -338,16 +396,16 @@ const EditTagModal = (props) => {
     if (customModel.trim() === '') return;
     const modelArray = customModel.split(',').map((model) => model.trim());
 
-    let localModels = [...inputs.models];
-    let localModelOptions = [...modelOptions];
-    const addedModels = [];
+    const localModels = [...inputs.models];
+    const localModelOptions = [...modelOptions];
+    const addedModels: string[] = [];
 
     modelArray.forEach((model) => {
       if (model && !localModels.includes(model)) {
         localModels.push(model);
         localModelOptions.push({
           key: model,
-          text: model,
+          label: model,
           value: model,
         });
         addedModels.push(model);
@@ -411,11 +469,13 @@ const EditTagModal = (props) => {
       }
       closeIcon={null}
     >
-      <Form
+      <Form<TagForm>
         key={tag || 'edit'}
         initValues={getInitValues()}
         getFormApi={(api) => (formApiRef.current = api)}
-        onSubmit={handleSave}
+        onSubmit={(value0) => {
+          void handleSave(value0);
+        }}
       >
         {() => (
           <Spin spinning={loading}>
@@ -424,7 +484,7 @@ const EditTagModal = (props) => {
                 {/* Header: Tag Info */}
                 <div className='flex items-center mb-2'>
                   <Avatar size='small' color='blue' className='mr-2 shadow-md'>
-                    <IconBookmark size={16} />
+                    <IconBookmark {...legacyChannelIconSize(16)} />
                   </Avatar>
                   <div>
                     <Text className='text-lg font-medium'>{t('标签信息')}</Text>
@@ -458,7 +518,7 @@ const EditTagModal = (props) => {
                     color='purple'
                     className='mr-2 shadow-md'
                   >
-                    <IconCode size={16} />
+                    <IconCode {...legacyChannelIconSize(16)} />
                   </Avatar>
                   <div>
                     <Text className='text-lg font-medium'>{t('模型配置')}</Text>
@@ -495,7 +555,17 @@ const EditTagModal = (props) => {
                       ) : null
                     }
                     style={{ width: '100%' }}
-                    onChange={(value) => handleInputChange('models', value)}
+                    onChange={(value) =>
+                      handleInputChange(
+                        'models',
+                        Array.isArray(value)
+                          ? value.filter(
+                              (model): model is string =>
+                                typeof model === 'string',
+                            )
+                          : [],
+                      )
+                    }
                   />
 
                   <Form.Input
@@ -568,7 +638,7 @@ const EditTagModal = (props) => {
                     color='orange'
                     className='mr-2 shadow-md'
                   >
-                    <IconSetting size={16} />
+                    <IconSetting {...legacyChannelIconSize(16)} />
                   </Avatar>
                   <div>
                     <Text className='text-lg font-medium'>{t('高级设置')}</Text>
@@ -717,7 +787,7 @@ const EditTagModal = (props) => {
                 {/* Header: Group Settings */}
                 <div className='flex items-center mb-2'>
                   <Avatar size='small' color='green' className='mr-2 shadow-md'>
-                    <IconUser size={16} />
+                    <IconUser {...legacyChannelIconSize(16)} />
                   </Avatar>
                   <div>
                     <Text className='text-lg font-medium'>{t('分组设置')}</Text>
@@ -733,13 +803,20 @@ const EditTagModal = (props) => {
                     label={t('分组')}
                     placeholder={t('请选择可以使用该渠道的分组，留空则不更改')}
                     multiple
-                    allowAdditions
-                    additionLabel={t(
-                      '请在系统设置页面编辑分组倍率以添加新的分组：',
-                    )}
+
                     optionList={groupOptions}
                     style={{ width: '100%' }}
-                    onChange={(value) => handleInputChange('groups', value)}
+                    onChange={(value) =>
+                      handleInputChange(
+                        'groups',
+                        Array.isArray(value)
+                          ? value.filter(
+                              (group): group is string =>
+                                typeof group === 'string',
+                            )
+                          : [],
+                      )
+                    }
                   />
                 </div>
               </Card>

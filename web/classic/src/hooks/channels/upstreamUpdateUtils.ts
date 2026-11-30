@@ -17,26 +17,35 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-export const normalizeModelList = (models = []) =>
+import { serviceText } from '../../services/dto';
+import { isObject } from '../../services/dto';
+import type { UpstreamUpdateMeta } from '../../types/channels';
+export const normalizeModelList = (
+  models: readonly unknown[] | null | undefined = [],
+): string[] =>
   Array.from(
     new Set(
-      (models || []).map((model) => String(model || '').trim()).filter(Boolean),
+      (models || [])
+        .map((model) => serviceText(model || '').trim())
+        .filter(Boolean),
     ),
   );
 
-export const parseUpstreamUpdateMeta = (settings) => {
-  let parsed = null;
+export const parseUpstreamUpdateMeta = (
+  settings: unknown,
+): UpstreamUpdateMeta => {
+  let parsed: unknown = null;
   if (settings && typeof settings === 'object') {
     parsed = settings;
   } else if (typeof settings === 'string') {
     try {
       parsed = JSON.parse(settings);
-    } catch (error) {
+    } catch (_error) {
       parsed = null;
     }
   }
 
-  if (!parsed || typeof parsed !== 'object') {
+  if (!isObject(parsed)) {
     return {
       enabled: false,
       pendingAddModels: [],
@@ -47,10 +56,14 @@ export const parseUpstreamUpdateMeta = (settings) => {
   return {
     enabled: parsed.upstream_model_update_check_enabled === true,
     pendingAddModels: normalizeModelList(
-      parsed.upstream_model_update_last_detected_models,
+      Array.isArray(parsed.upstream_model_update_last_detected_models)
+        ? parsed.upstream_model_update_last_detected_models
+        : [],
     ),
     pendingRemoveModels: normalizeModelList(
-      parsed.upstream_model_update_last_removed_models,
+      Array.isArray(parsed.upstream_model_update_last_removed_models)
+        ? parsed.upstream_model_update_last_removed_models
+        : [],
     ),
   };
 };

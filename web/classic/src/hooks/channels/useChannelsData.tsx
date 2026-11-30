@@ -17,57 +17,81 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { Button, Modal } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { TableProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { openCodexUsageModal } from '../../components/table/channels/modals/CodexUsageModal';
+import { ITEMS_PER_PAGE } from '../../constants';
 import {
   API,
+  copy,
+  loadChannelModels,
   showError,
   showInfo,
   showSuccess,
-  loadChannelModels,
-  copy,
   toBoolean,
 } from '../../helpers';
+import { isList, isNumber, isObject, isString } from '../../services/dto';
+import type {
+  AggregateTagRow,
+  ChannelAction,
+  ChannelColumnKey,
+  ChannelColumnKeys,
+  ChannelDto,
+  ChannelOption,
+  ChannelRow,
+  ChannelSearchValues,
+  ChannelTableRow,
+  ChannelVisibility,
+  EditingChannel,
+  ModelTestResult,
+  TagEdit,
+} from '../../types/channels';
 import {
-  CHANNEL_OPTIONS,
-  ITEMS_PER_PAGE,
-  MODEL_TABLE_PAGE_SIZE,
-} from '../../constants';
+  channelEnvelope,
+  channelErrorMessage,
+  channelResponse,
+  isChannelPage,
+} from '../../types/channels';
 import { useIsMobile } from '../common/useIsMobile';
 import { useTableCompactMode } from '../common/useTableCompactMode';
-import { useChannelUpstreamUpdates } from './useChannelUpstreamUpdates';
 import { parseUpstreamUpdateMeta } from './upstreamUpdateUtils';
-import { Modal, Button } from '@douyinfe/semi-ui';
-import { openCodexUsageModal } from '../../components/table/channels/modals/CodexUsageModal';
+import { useChannelUpstreamUpdates } from './useChannelUpstreamUpdates';
 
 export const useChannelsData = () => {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
 
   // Basic states
-  const [channels, setChannels] = useState([]);
+  const [channels, setChannels] = useState<ChannelTableRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [activePage, setActivePage] = useState(1);
   const [idSort, setIdSort] = useState(false);
   const [searching, setSearching] = useState(false);
   const [pageSize, setPageSize] = useState(ITEMS_PER_PAGE);
   const [channelCount, setChannelCount] = useState(0);
-  const [groupOptions, setGroupOptions] = useState([]);
+  const [groupOptions, setGroupOptions] = useState<ChannelOption[]>([]);
 
   // UI states
   const [showEdit, setShowEdit] = useState(false);
   const [enableBatchDelete, setEnableBatchDelete] = useState(false);
-  const [editingChannel, setEditingChannel] = useState({ id: undefined });
+  const [editingChannel, setEditingChannel] = useState<EditingChannel>({
+    id: undefined,
+  });
   const [showEditTag, setShowEditTag] = useState(false);
   const [editingTag, setEditingTag] = useState('');
-  const [selectedChannels, setSelectedChannels] = useState([]);
+  const [selectedChannels, setSelectedChannels] = useState<ChannelTableRow[]>(
+    [],
+  );
   const [enableTagMode, setEnableTagMode] = useState(false);
   const [showBatchSetTag, setShowBatchSetTag] = useState(false);
   const [batchSetTagValue, setBatchSetTagValue] = useState('');
   const [compactMode, setCompactMode] = useTableCompactMode('channels');
 
   // Column visibility states
-  const [visibleColumns, setVisibleColumns] = useState({});
+  const [visibleColumns, setVisibleColumns] = useState<ChannelVisibility>({});
   const [showColumnSelector, setShowColumnSelector] = useState(false);
 
   // Status filter
@@ -77,15 +101,18 @@ export const useChannelsData = () => {
 
   // Type tabs states
   const [activeTypeKey, setActiveTypeKey] = useState('all');
-  const [typeCounts, setTypeCounts] = useState({});
+  const [typeCounts, setTypeCounts] = useState<Record<string, number>>({});
 
   // Model test states
   const [showModelTestModal, setShowModelTestModal] = useState(false);
-  const [currentTestChannel, setCurrentTestChannel] = useState(null);
+  const [currentTestChannel, setCurrentTestChannel] =
+    useState<ChannelRow | null>(null);
   const [modelSearchKeyword, setModelSearchKeyword] = useState('');
-  const [modelTestResults, setModelTestResults] = useState({});
-  const [testingModels, setTestingModels] = useState(new Set());
-  const [selectedModelKeys, setSelectedModelKeys] = useState([]);
+  const [modelTestResults, setModelTestResults] = useState<
+    Record<string, ModelTestResult>
+  >({});
+  const [testingModels, setTestingModels] = useState<Set<string>>(new Set());
+  const [selectedModelKeys, setSelectedModelKeys] = useState<string[]>([]);
   const [isBatchTesting, setIsBatchTesting] = useState(false);
   const [modelTablePage, setModelTablePage] = useState(1);
   const [selectedEndpointType, setSelectedEndpointType] = useState('');
@@ -95,7 +122,18 @@ export const useChannelsData = () => {
 
   const fetchGlobalPassThroughEnabled = async () => {
     try {
-      const res = await API.get('/api/option/');
+      const raw = await API.get('/api/option/');
+      const res = {
+        data: channelResponse(
+          raw.data,
+          (value): value is { key: string; value: unknown }[] =>
+            isList(
+              value,
+              (item): item is { key: string; value: unknown } =>
+                isObject(item) && isString(item.key),
+            ),
+        ),
+      };
       const { success, data } = res?.data || {};
       if (!success || !Array.isArray(data)) {
         return;
@@ -106,7 +144,7 @@ export const useChannelsData = () => {
       if (option) {
         setGlobalPassThroughEnabled(toBoolean(option.value));
       }
-    } catch (error) {
+    } catch (_error) {
       setGlobalPassThroughEnabled(false);
     }
   };
@@ -116,12 +154,15 @@ export const useChannelsData = () => {
 
   // Multi-key management states
   const [showMultiKeyManageModal, setShowMultiKeyManageModal] = useState(false);
-  const [currentMultiKeyChannel, setCurrentMultiKeyChannel] = useState(null);
+  const [currentMultiKeyChannel, setCurrentMultiKeyChannel] =
+    useState<ChannelRow | null>(null);
 
   // Refs
   const requestCounter = useRef(0);
   const allSelectingRef = useRef(false);
-  const [formApi, setFormApi] = useState(null);
+  const [formApi, setFormApi] = useState<FormApi<ChannelSearchValues> | null>(
+    null,
+  );
 
   const formInitValues = {
     searchKeyword: '',
@@ -130,7 +171,7 @@ export const useChannelsData = () => {
   };
 
   // Column keys
-  const COLUMN_KEYS = {
+  const COLUMN_KEYS: ChannelColumnKeys = {
     ID: 'id',
     NAME: 'name',
     GROUP: 'group',
@@ -147,7 +188,7 @@ export const useChannelsData = () => {
   useEffect(() => {
     const localIdSort = localStorage.getItem('id-sort') === 'true';
     const localPageSize =
-      parseInt(localStorage.getItem('page-size')) || ITEMS_PER_PAGE;
+      parseInt(localStorage.getItem('page-size') || '') || ITEMS_PER_PAGE;
     const localEnableTagMode =
       localStorage.getItem('enable-tag-mode') === 'true';
     const localEnableBatchDelete =
@@ -163,9 +204,9 @@ export const useChannelsData = () => {
       .catch((reason) => {
         showError(reason);
       });
-    fetchGroups().then();
-    loadChannelModels().then();
-    fetchGlobalPassThroughEnabled().then();
+    void fetchGroups().then();
+    void loadChannelModels().then();
+    void fetchGlobalPassThroughEnabled().then();
   }, []);
 
   // Column visibility management
@@ -194,9 +235,19 @@ export const useChannelsData = () => {
     const savedColumns = localStorage.getItem('channels-table-columns');
     if (savedColumns) {
       try {
-        const parsed = JSON.parse(savedColumns);
+        const parsed: unknown = JSON.parse(savedColumns);
         const defaults = getDefaultColumnVisibility();
-        const merged = { ...defaults, ...parsed };
+        const merged = {
+          ...defaults,
+          ...(isObject(parsed)
+            ? Object.fromEntries(
+                Object.entries(parsed).filter(
+                  (pair): pair is [string, boolean] =>
+                    typeof pair[1] === 'boolean',
+                ),
+              )
+            : {}),
+        };
         setVisibleColumns(merged);
       } catch (e) {
         console.error('Failed to parse saved column preferences', e);
@@ -217,14 +268,28 @@ export const useChannelsData = () => {
     }
   }, [visibleColumns]);
 
-  const handleColumnVisibilityChange = (columnKey, checked) => {
+  const handleColumnVisibilityChange = (
+    columnKey: ChannelColumnKey,
+    checked: boolean | undefined,
+  ) => {
     const updatedColumns = { ...visibleColumns, [columnKey]: checked };
     setVisibleColumns(updatedColumns);
   };
 
-  const handleSelectAll = (checked) => {
-    const allKeys = Object.keys(COLUMN_KEYS).map((key) => COLUMN_KEYS[key]);
-    const updatedColumns = {};
+  const handleSelectAll = (checked: boolean | undefined) => {
+    const allKeys: ChannelColumnKey[] = [
+      COLUMN_KEYS.ID,
+      COLUMN_KEYS.NAME,
+      COLUMN_KEYS.GROUP,
+      COLUMN_KEYS.TYPE,
+      COLUMN_KEYS.STATUS,
+      COLUMN_KEYS.RESPONSE_TIME,
+      COLUMN_KEYS.BALANCE,
+      COLUMN_KEYS.PRIORITY,
+      COLUMN_KEYS.WEIGHT,
+      COLUMN_KEYS.OPERATE,
+    ];
+    const updatedColumns: ChannelVisibility = {};
     allKeys.forEach((key) => {
       updatedColumns[key] = checked;
     });
@@ -232,21 +297,22 @@ export const useChannelsData = () => {
   };
 
   // Data formatting
-  const setChannelFormat = (channels, enableTagMode) => {
-    let channelDates = [];
-    let channelTags = {};
+  const setChannelFormat = (channels: ChannelDto[], enableTagMode: boolean) => {
+    const channelDates: ChannelTableRow[] = [];
+    const channelTags: Record<string, number> = {};
 
     for (let i = 0; i < channels.length; i++) {
-      channels[i].upstreamUpdateMeta = parseUpstreamUpdateMeta(
-        channels[i].settings,
-      );
-      channels[i].key = '' + channels[i].id;
+      const channel: ChannelRow = {
+        ...channels[i],
+        upstreamUpdateMeta: parseUpstreamUpdateMeta(channels[i].settings),
+        key: String(channels[i].id),
+      };
       if (!enableTagMode) {
-        channelDates.push(channels[i]);
+        channelDates.push(channel);
       } else {
-        let tag = channels[i].tag ? channels[i].tag : '';
-        let tagIndex = channelTags[tag];
-        let tagChannelDates = undefined;
+        const tag = channels[i].tag || '';
+        const tagIndex = channelTags[tag];
+        let tagChannelDates: AggregateTagRow | undefined;
 
         if (tagIndex === undefined) {
           channelTags[tag] = 1;
@@ -260,13 +326,17 @@ export const useChannelsData = () => {
             response_time: 0,
             priority: -1,
             weight: -1,
+            children: [],
           };
-          tagChannelDates.children = [];
           channelDates.push(tagChannelDates);
         } else {
-          tagChannelDates = channelDates.find((item) => item.key === tag);
+          tagChannelDates = channelDates.find(
+            (item): item is AggregateTagRow =>
+              item.children !== undefined && item.key === tag,
+          );
         }
 
+        if (!tagChannelDates) continue;
         if (tagChannelDates.priority === -1) {
           tagChannelDates.priority = channels[i].priority;
         } else {
@@ -286,15 +356,15 @@ export const useChannelsData = () => {
         if (tagChannelDates.group === '') {
           tagChannelDates.group = channels[i].group;
         } else {
-          let channelGroupsStr = channels[i].group;
-          channelGroupsStr.split(',').forEach((item, index) => {
+          const channelGroupsStr = channels[i].group;
+          channelGroupsStr.split(',').forEach((item, _index) => {
             if (tagChannelDates.group.indexOf(item) === -1) {
               tagChannelDates.group += ',' + item;
             }
           });
         }
 
-        tagChannelDates.children.push(channels[i]);
+        tagChannelDates.children.push(channel);
         if (channels[i].status === 1) {
           tagChannelDates.status = 1;
         }
@@ -308,7 +378,7 @@ export const useChannelsData = () => {
 
   // Get form values helper
   const getFormValues = () => {
-    const formValues = formApi ? formApi.getValues() : {};
+    const formValues: ChannelSearchValues = formApi ? formApi.getValues() : {};
     return {
       searchKeyword: formValues.searchKeyword || '',
       searchGroup: formValues.searchGroup || '',
@@ -318,12 +388,12 @@ export const useChannelsData = () => {
 
   // Load channels
   const loadChannels = async (
-    page,
-    pageSize,
-    idSort,
-    enableTagMode,
+    page: number,
+    pageSize: number,
+    idSort: boolean,
+    enableTagMode: boolean,
     typeKey = activeTypeKey,
-    statusF,
+    statusF?: string,
   ) => {
     if (statusF === undefined) statusF = statusFilter;
 
@@ -346,10 +416,11 @@ export const useChannelsData = () => {
     setLoading(true);
     const typeParam = typeKey !== 'all' ? `&type=${typeKey}` : '';
     const statusParam = statusF !== 'all' ? `&status=${statusF}` : '';
-    const res = await API.get(
+    const raw = await API.get(
       `/api/channel/?p=${page}&page_size=${pageSize}&id_sort=${idSort}&tag_mode=${enableTagMode}${typeParam}${statusParam}`,
     );
 
+    const res = { data: channelResponse(raw.data, isChannelPage) };
     if (res === undefined || reqId !== requestCounter.current) {
       return;
     }
@@ -374,7 +445,7 @@ export const useChannelsData = () => {
 
   // Search channels
   const searchChannels = async (
-    enableTagMode,
+    enableTagMode: boolean,
     typeKey = activeTypeKey,
     statusF = statusFilter,
     page = 1,
@@ -398,9 +469,10 @@ export const useChannelsData = () => {
 
       const typeParam = typeKey !== 'all' ? `&type=${typeKey}` : '';
       const statusParam = statusF !== 'all' ? `&status=${statusF}` : '';
-      const res = await API.get(
+      const raw = await API.get(
         `/api/channel/search?keyword=${searchKeyword}&group=${searchGroup}&model=${searchModel}&id_sort=${sortFlag}&tag_mode=${enableTagMode}&p=${page}&page_size=${pageSz}${typeParam}${statusParam}`,
       );
+      const res = { data: channelResponse(raw.data, isChannelPage) };
       const { success, message, data } = res.data;
       if (success) {
         const { items = [], total = 0, type_counts = {} } = data;
@@ -440,8 +512,13 @@ export const useChannelsData = () => {
   const upstreamUpdates = useChannelUpstreamUpdates({ t, refresh });
 
   // Channel management
-  const manageChannel = async (id, action, record, value) => {
-    let data = { id };
+  const manageChannel = async (
+    id: number,
+    action: ChannelAction,
+    record: ChannelRow,
+    value?: string,
+  ) => {
+    const data: { id: number; priority?: number; weight?: number } = { id };
     let res;
     switch (action) {
       case 'delete':
@@ -457,13 +534,13 @@ export const useChannelsData = () => {
         break;
       case 'priority':
         if (value === '') return;
-        data.priority = parseInt(value);
+        data.priority = parseInt(value ?? '');
         res = await API.put('/api/channel/', data);
         break;
       case 'weight':
         if (value === '') return;
-        data.weight = parseInt(value);
-        if (data.weight < 0) data.weight = 0;
+        data.weight = parseInt(value ?? '');
+        if (Number(data.weight) < 0) data.weight = 0;
         res = await API.put('/api/channel/', data);
         break;
       case 'enable_all':
@@ -474,11 +551,13 @@ export const useChannelsData = () => {
         });
         break;
     }
-    const { success, message } = res.data;
+    if (!res) return;
+    const body = channelEnvelope(res.data);
+    const { success, message } = body;
     if (success) {
       showSuccess(t('操作成功完成！'));
-      let channel = res.data.data;
-      let newChannels = [...channels];
+      const channel = body.data;
+      const newChannels = [...channels];
       if (action === 'enable' || action === 'disable') {
         // 新契约下 data 是 boolean，不能读 channel.status，以请求动作为准
         record.status = action === 'enable' ? 1 : 2;
@@ -487,6 +566,8 @@ export const useChannelsData = () => {
         // 多密钥变更后状态分布在每个 key 上，直接刷新列表
         await refresh();
       } else if (action !== 'delete') {
+        if (!isObject(channel) || !isNumber(channel.status))
+          throw new Error('Invalid channel response');
         record.status = channel.status;
         setChannels(newChannels);
       } else {
@@ -498,7 +579,7 @@ export const useChannelsData = () => {
   };
 
   // Tag management
-  const manageTag = async (tag, action) => {
+  const manageTag = async (tag: string, action: 'enable' | 'disable') => {
     let res;
     switch (action) {
       case 'enable':
@@ -508,13 +589,15 @@ export const useChannelsData = () => {
         res = await API.post('/api/channel/tag/disabled', { tag: tag });
         break;
     }
-    const { success, message } = res.data;
+    if (!res) return;
+    const body = channelEnvelope(res.data);
+    const { success, message } = body;
     if (success) {
       showSuccess(t('操作成功完成！'));
-      let newChannels = [...channels];
+      const newChannels = [...channels];
       for (let i = 0; i < newChannels.length; i++) {
         if (newChannels[i].tag === tag) {
-          let status = action === 'enable' ? 1 : 2;
+          const status = action === 'enable' ? 1 : 2;
           newChannels[i]?.children?.forEach((channel) => {
             channel.status = status;
           });
@@ -528,13 +611,13 @@ export const useChannelsData = () => {
   };
 
   // Page handlers
-  const handlePageChange = (page) => {
+  const handlePageChange = (page: number) => {
     const { searchKeyword, searchGroup, searchModel } = getFormValues();
     setActivePage(page);
     if (searchKeyword === '' && searchGroup === '' && searchModel === '') {
-      loadChannels(page, pageSize, idSort, enableTagMode).then(() => {});
+      void loadChannels(page, pageSize, idSort, enableTagMode).then(() => {});
     } else {
-      searchChannels(
+      void searchChannels(
         enableTagMode,
         activeTypeKey,
         statusFilter,
@@ -545,7 +628,7 @@ export const useChannelsData = () => {
     }
   };
 
-  const handlePageSizeChange = async (size) => {
+  const handlePageSizeChange = (size: number) => {
     localStorage.setItem('page-size', size + '');
     setPageSize(size);
     setActivePage(1);
@@ -557,7 +640,7 @@ export const useChannelsData = () => {
           showError(reason);
         });
     } else {
-      searchChannels(
+      void searchChannels(
         enableTagMode,
         activeTypeKey,
         statusFilter,
@@ -571,8 +654,13 @@ export const useChannelsData = () => {
   // Fetch groups
   const fetchGroups = async () => {
     try {
-      let res = await API.get(`/api/group/`);
-      if (res === undefined) return;
+      const raw = await API.get(`/api/group/`);
+      const res = {
+        data: channelResponse(raw.data, (value): value is string[] =>
+          isList(value, isString),
+        ),
+      };
+      if (res === undefined || !res.data.success) return;
       setGroupOptions(
         res.data.data.map((group) => ({
           label: group,
@@ -580,30 +668,31 @@ export const useChannelsData = () => {
         })),
       );
     } catch (error) {
-      showError(error.message);
+      showError(channelErrorMessage(error));
     }
   };
 
   // Copy channel
-  const copySelectedChannel = async (record) => {
+  const copySelectedChannel = async (record: ChannelRow) => {
     try {
-      const res = await API.post(`/api/channel/copy/${record.id}`);
-      if (res?.data?.success) {
+      const raw = await API.post(`/api/channel/copy/${record.id}`);
+      const res = { data: channelEnvelope(raw.data) };
+      if (res.data.success) {
         showSuccess(t('渠道复制成功'));
         await refresh();
       } else {
         showError(res?.data?.message || t('渠道复制失败'));
       }
     } catch (error) {
-      showError(
-        t('渠道复制失败: ') +
-          (error?.response?.data?.message || error?.message || error),
-      );
+      showError(t('渠道复制失败: ') + channelErrorMessage(error));
     }
   };
 
   // Update channel property
-  const updateChannelProperty = (channelId, updateFn) => {
+  const updateChannelProperty = (
+    channelId: number,
+    updateFn: (channel: ChannelRow) => void,
+  ) => {
     const newChannels = [...channels];
     let updated = false;
 
@@ -627,31 +716,32 @@ export const useChannelsData = () => {
   };
 
   // Tag edit
-  const submitTagEdit = async (type, data) => {
+  const submitTagEdit = async (type: 'priority' | 'weight', data: TagEdit) => {
     switch (type) {
       case 'priority':
         if (data.priority === undefined || data.priority === '') {
           showInfo('优先级必须是整数！');
           return;
         }
-        data.priority = parseInt(data.priority);
+        data.priority = parseInt(String(data.priority));
         break;
       case 'weight':
         if (
           data.weight === undefined ||
-          data.weight < 0 ||
+          Number(data.weight) < 0 ||
           data.weight === ''
         ) {
           showInfo('权重必须是非负整数！');
           return;
         }
-        data.weight = parseInt(data.weight);
+        data.weight = parseInt(String(data.weight));
         break;
     }
 
     try {
-      const res = await API.put('/api/channel/tag', data);
-      if (res?.data?.success) {
+      const raw = await API.put('/api/channel/tag', data);
+      const res = { data: channelEnvelope(raw.data) };
+      if (res.data.success) {
         showSuccess('更新成功！');
         await refresh();
       }
@@ -666,8 +756,11 @@ export const useChannelsData = () => {
   };
 
   // Row style
-  const handleRow = (record, index) => {
-    if (record.status !== 1) {
+  const handleRow: NonNullable<TableProps<ChannelTableRow>['onRow']> = (
+    record,
+    _index,
+  ) => {
+    if (record?.status !== 1) {
       return {
         style: {
           background: 'var(--semi-color-disabled-border)',
@@ -688,14 +781,18 @@ export const useChannelsData = () => {
       showError(t('标签不能为空！'));
       return;
     }
-    let ids = selectedChannels.map((channel) => channel.id);
-    const res = await API.post('/api/channel/batch/tag', {
+    const ids = selectedChannels.map((channel) => channel.id);
+    const raw = await API.post('/api/channel/batch/tag', {
       ids: ids,
       tag: batchSetTagValue === '' ? null : batchSetTagValue,
     });
+    const res = { data: channelEnvelope(raw.data) };
     if (res.data.success) {
       showSuccess(
-        t('已为 ${count} 个渠道设置标签！').replace('${count}', res.data.data),
+        t('已为 ${count} 个渠道设置标签！').replace(
+          '${count}',
+          String(res.data.data),
+        ),
       );
       await refresh();
       setShowBatchSetTag(false);
@@ -710,18 +807,21 @@ export const useChannelsData = () => {
       return;
     }
     setLoading(true);
-    let ids = [];
+    const ids: (string | number)[] = [];
     selectedChannels.forEach((channel) => {
       ids.push(channel.id);
     });
-    const res = await API.post(`/api/channel/batch`, { ids: ids });
-    const { success, message, data } = res.data;
+    const raw = await API.post(`/api/channel/batch`, { ids: ids });
+    const res = { data: channelEnvelope(raw.data) };
+    const { success, message, data } = channelEnvelope(res.data);
     if (success) {
-      showSuccess(t('已删除 ${data} 个通道！').replace('${data}', data));
+      showSuccess(
+        t('已删除 ${data} 个通道！').replace('${data}', String(data)),
+      );
       await refresh();
       setTimeout(() => {
         if (channels.length === 0 && activePage > 1) {
-          refresh(activePage - 1);
+          void refresh(activePage - 1);
         }
       }, 100);
     } else {
@@ -732,8 +832,9 @@ export const useChannelsData = () => {
 
   // Channel operations
   const testAllChannels = async () => {
-    const res = await API.get(`/api/channel/test`);
-    const { success, message } = res.data;
+    const raw = await API.get(`/api/channel/test`);
+    const res = { data: channelEnvelope(raw.data) };
+    const { success, message } = channelEnvelope(res.data);
     if (success) {
       showInfo(t('已成功开始测试所有已启用通道，请刷新页面查看结果。'));
     } else {
@@ -742,11 +843,15 @@ export const useChannelsData = () => {
   };
 
   const deleteAllDisabledChannels = async () => {
-    const res = await API.delete(`/api/channel/disabled`);
-    const { success, message, data } = res.data;
+    const raw = await API.delete(`/api/channel/disabled`);
+    const res = { data: channelEnvelope(raw.data) };
+    const { success, message, data } = channelEnvelope(res.data);
     if (success) {
       showSuccess(
-        t('已删除所有禁用渠道，共计 ${data} 个').replace('${data}', data),
+        t('已删除所有禁用渠道，共计 ${data} 个').replace(
+          '${data}',
+          String(data),
+        ),
       );
       await refresh();
     } else {
@@ -755,8 +860,9 @@ export const useChannelsData = () => {
   };
 
   const updateAllChannelsBalance = async () => {
-    const res = await API.get(`/api/channel/update_balance`);
-    const { success, message } = res.data;
+    const raw = await API.get(`/api/channel/update_balance`);
+    const res = { data: channelEnvelope(raw.data) };
+    const { success, message } = channelEnvelope(res.data);
     if (success) {
       showInfo(t('已更新完毕所有已启用通道余额！'));
     } else {
@@ -764,22 +870,27 @@ export const useChannelsData = () => {
     }
   };
 
-  const updateChannelBalance = async (record) => {
+  const updateChannelBalance = async (record: ChannelRow) => {
     if (record?.type === 57) {
       openCodexUsageModal({
         t,
         record,
-        onCopy: async (text) => {
-          const ok = await copy(text);
-          if (ok) showSuccess(t('已复制'));
-          else showError(t('复制失败'));
+        onCopy: (text: string) => {
+          void (async () => {
+            const ok = await copy(text);
+            if (ok) showSuccess(t('已复制'));
+            else showError(t('复制失败'));
+          })();
         },
       });
       return;
     }
 
     const res = await API.get(`/api/channel/update_balance/${record.id}/`);
-    const { success, message, balance } = res.data;
+    const body = res.data;
+    if (!isObject(body)) throw new Error('Invalid channel response');
+    const { success, message } = channelEnvelope(body);
+    const balance = isNumber(body.balance) ? body.balance : undefined;
     if (success) {
       updateChannelProperty(record.id, (channel) => {
         channel.balance = balance;
@@ -794,13 +905,18 @@ export const useChannelsData = () => {
   };
 
   const fixChannelsAbilities = async () => {
-    const res = await API.post(`/api/channel/fix`);
-    const { success, message, data } = res.data;
+    const raw = await API.post(`/api/channel/fix`);
+    const res = { data: channelEnvelope(raw.data) };
+    const { success, message, data } = channelResponse(
+      res.data,
+      (value): value is { success: number; fails: number } =>
+        isObject(value) && isNumber(value.success) && isNumber(value.fails),
+    );
     if (success) {
       showSuccess(
         t('已修复 ${success} 个通道，失败 ${fails} 个通道。')
-          .replace('${success}', data.success)
-          .replace('${fails}', data.fails),
+          .replace('${success}', String(data.success))
+          .replace('${fails}', String(data.fails)),
       );
       await refresh();
     } else {
@@ -808,10 +924,15 @@ export const useChannelsData = () => {
     }
   };
 
-  const checkOllamaVersion = async (record) => {
+  const checkOllamaVersion = async (record: ChannelRow) => {
     try {
       const res = await API.get(`/api/channel/ollama/version/${record.id}`);
-      const { success, message, data } = res.data;
+      const { success, message, data } = channelResponse(
+        res.data,
+        (value): value is { version?: string } =>
+          isObject(value) &&
+          (value.version === undefined || isString(value.version)),
+      );
 
       if (success) {
         const version = data?.version || '-';
@@ -840,7 +961,12 @@ export const useChannelsData = () => {
           centered: true,
           footer: (
             <div className='flex justify-end gap-2'>
-              <Button type='tertiary' onClick={handleCopyVersion}>
+              <Button
+                type='tertiary'
+                onClick={() => {
+                  void handleCopyVersion();
+                }}
+              >
                 {t('复制版本号')}
               </Button>
               <Button
@@ -853,7 +979,7 @@ export const useChannelsData = () => {
             </div>
           ),
           hasCancel: false,
-          hasOk: false,
+          ...{ hasOk: false },
           closable: true,
           maskClosable: true,
         });
@@ -861,18 +987,15 @@ export const useChannelsData = () => {
         showError(message || t('获取 Ollama 版本失败'));
       }
     } catch (error) {
-      const errMsg =
-        error?.response?.data?.message ||
-        error?.message ||
-        t('获取 Ollama 版本失败');
+      const errMsg = channelErrorMessage(error) || t('获取 Ollama 版本失败');
       showError(errMsg);
     }
   };
 
   // Test channel - 单个模型测试，参考旧版实现
   const testChannel = async (
-    record,
-    model,
+    record: ChannelRow,
+    model: string,
     endpointType = '',
     stream = false,
   ) => {
@@ -901,7 +1024,11 @@ export const useChannelsData = () => {
         return Promise.resolve();
       }
 
-      const { success, message, time, error_code } = res.data;
+      const body = res.data;
+      if (!isObject(body)) throw new Error('Invalid channel test response');
+      const { success, message } = channelEnvelope(body);
+      const time = isNumber(body.time) ? body.time : 0;
+      const error_code = isString(body.error_code) ? body.error_code : null;
 
       // 更新测试结果
       setModelTestResults((prev) => ({
@@ -948,13 +1075,13 @@ export const useChannelsData = () => {
         ...prev,
         [testKey]: {
           success: false,
-          message: error.message || t('网络错误'),
+          message: channelErrorMessage(error) || t('网络错误'),
           time: 0,
           timestamp: Date.now(),
           errorCode: null,
         },
       }));
-      showError(error.message || t('测试失败'));
+      showError(channelErrorMessage(error) || t('测试失败'));
     } finally {
       // 从正在测试的模型集合中移除
       setTestingModels((prev) => {
@@ -1000,7 +1127,7 @@ export const useChannelsData = () => {
       showInfo(
         t('开始批量测试 ${count} 个模型，已清空上次结果...').replace(
           '${count}',
-          models.length,
+          String(models.length),
         ),
       );
 
@@ -1018,9 +1145,12 @@ export const useChannelsData = () => {
         const batch = models.slice(i, i + concurrencyLimit);
         showInfo(
           t('正在测试第 ${current} - ${end} 个模型 (共 ${total} 个)')
-            .replace('${current}', i + 1)
-            .replace('${end}', Math.min(i + concurrencyLimit, models.length))
-            .replace('${total}', models.length),
+            .replace('${current}', String(i + 1))
+            .replace(
+              '${end}',
+              String(Math.min(i + concurrencyLimit, models.length)),
+            )
+            .replace('${total}', String(models.length)),
         );
 
         const batchPromises = batch.map((model) =>
@@ -1069,9 +1199,9 @@ export const useChannelsData = () => {
           setTimeout(() => {
             showSuccess(
               t('批量测试完成！成功: ${success}, 失败: ${fail}, 总计: ${total}')
-                .replace('${success}', successCount)
-                .replace('${fail}', failCount)
-                .replace('${total}', models.length),
+                .replace('${success}', String(successCount))
+                .replace('${fail}', String(failCount))
+                .replace('${total}', String(models.length)),
             );
           }, 100);
 
@@ -1079,14 +1209,14 @@ export const useChannelsData = () => {
         });
       }
     } catch (error) {
-      showError(t('批量测试过程中发生错误: ') + error.message);
+      showError(t('批量测试过程中发生错误: ') + channelErrorMessage(error));
     } finally {
       setIsBatchTesting(false);
     }
   };
 
   // 停止批量测试
-  const stopBatchTesting = () => {
+  const _stopBatchTesting = () => {
     shouldStopBatchTestingRef.current = true;
     setIsBatchTesting(false);
     setTestingModels(new Set());
@@ -1094,7 +1224,7 @@ export const useChannelsData = () => {
   };
 
   // 清空测试结果
-  const clearTestResults = () => {
+  const _clearTestResults = () => {
     setModelTestResults({});
     showInfo(t('已清空测试结果'));
   };
@@ -1121,9 +1251,9 @@ export const useChannelsData = () => {
   // Type counts
   const channelTypeCounts = useMemo(() => {
     if (Object.keys(typeCounts).length > 0) return typeCounts;
-    const counts = { all: channels.length };
+    const counts: Record<string, number> = { all: channels.length };
     channels.forEach((channel) => {
-      const collect = (ch) => {
+      const collect = (ch: ChannelRow) => {
         const type = ch.type;
         counts[type] = (counts[type] || 0) + 1;
       };

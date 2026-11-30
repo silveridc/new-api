@@ -17,31 +17,44 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import {
-  Modal,
-  Checkbox,
-  Empty,
-  Input,
-  Tabs,
-  Typography,
-} from '@douyinfe/semi-ui';
+interface Props {
+  visible: boolean;
+  addModels?: string[];
+  removeModels?: string[];
+  preferredTab?: string;
+  confirmLoading?: boolean;
+  onConfirm?: (selection: {
+    addModels: string[];
+    removeModels: string[];
+  }) => void;
+  onCancel: () => void;
+}
+import { legacyChannelIconSize } from '../../../../types/channels';
+import { IconSearch } from '@douyinfe/semi-icons';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import { IconSearch } from '@douyinfe/semi-icons';
+import {
+  Checkbox,
+  Empty,
+  Input,
+  Modal,
+  Tabs,
+  Typography,
+} from '@douyinfe/semi-ui';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 
-const normalizeModels = (models = []) =>
+const normalizeModels = (models: string[] = []) =>
   Array.from(
     new Set(
       (models || []).map((model) => String(model || '').trim()).filter(Boolean),
     ),
   );
 
-const filterByKeyword = (models = [], keyword = '') => {
+const filterByKeyword = (models: string[] = [], keyword = '') => {
   const normalizedKeyword = String(keyword || '')
     .trim()
     .toLowerCase();
@@ -61,7 +74,7 @@ const ChannelUpstreamUpdateModal = ({
   confirmLoading = false,
   onConfirm,
   onCancel,
-}) => {
+}: Props) => {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
 
@@ -74,8 +87,10 @@ const ChannelUpstreamUpdateModal = ({
     [removeModels],
   );
 
-  const [selectedAddModels, setSelectedAddModels] = useState([]);
-  const [selectedRemoveModels, setSelectedRemoveModels] = useState([]);
+  const [selectedAddModels, setSelectedAddModels] = useState<string[]>([]);
+  const [selectedRemoveModels, setSelectedRemoveModels] = useState<string[]>(
+    [],
+  );
   const [keyword, setKeyword] = useState('');
   const [activeTab, setActiveTab] = useState('add');
   const [partialSubmitConfirmed, setPartialSubmitConfirmed] = useState(false);
@@ -127,7 +142,7 @@ const ChannelUpstreamUpdateModal = ({
   const isIndeterminate =
     checkedCount > 0 && checkedCount < currentModels.length;
 
-  const handleToggleAllCurrent = (checked) => {
+  const handleToggleAllCurrent = (checked: boolean | undefined) => {
     if (checked) {
       const merged = normalizeModels([
         ...currentSelectedModels,
@@ -250,7 +265,7 @@ const ChannelUpstreamUpdateModal = ({
         </div>
 
         <Input
-          prefix={<IconSearch size={14} />}
+          prefix={<IconSearch {...legacyChannelIconSize(14)} />}
           placeholder={t('搜索模型')}
           value={keyword}
           onChange={(value) => setKeyword(value)}
@@ -273,7 +288,13 @@ const ChannelUpstreamUpdateModal = ({
             <Checkbox.Group
               value={currentSelectedModels}
               onChange={(values) =>
-                currentSetSelectedModels(normalizeModels(values))
+                currentSetSelectedModels(
+                  normalizeModels(
+                    values.filter(
+                      (value): value is string => typeof value === 'string',
+                    ),
+                  ),
+                )
               }
             >
               <div className='grid grid-cols-1 md:grid-cols-2 gap-x-4'>
