@@ -33,9 +33,27 @@ import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 import { MODEL_TABLE_PAGE_SIZE } from '../../../../constants';
 import { IconSearch } from '@douyinfe/semi-icons';
 
+import type { TFunction } from 'i18next';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { CheckboxEvent } from '@douyinfe/semi-ui/lib/es/checkbox';
+import type {
+  ConflictField,
+  UpstreamConflict,
+  UpstreamOverwrite,
+} from '../../../../types/models-tokens';
+interface UpstreamConflictModalProps {
+  visible: boolean;
+  onClose: () => void;
+  conflicts?: UpstreamConflict[];
+  onSubmit: (overwrite: UpstreamOverwrite[]) => Promise<boolean>;
+  t: TFunction;
+  loading?: boolean;
+}
+type ConflictRow = UpstreamConflict & { key: string };
+
 const { Text } = Typography;
 
-const FIELD_LABELS = {
+const FIELD_LABELS: Record<ConflictField, string> = {
   description: '描述',
   icon: '图标',
   tags: '标签',
@@ -43,7 +61,14 @@ const FIELD_LABELS = {
   name_rule: '命名规则',
   status: '状态',
 };
-const FIELD_KEYS = Object.keys(FIELD_LABELS);
+const FIELD_KEYS: ConflictField[] = [
+  'description',
+  'icon',
+  'tags',
+  'vendor',
+  'name_rule',
+  'status',
+];
 
 const UpstreamConflictModal = ({
   visible,
@@ -52,27 +77,35 @@ const UpstreamConflictModal = ({
   onSubmit,
   t,
   loading = false,
-}) => {
-  const [selections, setSelections] = useState({});
+}: UpstreamConflictModalProps) => {
+  const [selections, setSelections] = useState<
+    Record<string, Set<ConflictField>>
+  >({});
   const isMobile = useIsMobile();
   const [currentPage, setCurrentPage] = useState(1);
   const [searchKeyword, setSearchKeyword] = useState('');
 
-  const formatValue = (v) => {
+  const formatValue = (v: unknown) => {
     if (v === null || v === undefined) return '-';
     if (typeof v === 'string') return v || '-';
     try {
       return JSON.stringify(v, null, 2);
     } catch (_) {
-      return String(v);
+      if (
+        typeof v === 'number' ||
+        typeof v === 'boolean' ||
+        typeof v === 'bigint'
+      )
+        return String(v);
+      return '-';
     }
   };
 
   useEffect(() => {
     if (visible) {
-      const init = {};
+      const init: Record<string, Set<ConflictField>> = {};
       conflicts.forEach((item) => {
-        init[item.model_name] = new Set();
+        init[item.model_name] = new Set<ConflictField>();
       });
       setSelections(init);
       setCurrentPage(1);
@@ -82,16 +115,19 @@ const UpstreamConflictModal = ({
     }
   }, [visible, conflicts]);
 
-  const toggleField = useCallback((modelName, field, checked) => {
-    setSelections((prev) => {
-      const next = { ...prev };
-      const set = new Set(next[modelName] || []);
-      if (checked) set.add(field);
-      else set.delete(field);
-      next[modelName] = set;
-      return next;
-    });
-  }, []);
+  const toggleField = useCallback(
+    (modelName: string, field: ConflictField, checked: boolean | undefined) => {
+      setSelections((prev) => {
+        const next = { ...prev };
+        const set = new Set(next[modelName] || []);
+        if (checked) set.add(field);
+        else set.delete(field);
+        next[modelName] = set;
+        return next;
+      });
+    },
+    [],
+  );
 
   // 构造数据源与过滤后的数据源
   const dataSource = useMemo(
@@ -114,7 +150,7 @@ const UpstreamConflictModal = ({
 
   // 列头工具：当前过滤范围内可操作的行集合/勾选状态/批量设置
   const getPresentRowsForField = useCallback(
-    (fieldKey) =>
+    (fieldKey: ConflictField) =>
       (filteredDataSource || []).filter((row) =>
         (row.fields || []).some((f) => f.field === fieldKey),
       ),
@@ -122,7 +158,7 @@ const UpstreamConflictModal = ({
   );
 
   const getHeaderState = useCallback(
-    (fieldKey) => {
+    (fieldKey: ConflictField) => {
       const presentRows = getPresentRowsForField(fieldKey);
       const selectedCount = presentRows.filter((row) =>
         selections[row.model_name]?.has(fieldKey),
@@ -138,7 +174,7 @@ const UpstreamConflictModal = ({
   );
 
   const applyHeaderChange = useCallback(
-    (fieldKey, checked) => {
+    (fieldKey: ConflictField, checked: boolean | undefined) => {
       setSelections((prev) => {
         const next = { ...prev };
         getPresentRowsForField(fieldKey).forEach((row) => {
@@ -154,7 +190,7 @@ const UpstreamConflictModal = ({
   );
 
   const columns = useMemo(() => {
-    const base = [
+    const base: SemiColumnProps<ConflictRow>[] = [
       {
         title: t('模型'),
         dataIndex: 'model_name',
@@ -163,78 +199,86 @@ const UpstreamConflictModal = ({
       },
     ];
 
-    const cols = FIELD_KEYS.map((fieldKey) => {
-      const rawLabel = FIELD_LABELS[fieldKey] || fieldKey;
-      const label = t(rawLabel);
+    const cols = FIELD_KEYS.map(
+      (fieldKey: ConflictField): SemiColumnProps<ConflictRow> | null => {
+        const rawLabel = FIELD_LABELS[fieldKey] || fieldKey;
+        const label = t(rawLabel);
 
-      const { headerChecked, headerIndeterminate, hasAny } =
-        getHeaderState(fieldKey);
-      if (!hasAny) return null;
-      const onHeaderChange = (e) =>
-        applyHeaderChange(fieldKey, e?.target?.checked);
+        const { headerChecked, headerIndeterminate, hasAny } =
+          getHeaderState(fieldKey);
+        if (!hasAny) return null;
+        const onHeaderChange = (e: CheckboxEvent) =>
+          applyHeaderChange(fieldKey, e?.target?.checked);
 
-      return {
-        title: (
-          <div className='flex items-center gap-2'>
-            <Checkbox
-              checked={headerChecked}
-              indeterminate={headerIndeterminate}
-              onChange={onHeaderChange}
-            />
-            <Text>{label}</Text>
-          </div>
-        ),
-        dataIndex: fieldKey,
-        render: (_, record) => {
-          const f = (record.fields || []).find((x) => x.field === fieldKey);
-          if (!f) return <Text type='tertiary'>-</Text>;
-          const checked = selections[record.model_name]?.has(fieldKey) || false;
-          return (
-            <Checkbox
-              checked={checked}
-              onChange={(e) =>
-                toggleField(record.model_name, fieldKey, e?.target?.checked)
-              }
-            >
-              <Popover
-                trigger='hover'
-                position='top'
-                content={
-                  <div className='p-2 max-w-[520px]'>
-                    <div className='mb-2'>
-                      <Text type='tertiary' size='small'>
-                        {t('本地')}
-                      </Text>
-                      <pre className='whitespace-pre-wrap m-0'>
-                        {formatValue(f.local)}
-                      </pre>
-                    </div>
-                    <div>
-                      <Text type='tertiary' size='small'>
-                        {t('官方')}
-                      </Text>
-                      <pre className='whitespace-pre-wrap m-0'>
-                        {formatValue(f.upstream)}
-                      </pre>
-                    </div>
-                  </div>
+        return {
+          title: (
+            <div className='flex items-center gap-2'>
+              <Checkbox
+                checked={headerChecked}
+                indeterminate={headerIndeterminate}
+                onChange={onHeaderChange}
+              />
+              <Text>{label}</Text>
+            </div>
+          ),
+          dataIndex: fieldKey,
+          render: (_, record) => {
+            const f = (record.fields || []).find((x) => x.field === fieldKey);
+            if (!f) return <Text type='tertiary'>-</Text>;
+            const checked =
+              selections[record.model_name]?.has(fieldKey) || false;
+            return (
+              <Checkbox
+                checked={checked}
+                onChange={(e) =>
+                  toggleField(record.model_name, fieldKey, e?.target?.checked)
                 }
               >
-                <Tag
-                  color='white'
-                  size='small'
-                  prefixIcon={<MousePointerClick size={14} />}
+                <Popover
+                  trigger='hover'
+                  position='top'
+                  content={
+                    <div className='p-2 max-w-[520px]'>
+                      <div className='mb-2'>
+                        <Text type='tertiary' size='small'>
+                          {t('本地')}
+                        </Text>
+                        <pre className='whitespace-pre-wrap m-0'>
+                          {formatValue(f.local)}
+                        </pre>
+                      </div>
+                      <div>
+                        <Text type='tertiary' size='small'>
+                          {t('官方')}
+                        </Text>
+                        <pre className='whitespace-pre-wrap m-0'>
+                          {formatValue(f.upstream)}
+                        </pre>
+                      </div>
+                    </div>
+                  }
                 >
-                  {t('点击查看差异')}
-                </Tag>
-              </Popover>
-            </Checkbox>
-          );
-        },
-      };
-    });
+                  <Tag
+                    color='white'
+                    size='small'
+                    prefixIcon={<MousePointerClick size={14} />}
+                  >
+                    {t('点击查看差异')}
+                  </Tag>
+                </Popover>
+              </Checkbox>
+            );
+          },
+        };
+      },
+    );
 
-    return [...base, ...cols.filter(Boolean)];
+    return [
+      ...base,
+      ...cols.filter(
+        (column): column is SemiColumnProps<ConflictRow> => column !== null,
+      ),
+    ];
   }, [
     t,
     selections,

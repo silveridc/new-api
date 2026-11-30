@@ -129,8 +129,8 @@ const ModelsPage = () => {
         }}
         editingVendor={showEditVendor ? editingVendor : { id: undefined }}
         refresh={() => {
-          loadVendors();
-          refresh();
+          void loadVendors();
+          void refresh();
         }}
       />
 
@@ -139,8 +139,8 @@ const ModelsPage = () => {
         onClose={() => setShowVendorManagement(false)}
         vendors={vendors}
         onDataChanged={() => {
-          loadVendors();
-          refresh();
+          void loadVendors();
+          void refresh();
         }}
       />
 
@@ -156,7 +156,7 @@ const ModelsPage = () => {
               />
             }
             description={t(
-              '提示：此处配置仅用于控制「模型广场」对用户的展示效果，不会影响模型的实际调用与路由。若需配置真实调用行为，请前往「渠道管理」进行设置。',
+              '模型广场的目录字段仅用于展示，不影响实际调用或路由；模型请求限制适用于所有渠道中该模型的入站请求。',
             )}
             style={{ marginBottom: 0 }}
           />
@@ -184,8 +184,8 @@ const ModelsPage = () => {
               batchDeleteModels={batchDeleteModels}
               vendors={vendors}
               refreshData={() => {
-                refresh();
-                loadVendors();
+                void refresh();
+                void loadVendors();
               }}
               syncing={modelsData.syncing}
               syncUpstream={modelsData.syncUpstream}
@@ -214,7 +214,9 @@ const ModelsPage = () => {
           pageSize: modelsData.pageSize,
           total: modelsData.modelCount,
           onPageChange: modelsData.handlePageChange,
-          onPageSizeChange: modelsData.handlePageSizeChange,
+          onPageSizeChange: (size) => {
+            void modelsData.handlePageSizeChange(size);
+          },
           isMobile: isMobile,
           t: modelsData.t,
         })}

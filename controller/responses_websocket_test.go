@@ -40,6 +40,7 @@ var responsesWSTestUserSequence atomic.Int64
 
 func setupResponsesWSRequestTest(t *testing.T) (*model.User, *model.Token) {
 	t.Helper()
+	require.NoError(t, i18n.Init())
 	previousDB := model.DB
 	previousLogDB := model.LOG_DB
 	previousType := common.MainDatabaseType()
@@ -88,7 +89,7 @@ func setupResponsesWSRequestTest(t *testing.T) (*model.User, *model.Token) {
 		setting.ModelRequestRateLimitMutex.Unlock()
 		require.NoError(t, sqlDB.Close())
 	})
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.Model{}))
 	// The shared in-memory limiter outlives each database fixture. Give every
 	// user a separate quota bucket, including when the tests run with -count.
 	user := &model.User{Id: 5062000 + int(responsesWSTestUserSequence.Add(1)), Username: "responses-ws-user", Status: common.UserStatusEnabled, Group: "default", Quota: 1000, AuthVersion: 1}
@@ -329,6 +330,10 @@ func waitPerfCounters(t *testing.T, wantRequests int64) (requests, successes int
 }
 
 func newResponsesWSBillingTest(t *testing.T, expression string, handle func(*websocket.Conn, *http.Request), httpEvents ...string) *responsesWSBillingTest {
+	return newResponsesWSBillingTestForChannelType(t, expression, handle, constant.ChannelTypeOpenAI, httpEvents...)
+}
+
+func newResponsesWSBillingTestForChannelType(t *testing.T, expression string, handle func(*websocket.Conn, *http.Request), channelType int, httpEvents ...string) *responsesWSBillingTest {
 	t.Helper()
 	user, token := setupResponsesWSRequestTest(t)
 	previousTimeout := constant.StreamingTimeout
@@ -390,7 +395,7 @@ func newResponsesWSBillingTest(t *testing.T, expression string, handle func(*web
 		handle(ws, r)
 	}))
 	t.Cleanup(upstream.Close)
-	channel := &model.Channel{Name: "responses-ws-upstream", Key: "upstream-first\nupstream-second", Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeOpenAI, Group: "default", Models: "ws-billing", BaseURL: &upstream.URL,
+	channel := &model.Channel{Name: "responses-ws-upstream", Key: "upstream-first\nupstream-second", Status: common.ChannelStatusEnabled, Type: channelType, Group: "default", Models: "ws-billing", BaseURL: &upstream.URL,
 		ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeySize: 2, MultiKeyMode: constant.MultiKeyModePolling}}
 	modelMapping := `{"ws-billing":"gpt-4o"}`
 	channel.ModelMapping = &modelMapping
@@ -425,11 +430,103 @@ func newResponsesWSBillingTest(t *testing.T, expression string, handle func(*web
 	return fixture
 }
 
+func TestResponsesWebSocketRechecksModelPolicyOnLockedConnection(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	for _, restriction := range []string{"protocol", "user_agent"} {
+		t.Run(restriction, func(t *testing.T) {
+			var calls atomic.Int32
+			observedUA := make(chan string, 1)
+			fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(ws *websocket.Conn, r *http.Request) {
+				observedUA <- r.UserAgent()
+				for {
+					if _, _, err := ws.ReadMessage(); err != nil {
+						return
+					}
+					turn := calls.Add(1)
+					terminal := fmt.Sprintf(`{"type":"response.completed","response":{"id":"policy-%d","status":"completed","usage":{"input_tokens":1000,"output_tokens":10,"total_tokens":1010}}}`, turn)
+					if err := ws.WriteMessage(websocket.TextMessage, []byte(terminal)); err != nil {
+						return
+					}
+				}
+			})
+			const outboundUA = "outbound-policy-agent"
+			require.NoError(t, model.DB.Model(fixture.channel).Update("header_override", `{"User-Agent":"`+outboundUA+`"}`).Error)
+			metadata := model.Model{ModelName: "ws-billing", RequestPolicy: &model.ModelRequestPolicy{
+				UserAgentMode: "denylist", UserAgentKeywords: []string{outboundUA},
+			}}
+			require.NoError(t, model.DB.Create(&metadata).Error)
+			require.NoError(t, model.RefreshModelRequestPolicies())
+			for range 2 {
+				require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"ws-billing","input":"allowed"}`)))
+				require.Equal(t, "response.completed", readResponsesWSTestEvent(t, fixture.client)["type"])
+			}
+			assert.Equal(t, outboundUA, <-observedUA)
+			assert.Equal(t, int32(1), fixture.connections.Load())
+			assert.Equal(t, int32(2), calls.Load(), "the client's UA remains authoritative after outbound overrides")
+
+			if restriction == "protocol" {
+				metadata.RequestPolicy = &model.ModelRequestPolicy{BlockedProtocols: []string{"responses"}}
+			} else {
+				metadata.RequestPolicy = &model.ModelRequestPolicy{UserAgentMode: "allowlist", UserAgentKeywords: []string{outboundUA}}
+			}
+			require.NoError(t, model.DB.Model(&metadata).Update("request_policy", metadata.RequestPolicy).Error)
+			require.NoError(t, model.RefreshModelRequestPolicies())
+			require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","event_id":"blocked","stream_id":"policy-stream","model":"ws-billing","input":"must not reach upstream"}`)))
+			rejected := readResponsesWSTestEvent(t, fixture.client)
+			assert.Equal(t, float64(http.StatusForbidden), rejected["status"])
+			assert.Equal(t, "blocked", rejected["event_id"])
+			assert.Equal(t, "policy-stream", rejected["stream_id"])
+			details, ok := rejected["error"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, "model_"+restriction+"_forbidden", details["code"])
+			fixture.closeAndWait(t)
+			assert.Equal(t, int32(2), calls.Load(), "the rejected create must not reach the pinned upstream")
+			assertResponsesWSAccounting(t, fixture, []int{1000, 1000})
+		})
+	}
+}
+
+func TestModelRequestPolicyHTTPRejectsBeforeChannelSelection(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	setupResponsesWSRequestTest(t)
+	metadata := model.Model{ModelName: "policy-http", RequestPolicy: &model.ModelRequestPolicy{BlockedProtocols: []string{"completions", "messages", "responses"}}}
+	require.NoError(t, model.DB.Create(&metadata).Error)
+	require.NoError(t, model.RefreshModelRequestPolicies())
+	for _, path := range []string{"/v1/chat/completions", "/v1/completions", "/v1/messages", "/v1/responses", "/pg/chat/completions"} {
+		t.Run(path, func(t *testing.T) {
+			for _, gate := range []struct {
+				name    string
+				handler gin.HandlerFunc
+			}{{"distributor", middleware.Distribute()}, {"plugin preselection", middleware.RouteTaskPluginEndpoint()}} {
+				t.Run(gate.name, func(t *testing.T) {
+					engine := gin.New()
+					called := false
+					engine.POST(path, gate.handler, func(c *gin.Context) {
+						called = true
+						c.Status(http.StatusNoContent)
+					})
+					request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"policy-http"}`))
+					request.Header.Set("Content-Type", "application/json")
+					response := httptest.NewRecorder()
+					engine.ServeHTTP(response, request)
+					assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
+					assert.Contains(t, response.Body.String(), `"code":"model_protocol_forbidden"`)
+					assert.False(t, called)
+				})
+			}
+		})
+	}
+}
+
 func TestResponsesInterruptedStreamHealth(t *testing.T) {
 	for _, scenario := range []string{"websocket timeout", "sse timeout", "sse client cancel"} {
 		t.Run(scenario, func(t *testing.T) {
 			events := []string{`{"type":"response.created","response":{"id":"partial","status":"in_progress"}}`, `{"type":"response.output_text.delta","delta":"hello"}`}
-			fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(ws *websocket.Conn, _ *http.Request) {
+			channelType := constant.ChannelTypeOpenAI
+			if scenario != "websocket timeout" {
+				channelType = constant.ChannelTypeOpenAIResponses
+			}
+			fixture := newResponsesWSBillingTestForChannelType(t, `tier("request", fixed(0.002))`, func(ws *websocket.Conn, _ *http.Request) {
 				if _, _, err := ws.ReadMessage(); !assert.NoError(t, err) {
 					return
 				}
@@ -439,7 +536,7 @@ func TestResponsesInterruptedStreamHealth(t *testing.T) {
 					}
 				}
 				_, _, _ = ws.ReadMessage()
-			})
+			}, channelType)
 			constant.StreamingTimeout = 1
 			fixture.httpUpstream = func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
@@ -904,7 +1001,11 @@ func TestResponsesStreamOutcomesPreserveAccounting(t *testing.T) {
 					terminal = tc.sseTerminal
 				}
 				events = append(events, terminal)
-				fixture := newResponsesWSBillingTest(t, tc.expression, func(ws *websocket.Conn, _ *http.Request) {
+				channelType := constant.ChannelTypeOpenAI
+				if transport == "http-sse" {
+					channelType = constant.ChannelTypeOpenAIResponses
+				}
+				fixture := newResponsesWSBillingTestForChannelType(t, tc.expression, func(ws *websocket.Conn, _ *http.Request) {
 					for turn := 0; ; turn++ {
 						_, request, err := ws.ReadMessage()
 						if err != nil {
@@ -926,7 +1027,7 @@ func TestResponsesStreamOutcomesPreserveAccounting(t *testing.T) {
 							}
 						}
 					}
-				}, events...)
+				}, channelType, events...)
 				setting.ModelRequestRateLimitEnabled = true
 				setting.ModelRequestRateLimitDurationMinutes = 1
 				setting.ModelRequestRateLimitSuccessCount = 1
@@ -1008,7 +1109,7 @@ func TestResponsesHTTPHealthCountsFinalResult(t *testing.T) {
 		{"retry succeeds", "server_error", 500, 2, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(*websocket.Conn, *http.Request) {})
+			fixture := newResponsesWSBillingTestForChannelType(t, `tier("request", fixed(0.002))`, func(*websocket.Conn, *http.Request) {}, constant.ChannelTypeOpenAIResponses)
 			oldRetries := common.RetryTimes
 			common.RetryTimes = 1
 			t.Cleanup(func() { common.RetryTimes = oldRetries })

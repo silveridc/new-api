@@ -63,6 +63,12 @@ func bumpSyncTopic(tx *gorm.DB, topic string) error {
 	return addSyncTask(tx, topic)
 }
 
+// BumpSyncTopicInTx records a topic revision in the same transaction as the
+// data change, so other nodes cannot miss a committed authorization update.
+func BumpSyncTopicInTx(tx *gorm.DB, topic string) error {
+	return bumpSyncTopic(tx, topic)
+}
+
 // addSyncTask inserts a pending sync task. Every write gets its own row, so
 // no write is lost; the master marks the rows done once the nodes applied them.
 func addSyncTask(db *gorm.DB, topic string) error {

@@ -172,7 +172,7 @@ export function PrefillGroupManagementDialog({
     )
   } else if (normalizedGroups.length === 0) {
     groupsContent = (
-      <Empty className='border border-dashed py-10'>
+      <Empty className='border py-10'>
         <EmptyMedia variant='icon'>
           <Layers3 className='h-6 w-6' />
         </EmptyMedia>

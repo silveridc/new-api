@@ -21,14 +21,7 @@ import React, { useState } from 'react';
 import MissingModelsModal from './modals/MissingModelsModal';
 import PrefillGroupManagement from './modals/PrefillGroupManagement';
 import EditPrefillGroupModal from './modals/EditPrefillGroupModal';
-import {
-  Button,
-  Checkbox,
-  Modal,
-  Popover,
-  RadioGroup,
-  Radio,
-} from '@douyinfe/semi-ui';
+import { Button, Checkbox, Modal, Popover } from '@douyinfe/semi-ui';
 import { showSuccess, showError, copy, isRoot } from '../../../helpers';
 import CompactModeToggle from '../../common/ui/CompactModeToggle';
 import SelectionNotification from './components/SelectionNotification';
@@ -36,6 +29,29 @@ import UpstreamConflictModal from './modals/UpstreamConflictModal';
 import VendorOperationModal from './modals/VendorOperationModal';
 import { VENDOR_ACTION } from '../../../services/vendors';
 import SyncWizardModal from './modals/SyncWizardModal';
+import type { ModelsData } from '../../../hooks/models/useModelsData';
+import type {
+  EditingPrefillGroup,
+  UpstreamConflict,
+} from '../../../types/models-tokens';
+import type { VendorOperation } from '../../../services/vendors';
+type ModelsActionsProps = Pick<
+  ModelsData,
+  | 'selectedKeys'
+  | 'setSelectedKeys'
+  | 'setEditingModel'
+  | 'setShowEdit'
+  | 'batchDeleteModels'
+  | 'vendors'
+  | 'syncing'
+  | 'previewing'
+  | 'syncUpstream'
+  | 'previewUpstreamDiff'
+  | 'applyUpstreamOverwrite'
+  | 'compactMode'
+  | 'setCompactMode'
+  | 't'
+> & { refreshData: () => void | Promise<void> };
 
 const ModelsActions = ({
   selectedKeys,
@@ -53,7 +69,7 @@ const ModelsActions = ({
   compactMode,
   setCompactMode,
   t,
-}) => {
+}: ModelsActionsProps) => {
   // Modal states
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [removeFromChannels, setRemoveFromChannels] = useState(false);
@@ -62,14 +78,17 @@ const ModelsActions = ({
   const [showMissingModal, setShowMissingModal] = useState(false);
   const [showGroupManagement, setShowGroupManagement] = useState(false);
   const [showAddPrefill, setShowAddPrefill] = useState(false);
-  const [prefillInit, setPrefillInit] = useState({ id: undefined });
+  const [prefillInit, setPrefillInit] = useState<EditingPrefillGroup>({
+    id: undefined,
+  });
   const [showConflict, setShowConflict] = useState(false);
-  const [conflicts, setConflicts] = useState([]);
+  const [conflicts, setConflicts] = useState<UpstreamConflict[]>([]);
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [syncLocale, setSyncLocale] = useState('zh');
-  const [vendorOperation, setVendorOperation] = useState(null);
+  const [vendorOperation, setVendorOperation] =
+    useState<VendorOperation | null>(null);
 
-  const handleSyncUpstream = async (locale) => {
+  const handleSyncUpstream = async (locale: string) => {
     // 先预览
     const data = await previewUpstreamDiff?.({ locale });
     const conflictItems = data?.conflicts || [];
@@ -245,7 +264,6 @@ const ModelsActions = ({
         visible={showDeleteModal}
         onCancel={handleCancelDelete}
         onOk={handleConfirmDelete}
-        type='warning'
         okText={t('确认删除')}
         cancelText={t('取消')}
         okButtonProps={{ type: 'danger', theme: 'solid' }}
@@ -262,7 +280,9 @@ const ModelsActions = ({
             <Checkbox
               checked={removeFromChannels && supportsChannelRemoval}
               disabled={deleting || !supportsChannelRemoval}
-              onChange={(event) => setRemoveFromChannels(event.target.checked)}
+              onChange={(event) =>
+                setRemoveFromChannels(Boolean(event.target.checked))
+              }
             >
               {t('同时从所有渠道移除所选模型')}
             </Checkbox>
@@ -276,7 +296,9 @@ const ModelsActions = ({
             <Checkbox
               checked={removePricing}
               disabled={deleting || !canEditPricing}
-              onChange={(event) => setRemovePricing(event.target.checked)}
+              onChange={(event) =>
+                setRemovePricing(Boolean(event.target.checked))
+              }
             >
               {t('同时移除模型定价配置')}
             </Checkbox>
@@ -349,7 +371,7 @@ const ModelsActions = ({
         onClose={() => setVendorOperation(null)}
         onSuccess={() => {
           setSelectedKeys([]);
-          refreshData?.();
+          void refreshData?.();
         }}
       />
     </>

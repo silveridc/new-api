@@ -34,6 +34,14 @@ export interface BoundChannel {
  * Model entity from API
  */
 export type ModelSquareState = 'visible' | 'unavailable' | 'hidden' | 'partial'
+export type UserAgentPolicyMode = 'off' | 'allowlist' | 'denylist'
+export type BlockedRequestProtocol = 'completions' | 'messages' | 'responses'
+
+export interface ModelRequestPolicy {
+  user_agent_mode?: UserAgentPolicyMode
+  user_agent_keywords?: string[]
+  blocked_protocols?: BlockedRequestProtocol[]
+}
 
 export interface Model {
   square_state?: ModelSquareState
@@ -44,6 +52,7 @@ export interface Model {
   description?: string
   icon?: string
   tags?: string
+  request_policy?: ModelRequestPolicy | null
   vendor_id?: number
   endpoints?: string
   supported_endpoints?: string[]

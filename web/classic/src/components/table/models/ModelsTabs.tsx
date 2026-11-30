@@ -30,6 +30,12 @@ import {
 import { IconEdit, IconDelete } from '@douyinfe/semi-icons';
 import { getLobeHubIcon, showError, showSuccess } from '../../../helpers';
 import { API } from '../../../helpers';
+import type { ModelsData } from '../../../hooks/models/useModelsData';
+import type { Vendor } from '../../../services/vendors';
+import {
+  readDomainResponse,
+  domainErrorMessage,
+} from '../../../types/models-tokens';
 
 const ModelsTabs = ({
   activeVendorKey,
@@ -46,38 +52,55 @@ const ModelsTabs = ({
   setEditingVendor,
   loadVendors,
   t,
-}) => {
-  const handleTabChange = (key) => {
+}: Pick<
+  ModelsData,
+  | 'activeVendorKey'
+  | 'setActiveVendorKey'
+  | 'vendorCounts'
+  | 'vendors'
+  | 'loadModels'
+  | 'activePage'
+  | 'pageSize'
+  | 'setActivePage'
+  | 'setShowAddVendor'
+  | 'setShowEditVendor'
+  | 'setShowVendorManagement'
+  | 'setEditingVendor'
+  | 'loadVendors'
+  | 't'
+>) => {
+  const handleTabChange = (key: string) => {
     setActiveVendorKey(key);
     setActivePage(1);
-    loadModels(1, pageSize, key);
+    void loadModels(1, pageSize, key);
   };
 
-  const handleEditVendor = (vendor, e) => {
+  const handleEditVendor = (vendor: Vendor, e: React.MouseEvent) => {
     e.stopPropagation(); // 阻止事件冒泡，避免触发tab切换
     setEditingVendor(vendor);
     setShowEditVendor(true);
   };
 
-  const handleDeleteVendor = async (vendor, e) => {
+  const handleDeleteVendor = async (vendor: Vendor, e: React.MouseEvent) => {
     e.stopPropagation(); // 阻止事件冒泡，避免触发tab切换
     try {
       const res = await API.delete(`/api/vendors/${vendor.id}`);
-      if (res.data.success) {
+      const body = readDomainResponse(res.data);
+      if (body.success) {
         showSuccess(t('供应商删除成功'));
         // 如果删除的是当前选中的供应商，切换到"全部"
         if (activeVendorKey === String(vendor.id)) {
           setActiveVendorKey('all');
-          loadModels(1, pageSize, 'all');
+          void loadModels(1, pageSize, 'all');
         } else {
-          loadModels(activePage, pageSize, activeVendorKey);
+          void loadModels(activePage, pageSize, activeVendorKey);
         }
-        loadVendors(); // 重新加载供应商列表
+        void loadVendors(); // 重新加载供应商列表
       } else {
-        showError(res.data.message || t('删除失败'));
+        showError(body.message || t('删除失败'));
       }
     } catch (error) {
-      showError(error.response?.data?.message || t('删除失败'));
+      showError(domainErrorMessage(error) || t('删除失败'));
     }
   };
 
@@ -164,7 +187,6 @@ const ModelsTabs = ({
                             onOk: () => handleDeleteVendor(vendor, e),
                             okText: t('删除'),
                             cancelText: t('取消'),
-                            type: 'warning',
                             okType: 'danger',
                           });
                         }}

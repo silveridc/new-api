@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -61,6 +62,10 @@ func modelManagementDB(t *testing.T, kind, dsn string) *gorm.DB {
 	}
 	t.Setenv("SQL_DSN", isolatedDSN)
 	t.Setenv("LOG_SQL_DSN", "")
+	// InitDB opens its own pool; release the isolation helper's initial pool.
+	initialPool, err := database.DB()
+	require.NoError(t, err)
+	require.NoError(t, initialPool.Close())
 	require.NoError(t, model.InitDB())
 	database = model.DB
 	model.LOG_DB = database
@@ -108,6 +113,222 @@ func modelManagementRequest(t *testing.T, handler gin.HandlerFunc, method, path 
 	}
 	return recorder
 }
+
+func TestModelRequestPolicyDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			t.Run("fresh", func(t *testing.T) {
+				db := modelManagementDB(t, dialect.kind, dsn)
+				testModelRequestPolicyCRUD(t, db)
+				testModelRequestPolicyMatching(t, db)
+			})
+			t.Run("upgrade_rc47", func(t *testing.T) {
+				db, _ := newAuditTestDatabase(t, dialect.kind, dsn)
+				pool, err := db.DB()
+				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, pool.Close()) })
+				require.NoError(t, db.AutoMigrate(&rc47ModelsTable{}))
+				legacy := rc47ModelsTable{
+					ModelName: "rc47-model", Description: "Existing model", Icon: "OpenAI", Tags: "legacy", VendorID: 42,
+					Endpoints: `["openai"]`, Status: 1, SyncOfficial: 1, CreatedTime: 160, UpdatedTime: 170, NameRule: model.NameRulePrefix,
+				}
+				require.NoError(t, db.Create(&legacy).Error)
+				deleted := rc47ModelsTable{ModelName: "rc47-deleted", DeletedAt: gorm.DeletedAt{Time: time.Unix(170, 0).UTC(), Valid: true}}
+				require.NoError(t, db.Create(&deleted).Error)
+				require.False(t, db.Migrator().HasColumn(&model.Model{}, "request_policy"))
+				policy := &model.ModelRequestPolicy{BlockedProtocols: []string{"messages"}}
+				for pass := range 2 {
+					require.NoError(t, db.AutoMigrate(&model.Model{}))
+					var stored model.Model
+					require.NoError(t, db.First(&stored, legacy.Id).Error)
+					assert.Equal(t, model.Model{
+						Id: legacy.Id, ModelName: legacy.ModelName, Description: legacy.Description, Icon: legacy.Icon,
+						Tags: legacy.Tags, VendorID: legacy.VendorID, Endpoints: legacy.Endpoints, Status: legacy.Status,
+						SyncOfficial: legacy.SyncOfficial, CreatedTime: legacy.CreatedTime, UpdatedTime: legacy.UpdatedTime,
+						NameRule: legacy.NameRule,
+					}, stored)
+					assert.ErrorIs(t, db.First(&model.Model{}, deleted.Id).Error, gorm.ErrRecordNotFound)
+					var archived model.Model
+					require.NoError(t, db.Unscoped().First(&archived, deleted.Id).Error)
+					assert.Equal(t, deleted.DeletedAt.Time.Unix(), archived.DeletedAt.Time.Unix())
+					for _, index := range []string{"idx_models_vendor_id", "idx_models_deleted_at", "uk_model_name_delete_at"} {
+						assert.True(t, db.Migrator().HasIndex(&model.Model{}, index), index)
+					}
+					// rc.47's composite unique index applies to a repeated deletion at the same timestamp.
+					assert.Error(t, db.Create(&model.Model{ModelName: deleted.ModelName, DeletedAt: deleted.DeletedAt}).Error)
+					if pass == 0 {
+						require.NoError(t, db.Create(&model.Model{ModelName: "post-upgrade", RequestPolicy: policy}).Error)
+					}
+					var configured model.Model
+					require.NoError(t, db.Where("model_name = ?", "post-upgrade").First(&configured).Error)
+					assert.Equal(t, policy, configured.RequestPolicy)
+				}
+			})
+		})
+	}
+}
+
+func testModelRequestPolicyCRUD(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	const name = "policy-crud"
+	request := func(handler gin.HandlerFunc, method, path string, body any, wantSuccess bool) model.Model {
+		t.Helper()
+		var result struct {
+			Success bool
+			Data    model.Model
+		}
+		recorder := modelManagementRequest(t, handler, method, path, body, &result)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		require.Equal(t, wantSuccess, result.Success, recorder.Body.String())
+		return result.Data
+	}
+	load := func(id int) model.Model {
+		t.Helper()
+		var row model.Model
+		require.NoError(t, db.First(&row, id).Error)
+		return row
+	}
+
+	want := &model.ModelRequestPolicy{UserAgentMode: "denylist", UserAgentKeywords: []string{"client-X"}, BlockedProtocols: []string{"messages"}}
+	created := request(CreateModelMeta, http.MethodPost, "/api/models/", map[string]any{
+		"model_name": name, "status": 1, "sync_official": 1,
+		"request_policy": map[string]any{"user_agent_mode": "denylist", "user_agent_keywords": []string{"  client-X  "}, "blocked_protocols": []string{"messages"}},
+	}, true)
+	require.Positive(t, created.Id)
+	// The fresh schema's second migration must keep a policy saved after the first.
+	require.NoError(t, db.AutoMigrate(&model.Model{}))
+	assert.Equal(t, want, load(created.Id).RequestPolicy)
+	assert.Equal(t, want, request(func(c *gin.Context) {
+		c.Params = gin.Params{{Key: "id", Value: strconv.Itoa(created.Id)}}
+		GetModelMeta(c)
+	}, http.MethodGet, "/api/models/"+strconv.Itoa(created.Id), nil, true).RequestPolicy)
+
+	request(UpdateModelMeta, http.MethodPut, "/api/models/?status_only=true", map[string]any{"id": created.Id, "status": 0, "request_policy": map[string]any{}}, true)
+	stored := load(created.Id)
+	assert.Zero(t, stored.Status)
+	assert.Equal(t, want, stored.RequestPolicy)
+
+	update := map[string]any{"id": created.Id, "model_name": name, "description": "legacy edit", "status": 1, "sync_official": 1}
+	request(UpdateModelMeta, http.MethodPut, "/api/models/", update, true)
+	assert.Equal(t, want, load(created.Id).RequestPolicy, "omitted policy is preserved")
+	update["request_policy"] = nil
+	request(UpdateModelMeta, http.MethodPut, "/api/models/", update, true)
+	assert.Equal(t, want, load(created.Id).RequestPolicy, "null policy is preserved")
+
+	for _, invalid := range []any{
+		map[string]any{"user_agent_mode": "invalid"},
+		map[string]any{"user_agent_mode": "allowlist", "user_agent_keywords": []string{" "}},
+		map[string]any{"user_agent_mode": "denylist"},
+		map[string]any{"blocked_protocols": []string{"embeddings"}},
+		"not an object",
+	} {
+		request(CreateModelMeta, http.MethodPost, "/api/models/", map[string]any{"model_name": "invalid-policy", "request_policy": invalid}, false)
+		update["request_policy"], update["description"] = invalid, "must not be written"
+		request(UpdateModelMeta, http.MethodPut, "/api/models/", update, false)
+		stored := load(created.Id)
+		assert.Equal(t, want, stored.RequestPolicy)
+		assert.Equal(t, "legacy edit", stored.Description)
+	}
+	var invalidRows int64
+	require.NoError(t, db.Model(&model.Model{}).Where("model_name = ?", "invalid-policy").Count(&invalidRows).Error)
+	assert.Zero(t, invalidRows)
+	reason, err := model.CheckModelRequestPolicy(name, "client-x/1.0", "completions")
+	require.NoError(t, err)
+	assert.Equal(t, "user_agent", reason)
+
+	update["request_policy"] = map[string]any{}
+	request(UpdateModelMeta, http.MethodPut, "/api/models/", update, true)
+	cleared := load(created.Id)
+	require.NotNil(t, cleared.RequestPolicy)
+	assert.Empty(t, cleared.RequestPolicy.BlockedProtocols)
+	assert.Empty(t, cleared.RequestPolicy.UserAgentMode)
+	reason, err = model.CheckModelRequestPolicy(name, "client-x/1.0", "messages")
+	require.NoError(t, err)
+	assert.Empty(t, reason, "an explicit empty policy clears the restrictions immediately")
+}
+
+func testModelRequestPolicyMatching(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	blocked := func(protocol string) *model.ModelRequestPolicy {
+		return &model.ModelRequestPolicy{BlockedProtocols: []string{protocol}}
+	}
+	rows := []model.Model{
+		{ModelName: "middle", NameRule: model.NameRuleContains, RequestPolicy: blocked("completions")},
+		{ModelName: "-tail", NameRule: model.NameRuleSuffix, RequestPolicy: blocked("messages")},
+		{ModelName: "rule-", NameRule: model.NameRulePrefix, RequestPolicy: blocked("responses")},
+		{ModelName: "rule-middle", NameRule: model.NameRulePrefix, RequestPolicy: blocked("messages")},
+		{ModelName: "rule-middle-tail", RequestPolicy: &model.ModelRequestPolicy{UserAgentMode: "allowlist", UserAgentKeywords: []string{"Client-A", " Client-B "}}},
+		{ModelName: "gpt-4o", RequestPolicy: blocked("messages")},
+		{ModelName: "gpt-4o@effort:high", RequestPolicy: &model.ModelRequestPolicy{}},
+		{ModelName: "gemini-2.5-flash-thinking-*", RequestPolicy: blocked("responses")},
+	}
+	for i := range rows {
+		require.NoError(t, rows[i].Insert())
+	}
+	legacy := model.Model{ModelName: "empty-policy-column"}
+	require.NoError(t, db.Create(&legacy).Error)
+	require.NoError(t, db.Model(&legacy).Update("request_policy", "").Error)
+	require.NoError(t, model.RefreshModelRequestPolicies())
+	reason, err := model.CheckModelRequestPolicy(legacy.ModelName, "client", "messages")
+	require.NoError(t, err)
+	assert.Empty(t, reason, "a legacy empty TEXT value must not block requests")
+	previousCache := common.MemoryCacheEnabled
+	t.Cleanup(func() { common.MemoryCacheEnabled = previousCache })
+	for _, cache := range []bool{false, true} {
+		common.MemoryCacheEnabled = cache
+		for _, tc := range []struct{ model, ua, protocol, want string }{
+			{"unconfigured", "", "messages", ""},
+			{"x-middle-y", "", "completions", "protocol"},
+			{"x-middle-tail", "", "messages", "protocol"},
+			{"x-middle-tail", "", "completions", ""},
+			{"rule-middle-other-tail", "", "responses", "protocol"},
+			{"rule-middle-other-tail", "", "messages", ""},
+			{"rule-middle-tail", "some CLIENT-b/2.0", "responses", ""},
+			{"rule-middle-tail", "", "responses", "user_agent"},
+			{"gpt-4o@effort:high", "", "messages", "protocol"},
+			{"gemini-2.5-flash-thinking-8192", "", "responses", "protocol"},
+		} {
+			reason, err := model.CheckModelRequestPolicy(tc.model, tc.ua, tc.protocol)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, reason, "cache=%t model=%s protocol=%s UA=%q", cache, tc.model, tc.protocol, tc.ua)
+		}
+	}
+
+	// Failed reloads must not replace a valid snapshot with an empty one;
+	// requests that need a new snapshot must receive an error.
+	require.NoError(t, db.Model(&rows[0]).Update("request_policy", "{").Error)
+	require.Error(t, model.RefreshModelRequestPolicies())
+	reason, err = model.CheckModelRequestPolicy("rule-x", "", "responses")
+	require.NoError(t, err)
+	assert.Equal(t, "protocol", reason)
+	require.NoError(t, rows[1].Update()) // Invalidates the published snapshot.
+	_, err = model.CheckModelRequestPolicy("rule-x", "", "responses")
+	assert.Error(t, err)
+}
+
+// Persisted columns from the models table at v1.0.0-rc.47.
+// Keep this independent of model.Model so the fixture cannot acquire new columns.
+type rc47ModelsTable struct {
+	Id           int
+	ModelName    string         `gorm:"size:128;not null;uniqueIndex:uk_model_name_delete_at,priority:1"`
+	Description  string         `gorm:"type:text"`
+	Icon         string         `gorm:"type:varchar(128)"`
+	Tags         string         `gorm:"type:varchar(255)"`
+	VendorID     int            `gorm:"index"`
+	Endpoints    string         `gorm:"type:text"`
+	Status       int            `gorm:"default:1"`
+	SyncOfficial int            `gorm:"default:1"`
+	CreatedTime  int64          `gorm:"bigint"`
+	UpdatedTime  int64          `gorm:"bigint"`
+	DeletedAt    gorm.DeletedAt `gorm:"index;uniqueIndex:uk_model_name_delete_at,priority:2"`
+	NameRule     int            `gorm:"default:0"`
+}
+
+func (rc47ModelsTable) TableName() string { return "models" }
 
 func TestModelPricingConversionDatabaseMatrix(t *testing.T) {
 	previousQuota := common.QuotaPerUnit
@@ -955,7 +1176,8 @@ export function parseTaskResult() { return {}; }
 				require.NoError(t, db.Where("model = ? AND channel_id = ? AND enabled = ?", "matrix-hidden-unpriced", active.Id, true).First(&ability).Error)
 			})
 			t.Run("metadata_preview_selection_versions_and_transaction", func(t *testing.T) {
-				local := &model.Model{ModelName: "matrix-existing", Description: "Local description", Tags: "keep", Status: 1, SyncOfficial: 1}
+				local := &model.Model{ModelName: "matrix-existing", Description: "Local description", Tags: "keep", Status: 1, SyncOfficial: 1,
+					RequestPolicy: &model.ModelRequestPolicy{UserAgentMode: "denylist", UserAgentKeywords: []string{"local-client"}, BlockedProtocols: []string{"messages"}}}
 				require.NoError(t, local.Insert())
 				blocked := &model.Model{ModelName: "matrix-blocked", Status: 1, SyncOfficial: 0}
 				require.NoError(t, blocked.Insert())
@@ -1038,6 +1260,7 @@ export function parseTaskResult() { return {}; }
 				assert.Equal(t, []string{"Matrix vendor"}, result.Data.CreatedVendors)
 				require.NoError(t, db.First(&persisted, local.Id).Error)
 				assert.Equal(t, "Upstream 0", persisted.Description)
+				assert.Equal(t, local.RequestPolicy, persisted.RequestPolicy, "official metadata sync preserves administrator access restrictions")
 				assert.Equal(t, "keep", persisted.Tags)
 				assert.Equal(t, 1, persisted.Status)
 				assert.Zero(t, persisted.VendorID)
@@ -1436,6 +1659,7 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 					require.NoError(t, metadata.Insert())
 					keep := name + "-keep"
 					channel := model.Channel{Name: "Independent pricing removal", Type: 1, Models: name + "," + keep, Group: "pricing-removal", Status: common.ChannelStatusEnabled}
+					channel.SetOtherSettings(dto.ChannelOtherSettings{ModelGroups: dto.ChannelModelGroups{keep: {"retained-model-group"}}})
 					require.NoError(t, db.Create(&channel).Error)
 					require.NoError(t, channel.UpdateAbilities(db))
 					model.InitChannelCache()
@@ -1499,6 +1723,11 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 						expectedModels = keep
 					}
 					assert.Equal(t, expectedModels, channelAfter.Models)
+					assert.Equal(t, channel.GetOtherSettings().ModelGroups, channelAfter.GetOtherSettings().ModelGroups)
+					var retainedAbilities []model.Ability
+					require.NoError(t, db.Where("channel_id = ? AND model = ?", channel.Id, keep).Find(&retainedAbilities).Error)
+					require.Len(t, retainedAbilities, 1)
+					assert.Equal(t, "retained-model-group", retainedAbilities[0].Group)
 					require.NoError(t, db.Model(&model.Model{}).Where("id = ?", metadata.Id).Count(&count).Error)
 					assert.Zero(t, count)
 				})

@@ -36,6 +36,7 @@ import { ErrorState } from '@/components/error-state'
 import { JsonEditor } from '@/components/json-editor'
 import { LoadingState } from '@/components/loading-state'
 import { LobeIconField } from '@/components/lobe-icon-field'
+import { MultiSelect } from '@/components/multi-select'
 import { TagInput } from '@/components/tag-input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -53,6 +54,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -68,6 +77,7 @@ import {
   requireServerSuccess,
   createServerError,
   getServerErrorMessage,
+  getServerErrorSources,
 } from '@/lib/server-error-message'
 
 import { createModel, updateModel, getModel, getVendors } from '../../api'
@@ -76,6 +86,8 @@ import { modelsQueryKeys, vendorsQueryKeys } from '../../lib'
 import {
   modelFormSchema,
   MODEL_FORM_DEFAULT_VALUES,
+  MODEL_REQUEST_POLICY_DEFAULT_VALUES,
+  MODEL_REQUEST_POLICY_VALIDATION_ERRORS,
   transformModelToFormDefaults,
   transformFormDataToModelPayload,
   type ModelFormValues,
@@ -128,6 +140,19 @@ export function ModelMutateDrawer(props: {
   const selectedVendor = vendors.find(
     (vendor) => vendor.id === form.watch('vendor_id')
   )
+  const userAgentPolicyMode = form.watch('request_policy.user_agent_mode')
+  const userAgentPolicyDescriptions = {
+    off: t('Do not restrict requests by User-Agent.'),
+    allowlist: t(
+      'Allow requests whose User-Agent contains any keyword; deny requests without a User-Agent.'
+    ),
+    denylist: t('Block requests whose User-Agent contains any keyword.'),
+  }
+  const blockedProtocolOptions = [
+    { label: t('Chat Completions'), value: 'completions' },
+    { label: t('Messages'), value: 'messages' },
+    { label: t('Responses'), value: 'responses' },
+  ]
   const modelQuery = useQuery({
     queryKey: modelsQueryKeys.detail(currentRow?.id ?? 0),
     queryFn: async () => {
@@ -179,6 +204,7 @@ export function ModelMutateDrawer(props: {
     loadedKey.current = key
   }, [props.open, currentRow, isEditing, modelQuery.data, form])
 
+  const requestPolicyDirty = Boolean(form.formState.dirtyFields.request_policy)
   const save = useMutation({
     meta: { errorToast: false },
     onMutate: () => form.clearErrors('root.server'),
@@ -188,7 +214,10 @@ export function ModelMutateDrawer(props: {
           t('Save or discard pricing changes before renaming metadata.')
         )
       }
-      const payload = transformFormDataToModelPayload(values)
+      const payload = transformFormDataToModelPayload(
+        values,
+        requestPolicyDirty || values.clear_request_policy
+      )
       const response = currentRow?.id
         ? await updateModel({ ...payload, id: currentRow.id })
         : await createModel(payload)
@@ -198,7 +227,7 @@ export function ModelMutateDrawer(props: {
       return response
     },
     onSuccess: async (response) => {
-      form.reset(form.getValues())
+      form.reset({ ...form.getValues(), clear_request_policy: false })
       if (response.data?.id) {
         if (!currentRow?.id) {
           setCreatedModel({ source: props.currentRow, model: response.data })
@@ -217,9 +246,28 @@ export function ModelMutateDrawer(props: {
       if (!pricingDirty) props.onOpenChange(false)
     },
     onError: (error) => {
-      form.setError('root.server', {
-        message: getServerErrorMessage(error, t('Operation failed')),
-      })
+      const message = getServerErrorMessage(error, t('Operation failed'))
+      const sources = getServerErrorSources(error)
+      const validationMessage = MODEL_REQUEST_POLICY_VALIDATION_ERRORS.find(
+        (key) =>
+          key === message ||
+          sources.some((source) => source.message_key === key)
+      )
+      if (validationMessage) {
+        let field:
+          | 'request_policy.user_agent_mode'
+          | 'request_policy.user_agent_keywords'
+          | 'request_policy.blocked_protocols' =
+          'request_policy.user_agent_keywords'
+        if (validationMessage === 'Invalid User-Agent policy mode') {
+          field = 'request_policy.user_agent_mode'
+        } else if (validationMessage === 'Invalid blocked request protocol') {
+          field = 'request_policy.blocked_protocols'
+        }
+        form.setError(field, { type: 'server', message: validationMessage })
+        return
+      }
+      form.setError('root.server', { message })
     },
   })
   const isSubmitting = save.isPending
@@ -471,6 +519,164 @@ export function ModelMutateDrawer(props: {
                             <FormDescription>
                               {t(
                                 'Matching rules apply to metadata. Pricing is configured for each concrete model.'
+                              )}
+                            </FormDescription>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </SideDrawerSection>
+
+                    <SideDrawerSection>
+                      <div className='flex flex-wrap items-start justify-between gap-3'>
+                        <div className='min-w-0 space-y-1'>
+                          <h3 className='text-sm font-semibold'>
+                            {t('Request policy')}
+                          </h3>
+                          <p className='text-muted-foreground text-sm'>
+                            {t(
+                              'Apply these restrictions to inbound requests for this model across all channels.'
+                            )}
+                          </p>
+                        </div>
+                        <Button
+                          type='button'
+                          variant='outline'
+                          size='sm'
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            form.setValue(
+                              'request_policy',
+                              {
+                                ...MODEL_REQUEST_POLICY_DEFAULT_VALUES,
+                                user_agent_keywords: [],
+                                blocked_protocols: [],
+                              },
+                              { shouldDirty: true }
+                            )
+                            form.setValue('clear_request_policy', true, {
+                              shouldDirty: true,
+                            })
+                            form.clearErrors('request_policy')
+                          }}
+                        >
+                          {t('Clear request policy')}
+                        </Button>
+                      </div>
+
+                      <FormField
+                        control={form.control}
+                        name='request_policy.user_agent_mode'
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{t('User-Agent mode')}</FormLabel>
+                            <Select
+                              items={[
+                                { value: 'off', label: t('Off') },
+                                { value: 'allowlist', label: t('Allowlist') },
+                                { value: 'denylist', label: t('Denylist') },
+                              ]}
+                              value={field.value}
+                              disabled={isSubmitting}
+                              onValueChange={(value) => {
+                                if (
+                                  value !== 'off' &&
+                                  value !== 'allowlist' &&
+                                  value !== 'denylist'
+                                ) {
+                                  return
+                                }
+                                field.onChange(value)
+                                form.setValue('clear_request_policy', false, {
+                                  shouldDirty: true,
+                                })
+                              }}
+                            >
+                              <FormControl>
+                                <SelectTrigger className='w-full'>
+                                  <SelectValue />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectGroup>
+                                  <SelectItem value='off'>
+                                    {t('Off')}
+                                  </SelectItem>
+                                  <SelectItem value='allowlist'>
+                                    {t('Allowlist')}
+                                  </SelectItem>
+                                  <SelectItem value='denylist'>
+                                    {t('Denylist')}
+                                  </SelectItem>
+                                </SelectGroup>
+                              </SelectContent>
+                            </Select>
+                            <FormDescription>
+                              {userAgentPolicyDescriptions[field.value]}
+                            </FormDescription>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name='request_policy.user_agent_keywords'
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{t('User-Agent keywords')}</FormLabel>
+                            <FormControl>
+                              <TagInput
+                                key={`${currentRow?.id ?? 'new'}-${props.open}-${userAgentPolicyMode}-${form.watch('clear_request_policy')}`}
+                                value={field.value ?? []}
+                                onChange={(keywords) => {
+                                  field.onChange(keywords)
+                                  form.setValue('clear_request_policy', false, {
+                                    shouldDirty: true,
+                                  })
+                                }}
+                                onBlur={field.onBlur}
+                                placeholder={t('Add a keyword and press Enter')}
+                                disabled={
+                                  isSubmitting || userAgentPolicyMode === 'off'
+                                }
+                              />
+                            </FormControl>
+                            <FormDescription>
+                              {t(
+                                'Keywords match case-insensitive substrings; any matching keyword applies.'
+                              )}
+                            </FormDescription>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name='request_policy.blocked_protocols'
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {t('Blocked inbound protocols')}
+                            </FormLabel>
+                            <FormControl>
+                              <MultiSelect
+                                options={blockedProtocolOptions}
+                                selected={field.value ?? []}
+                                onChange={(protocols) => {
+                                  field.onChange(protocols)
+                                  form.setValue('clear_request_policy', false, {
+                                    shouldDirty: true,
+                                  })
+                                }}
+                                placeholder={t('Select protocols to block')}
+                                disabled={isSubmitting}
+                              />
+                            </FormControl>
+                            <FormDescription>
+                              {t(
+                                'Reject requests using any selected protocol.'
                               )}
                             </FormDescription>
                             <FormMessage />

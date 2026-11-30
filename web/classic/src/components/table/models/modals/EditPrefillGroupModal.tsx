@@ -37,6 +37,22 @@ import { API, showError, showSuccess } from '../../../../helpers';
 import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  EditingPrefillGroup,
+  PrefillGroupFormValues,
+} from '../../../../types/models-tokens';
+import {
+  readDomainResponse,
+  isStringArray,
+} from '../../../../types/models-tokens';
+interface EditPrefillGroupModalProps {
+  visible: boolean;
+  onClose: () => void;
+  editingGroup: EditingPrefillGroup;
+  onSuccess: () => void;
+}
+
 const { Text, Title } = Typography;
 
 // Example endpoint template for quick fill
@@ -55,11 +71,11 @@ const EditPrefillGroupModal = ({
   onClose,
   editingGroup,
   onSuccess,
-}) => {
+}: EditPrefillGroupModalProps) => {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const [loading, setLoading] = useState(false);
-  const formRef = useRef(null);
+  const formRef = useRef<FormApi<PrefillGroupFormValues> | null>(null);
   const isEdit = editingGroup && editingGroup.id !== undefined;
 
   const [selectedType, setSelectedType] = useState(editingGroup?.type || 'tag');
@@ -76,7 +92,7 @@ const EditPrefillGroupModal = ({
   ];
 
   // 提交表单
-  const handleSubmit = async (values) => {
+  const handleSubmit = async (values: PrefillGroupFormValues) => {
     setLoading(true);
     try {
       const submitData = {
@@ -91,22 +107,24 @@ const EditPrefillGroupModal = ({
       if (editingGroup.id) {
         submitData.id = editingGroup.id;
         const res = await API.put('/api/prefill_group', submitData);
-        if (res.data.success) {
+        const body = readDomainResponse(res.data);
+        if (body.success) {
           showSuccess(t('更新成功'));
           onSuccess();
         } else {
-          showError(res.data.message || t('更新失败'));
+          showError(body.message || t('更新失败'));
         }
       } else {
         const res = await API.post('/api/prefill_group', submitData);
-        if (res.data.success) {
+        const body = readDomainResponse(res.data);
+        if (body.success) {
           showSuccess(t('创建成功'));
           onSuccess();
         } else {
-          showError(res.data.message || t('创建失败'));
+          showError(body.message || t('创建失败'));
         }
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('操作失败'));
     }
     setLoading(false);
@@ -162,7 +180,7 @@ const EditPrefillGroupModal = ({
       closeIcon={null}
     >
       <Spin spinning={loading}>
-        <Form
+        <Form<PrefillGroupFormValues>
           getFormApi={(api) => (formRef.current = api)}
           initValues={{
             name: editingGroup?.name || '',
@@ -176,7 +194,7 @@ const EditPrefillGroupModal = ({
                     ? editingGroup.items
                     : JSON.stringify(editingGroup.items || {}, null, 2);
                 }
-                return Array.isArray(editingGroup?.items)
+                return isStringArray(editingGroup?.items)
                   ? editingGroup.items
                   : [];
               } catch {
@@ -184,14 +202,16 @@ const EditPrefillGroupModal = ({
               }
             })(),
           }}
-          onSubmit={handleSubmit}
+          onSubmit={(values) => {
+            void handleSubmit(values);
+          }}
         >
           <div className='p-2'>
             {/* 基本信息 */}
             <Card className='!rounded-2xl shadow-sm border-0'>
               <div className='flex items-center mb-2'>
                 <Avatar size='small' color='green' className='mr-2 shadow-md'>
-                  <IconLayers size={16} />
+                  <IconLayers size='default' />
                 </Avatar>
                 <div>
                   <Text className='text-lg font-medium'>{t('基本信息')}</Text>
@@ -218,7 +238,9 @@ const EditPrefillGroupModal = ({
                     optionList={typeOptions}
                     rules={[{ required: true, message: t('请选择组类型') }]}
                     style={{ width: '100%' }}
-                    onChange={(val) => setSelectedType(val)}
+                    onChange={(val) => {
+                      if (typeof val === 'string') setSelectedType(val);
+                    }}
                   />
                 </Col>
                 <Col span={24}>

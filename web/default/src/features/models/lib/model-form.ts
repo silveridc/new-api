@@ -18,7 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { z } from 'zod'
 
-import type { Model } from '../types'
+import type {
+  BlockedRequestProtocol,
+  Model,
+  ModelRequestPolicy,
+  UserAgentPolicyMode,
+} from '../types'
 import { parseModelTags as parseTagsFromUtils } from './model-utils'
 
 // ============================================================================
@@ -28,6 +33,64 @@ import { parseModelTags as parseTagsFromUtils } from './model-utils'
 /**
  * Model form validation schema
  */
+export const MODEL_REQUEST_POLICY_VALIDATION_ERRORS = [
+  'Invalid User-Agent policy mode',
+  'Enter at least one User-Agent keyword',
+  'Use at most 32 User-Agent keywords of up to 256 characters each',
+  'Invalid blocked request protocol',
+] as const
+
+const modelRequestPolicySchema = z
+  .object({
+    user_agent_mode: z.enum(['off', 'allowlist', 'denylist'], {
+      error: MODEL_REQUEST_POLICY_VALIDATION_ERRORS[0],
+    }),
+    user_agent_keywords: z.array(z.string()),
+    blocked_protocols: z.array(
+      z.enum(['completions', 'messages', 'responses'], {
+        error: MODEL_REQUEST_POLICY_VALIDATION_ERRORS[3],
+      })
+    ),
+  })
+  .superRefine((policy, context) => {
+    const keywords = policy.user_agent_keywords
+      .map((keyword) => keyword.trim())
+      .filter(Boolean)
+
+    if (
+      keywords.length > 32 ||
+      keywords.some((keyword) => [...keyword].length > 256)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['user_agent_keywords'],
+        message: MODEL_REQUEST_POLICY_VALIDATION_ERRORS[2],
+      })
+      return
+    }
+
+    if (policy.user_agent_mode !== 'off' && keywords.length === 0) {
+      context.addIssue({
+        code: 'custom',
+        path: ['user_agent_keywords'],
+        message: MODEL_REQUEST_POLICY_VALIDATION_ERRORS[1],
+      })
+    }
+  })
+
+export type ModelRequestPolicyFormValues = {
+  user_agent_mode: UserAgentPolicyMode
+  user_agent_keywords: string[]
+  blocked_protocols: BlockedRequestProtocol[]
+}
+
+export const MODEL_REQUEST_POLICY_DEFAULT_VALUES: ModelRequestPolicyFormValues =
+  {
+    user_agent_mode: 'off',
+    user_agent_keywords: [],
+    blocked_protocols: [],
+  }
+
 export const modelFormSchema = z.object({
   id: z.number().optional(),
   model_name: z.string().min(1, 'Model name is required'),
@@ -41,6 +104,8 @@ export const modelFormSchema = z.object({
   sync_official: z.boolean().default(true),
   enable_groups: z.array(z.string()).default([]),
   quota_types: z.array(z.number()).default([]),
+  request_policy: modelRequestPolicySchema,
+  clear_request_policy: z.boolean(),
 })
 
 export type ModelFormValues = z.infer<typeof modelFormSchema>
@@ -57,6 +122,12 @@ export const MODEL_FORM_DEFAULT_VALUES: ModelFormValues = {
   sync_official: true,
   enable_groups: [],
   quota_types: [],
+  request_policy: {
+    ...MODEL_REQUEST_POLICY_DEFAULT_VALUES,
+    user_agent_keywords: [],
+    blocked_protocols: [],
+  },
+  clear_request_policy: false,
 }
 
 // ============================================================================
@@ -84,6 +155,8 @@ export type VendorFormValues = z.infer<typeof vendorFormSchema>
  * Transform model to form default values
  */
 export function transformModelToFormDefaults(model: Model): ModelFormValues {
+  const requestPolicy = model.request_policy ?? {}
+
   return {
     id: model.id,
     model_name: model.model_name,
@@ -97,6 +170,28 @@ export function transformModelToFormDefaults(model: Model): ModelFormValues {
     sync_official: model.sync_official === 1,
     enable_groups: model.enable_groups || [],
     quota_types: model.quota_types || [],
+    request_policy: {
+      user_agent_mode:
+        requestPolicy.user_agent_mode === 'allowlist' ||
+        requestPolicy.user_agent_mode === 'denylist'
+          ? requestPolicy.user_agent_mode
+          : 'off',
+      user_agent_keywords: Array.isArray(requestPolicy.user_agent_keywords)
+        ? requestPolicy.user_agent_keywords
+            .filter((keyword): keyword is string => typeof keyword === 'string')
+            .map((keyword) => keyword.trim())
+            .filter(Boolean)
+        : [],
+      blocked_protocols: Array.isArray(requestPolicy.blocked_protocols)
+        ? requestPolicy.blocked_protocols.filter(
+            (protocol): protocol is BlockedRequestProtocol =>
+              protocol === 'completions' ||
+              protocol === 'messages' ||
+              protocol === 'responses'
+          )
+        : [],
+    },
+    clear_request_policy: false,
   }
 }
 
@@ -104,7 +199,8 @@ export function transformModelToFormDefaults(model: Model): ModelFormValues {
  * Transform form data to model create/update payload
  */
 export function transformFormDataToModelPayload(
-  formData: ModelFormValues
+  formData: ModelFormValues,
+  includeRequestPolicy = formData.clear_request_policy
 ): Partial<Model> {
   return {
     id: formData.id,
@@ -119,6 +215,17 @@ export function transformFormDataToModelPayload(
     sync_official: formData.sync_official ? 1 : 0,
     enable_groups: formData.enable_groups,
     quota_types: formData.quota_types,
+    ...(includeRequestPolicy && {
+      request_policy: formData.clear_request_policy
+        ? {}
+        : ({
+            user_agent_mode: formData.request_policy.user_agent_mode,
+            user_agent_keywords: formData.request_policy.user_agent_keywords
+              .map((keyword) => keyword.trim())
+              .filter(Boolean),
+            blocked_protocols: formData.request_policy.blocked_protocols,
+          } satisfies ModelRequestPolicy),
+    }),
   }
 }
 

@@ -53,6 +53,19 @@ import {
   searchVendors,
 } from '../../../../services/vendors';
 
+import type {
+  Vendor,
+  VendorOperation,
+  VendorSearchQuery,
+} from '../../../../services/vendors';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+interface VendorManagementModalProps {
+  visible: boolean;
+  onClose: () => void;
+  vendors: Vendor[];
+  onDataChanged: () => void;
+}
+
 const { Title, Text } = Typography;
 
 const ASSOCIATION_OPTIONS = [
@@ -70,23 +83,25 @@ const VendorManagementModal = ({
   onClose,
   vendors,
   onDataChanged,
-}) => {
+}: VendorManagementModalProps) => {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const [loading, setLoading] = useState(false);
-  const [items, setItems] = useState([]);
+  const [items, setItems] = useState<Vendor[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [keyword, setKeyword] = useState('');
   const [association, setAssociation] = useState('');
-  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
-  const [operation, setOperation] = useState(null);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
+  const [operation, setOperation] = useState<VendorOperation | null>(null);
   const [showEdit, setShowEdit] = useState(false);
-  const [editingVendor, setEditingVendor] = useState({ id: undefined });
+  const [editingVendor, setEditingVendor] = useState<Partial<Vendor>>({
+    id: undefined,
+  });
 
   const fetchVendors = useCallback(
-    async (query = {}) => {
+    async (query: VendorSearchQuery = {}) => {
       const nextPage = query.page ?? 1;
       const nextSize = query.pageSize ?? pageSize;
       setLoading(true);
@@ -116,22 +131,22 @@ const VendorManagementModal = ({
     setKeyword('');
     setAssociation('');
     setSelectedRowKeys([]);
-    fetchVendors({ page: 1, keyword: '', association: '' });
+    void fetchVendors({ page: 1, keyword: '', association: '' });
     // 仅在打开时重置筛选条件并加载第一页
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   const reloadAfterChange = () => {
-    fetchVendors({ page });
+    void fetchVendors({ page });
     onDataChanged?.();
   };
 
-  const handleEdit = (vendor) => {
+  const handleEdit = (vendor: Vendor) => {
     setEditingVendor(vendor);
     setShowEdit(true);
   };
 
-  const columns = [
+  const columns: SemiColumnProps<Vendor>[] = [
     {
       title: t('供应商'),
       dataIndex: 'name',
@@ -155,20 +170,22 @@ const VendorManagementModal = ({
     {
       title: t('描述'),
       dataIndex: 'description',
-      render: (text) => renderDescription(text, 160),
+      render: (_text: unknown, record) =>
+        renderDescription(record.description, 160),
     },
     {
       title: t('关联模型数'),
       dataIndex: 'model_count',
       width: 110,
-      render: (text) => text || 0,
+      render: (_text: unknown, record) => record.model_count || 0,
     },
     { title: t('ID'), dataIndex: 'id', width: 80 },
     {
       title: t('更新时间'),
       dataIndex: 'updated_time',
       width: 160,
-      render: (text) => timestamp2string(text),
+      render: (_text: unknown, record) =>
+        timestamp2string(record.updated_time ?? 0),
     },
     {
       title: t('操作'),
@@ -225,14 +242,17 @@ const VendorManagementModal = ({
                 placeholder={t('搜索供应商名称或描述')}
                 value={keyword}
                 onChange={setKeyword}
-                onEnterPress={() => fetchVendors({ page: 1 })}
+                onEnterPress={() => {
+                  void fetchVendors({ page: 1 });
+                }}
                 style={{ width: isMobile ? '100%' : 260 }}
               />
               <Select
                 value={association}
                 onChange={(value) => {
+                  if (typeof value !== 'string') return;
                   setAssociation(value);
-                  fetchVendors({ page: 1, association: value });
+                  void fetchVendors({ page: 1, association: value });
                 }}
                 optionList={ASSOCIATION_OPTIONS.map((option) => ({
                   label: t(option.label),
@@ -244,7 +264,9 @@ const VendorManagementModal = ({
                 type='primary'
                 theme='solid'
                 size='small'
-                onClick={() => fetchVendors({ page: 1 })}
+                onClick={() => {
+                  void fetchVendors({ page: 1 });
+                }}
               >
                 {t('查询')}
               </Button>
@@ -253,7 +275,7 @@ const VendorManagementModal = ({
                 onClick={() => {
                   setKeyword('');
                   setAssociation('');
-                  fetchVendors({ page: 1, keyword: '', association: '' });
+                  void fetchVendors({ page: 1, keyword: '', association: '' });
                 }}
               >
                 {t('重置')}
@@ -313,7 +335,12 @@ const VendorManagementModal = ({
                   scroll={{ x: 'max-content' }}
                   rowSelection={{
                     selectedRowKeys,
-                    onChange: (keys) => setSelectedRowKeys(keys),
+                    onChange: (keys) =>
+                      setSelectedRowKeys(
+                        (keys ?? []).filter(
+                          (key): key is number => typeof key === 'number',
+                        ),
+                      ),
                   }}
                 />
                 <div className='flex justify-end mt-3'>
@@ -322,11 +349,13 @@ const VendorManagementModal = ({
                     currentPage={page}
                     pageSize={pageSize}
                     showSizeChanger
-                    pageSizeOptions={[10, 20, 50, 100]}
-                    onPageSizeChange={(size) =>
-                      fetchVendors({ page: 1, pageSize: size })
-                    }
-                    onPageChange={(next) => fetchVendors({ page: next })}
+                    pageSizeOpts={[10, 20, 50, 100]}
+                    onPageSizeChange={(size) => {
+                      void fetchVendors({ page: 1, pageSize: size });
+                    }}
+                    onPageChange={(next) => {
+                      void fetchVendors({ page: next });
+                    }}
                   />
                 </div>
               </>

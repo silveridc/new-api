@@ -33,19 +33,20 @@ type BoundChannel struct {
 }
 
 type Model struct {
-	Id                 int            `json:"id"`
-	ModelName          string         `json:"model_name" gorm:"size:128;not null;uniqueIndex:uk_model_name_delete_at,priority:1"`
-	Description        string         `json:"description,omitempty" gorm:"type:text"`
-	Icon               string         `json:"icon,omitempty" gorm:"type:varchar(128)"`
-	Tags               string         `json:"tags,omitempty" gorm:"type:varchar(255)"`
-	VendorID           int            `json:"vendor_id,omitempty" gorm:"index"`
-	Endpoints          string         `json:"endpoints,omitempty" gorm:"type:text"`
-	SupportedEndpoints []string       `json:"supported_endpoints,omitempty" gorm:"-"`
-	Status             int            `json:"status" gorm:"default:1"`
-	SyncOfficial       int            `json:"sync_official" gorm:"default:1"`
-	CreatedTime        int64          `json:"created_time" gorm:"bigint"`
-	UpdatedTime        int64          `json:"updated_time" gorm:"bigint"`
-	DeletedAt          gorm.DeletedAt `json:"-" gorm:"index;uniqueIndex:uk_model_name_delete_at,priority:2"`
+	Id                 int                 `json:"id"`
+	ModelName          string              `json:"model_name" gorm:"size:128;not null;uniqueIndex:uk_model_name_delete_at,priority:1"`
+	Description        string              `json:"description,omitempty" gorm:"type:text"`
+	Icon               string              `json:"icon,omitempty" gorm:"type:varchar(128)"`
+	Tags               string              `json:"tags,omitempty" gorm:"type:varchar(255)"`
+	VendorID           int                 `json:"vendor_id,omitempty" gorm:"index"`
+	Endpoints          string              `json:"endpoints,omitempty" gorm:"type:text"`
+	RequestPolicy      *ModelRequestPolicy `json:"request_policy,omitempty" gorm:"type:text"`
+	SupportedEndpoints []string            `json:"supported_endpoints,omitempty" gorm:"-"`
+	Status             int                 `json:"status" gorm:"default:1"`
+	SyncOfficial       int                 `json:"sync_official" gorm:"default:1"`
+	CreatedTime        int64               `json:"created_time" gorm:"bigint"`
+	UpdatedTime        int64               `json:"updated_time" gorm:"bigint"`
+	DeletedAt          gorm.DeletedAt      `json:"-" gorm:"index;uniqueIndex:uk_model_name_delete_at,priority:2"`
 
 	BoundChannels []BoundChannel `json:"bound_channels,omitempty" gorm:"-"`
 	EnableGroups  []string       `json:"enable_groups,omitempty" gorm:"-"`
@@ -234,6 +235,9 @@ func SearchModelsWithChannels(keyword, vendor, status, syncOfficial string, offs
 }
 
 func (mi *Model) Insert() error {
+	if err := mi.RequestPolicy.Normalize(); err != nil {
+		return err
+	}
 	return metadataTransaction(func(tx *gorm.DB) error {
 		if err := validateModelVendor(tx, mi.VendorID); err != nil {
 			return err
@@ -259,13 +263,23 @@ func IsModelNameDuplicated(id int, name string) (bool, error) {
 }
 
 func (mi *Model) Update() error {
+	if err := mi.RequestPolicy.Normalize(); err != nil {
+		return err
+	}
 	return metadataTransaction(func(tx *gorm.DB) error {
 		if err := validateModelVendor(tx, mi.VendorID); err != nil {
 			return err
 		}
+		var stored Model
+		if err := lockForUpdate(tx).First(&stored, mi.Id).Error; err != nil {
+			return err
+		}
+		if mi.RequestPolicy == nil {
+			mi.RequestPolicy = stored.RequestPolicy
+		}
 		mi.UpdatedTime = common.GetTimestamp()
 		return tx.Model(&Model{}).Where("id = ?", mi.Id).
-			Select("model_name", "description", "icon", "tags", "vendor_id", "endpoints", "status", "sync_official", "name_rule", "updated_time").Updates(mi).Error
+			Select("model_name", "description", "icon", "tags", "vendor_id", "endpoints", "request_policy", "status", "sync_official", "name_rule", "updated_time").Updates(mi).Error
 	})
 }
 
@@ -318,7 +332,7 @@ func DeleteModelMetadata(ids []int, removeFromChannels, removePricing bool) (Mod
 			var channels []Channel
 			// Read only routing fields. Lock channels in a consistent order, then
 			// update models and abilities in the same transaction as metadata.
-			if err := lockForUpdate(tx).Select("id", "models", "status", "group", "priority", "weight", "tag").Order("id").Find(&channels).Error; err != nil {
+			if err := lockForUpdate(tx).Select("id", "models", "settings", "status", "group", "priority", "weight", "tag").Order("id").Find(&channels).Error; err != nil {
 				return err
 			}
 			for _, channel := range channels {
@@ -377,6 +391,7 @@ func DeleteModelMetadata(ids []int, removeFromChannels, removePricing bool) (Mod
 	}
 	if removePricing {
 		// The other path bumps in metadataTransaction.
+		invalidateModelRequestPolicies()
 		BumpSyncTopic(SyncTopicModels)
 	}
 	if result.UpdatedChannels > 0 {

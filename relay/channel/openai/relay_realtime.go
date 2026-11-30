@@ -73,6 +73,7 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 	gopool.Go(func() {
 		defer func() {
 			if r := recover(); r != nil {
+				common.CapturePanic(c.Request.Context(), r, "realtime_client_reader")
 				errChan <- fmt.Errorf("panic in client reader: %v", r)
 			}
 		}()
@@ -146,6 +147,7 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 	gopool.Go(func() {
 		defer func() {
 			if r := recover(); r != nil {
+				common.CapturePanic(c.Request.Context(), r, "realtime_target_reader")
 				errChan <- fmt.Errorf("panic in target reader: %v", r)
 			}
 		}()

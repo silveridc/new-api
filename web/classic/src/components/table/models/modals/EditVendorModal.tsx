@@ -25,15 +25,35 @@ import { IconLink } from '@douyinfe/semi-icons';
 import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 
-const EditVendorModal = ({ visible, handleClose, refresh, editingVendor }) => {
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { Vendor } from '../../../../services/vendors';
+import type { VendorFormValues } from '../../../../types/models-tokens';
+import {
+  readDomainResponse,
+  isVendorDTO,
+  domainErrorMessage,
+} from '../../../../types/models-tokens';
+interface EditVendorModalProps {
+  visible: boolean;
+  handleClose: () => void;
+  refresh: () => void | Promise<void>;
+  editingVendor: Partial<Vendor>;
+}
+
+const EditVendorModal = ({
+  visible,
+  handleClose,
+  refresh,
+  editingVendor,
+}: EditVendorModalProps) => {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<VendorFormValues> | null>(null);
 
   const isMobile = useIsMobile();
   const isEdit = editingVendor && editingVendor.id !== undefined;
 
-  const getInitValues = () => ({
+  const getInitValues = (): VendorFormValues => ({
     name: '',
     description: '',
     icon: '',
@@ -51,17 +71,21 @@ const EditVendorModal = ({ visible, handleClose, refresh, editingVendor }) => {
     setLoading(true);
     try {
       const res = await API.get(`/api/vendors/${editingVendor.id}`);
-      const { success, message, data } = res.data;
+      const { success, message, data } = readDomainResponse(res.data);
       if (success) {
         // 将数字状态转为布尔值
-        data.status = data.status === 1;
+        if (!isVendorDTO(data)) throw new Error('Invalid vendor');
         if (formApiRef.current) {
-          formApiRef.current.setValues({ ...getInitValues(), ...data });
+          formApiRef.current.setValues({
+            ...getInitValues(),
+            ...data,
+            status: data.status === 1,
+          });
         }
       } else {
         showError(message);
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('加载供应商信息失败'));
     }
     setLoading(false);
@@ -70,7 +94,7 @@ const EditVendorModal = ({ visible, handleClose, refresh, editingVendor }) => {
   useEffect(() => {
     if (visible) {
       if (isEdit) {
-        loadVendor();
+        void loadVendor();
       } else {
         formApiRef.current?.setValues(getInitValues());
       }
@@ -79,7 +103,7 @@ const EditVendorModal = ({ visible, handleClose, refresh, editingVendor }) => {
     }
   }, [visible, editingVendor?.id]);
 
-  const submit = async (values) => {
+  const submit = async (values: VendorFormValues) => {
     setLoading(true);
     try {
       // 转换 status 为数字
@@ -91,27 +115,27 @@ const EditVendorModal = ({ visible, handleClose, refresh, editingVendor }) => {
       if (isEdit) {
         submitData.id = editingVendor.id;
         const res = await API.put('/api/vendors/', submitData);
-        const { success, message } = res.data;
+        const { success, message } = readDomainResponse(res.data);
         if (success) {
           showSuccess(t('供应商更新成功！'));
-          refresh();
+          void refresh();
           handleClose();
         } else {
           showError(t(message));
         }
       } else {
         const res = await API.post('/api/vendors/', submitData);
-        const { success, message } = res.data;
+        const { success, message } = readDomainResponse(res.data);
         if (success) {
           showSuccess(t('供应商创建成功！'));
-          refresh();
+          void refresh();
           handleClose();
         } else {
           showError(t(message));
         }
       }
     } catch (error) {
-      showError(error.response?.data?.message || t('操作失败'));
+      showError(domainErrorMessage(error) || t('操作失败'));
     }
     setLoading(false);
   };
@@ -125,10 +149,12 @@ const EditVendorModal = ({ visible, handleClose, refresh, editingVendor }) => {
       confirmLoading={loading}
       size={isMobile ? 'full-width' : 'small'}
     >
-      <Form
+      <Form<VendorFormValues>
         initValues={getInitValues()}
         getFormApi={(api) => (formApiRef.current = api)}
-        onSubmit={submit}
+        onSubmit={(values) => {
+          void submit(values);
+        }}
       >
         <Row gutter={12}>
           <Col span={24}>

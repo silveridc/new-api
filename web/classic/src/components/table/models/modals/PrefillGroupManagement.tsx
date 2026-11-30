@@ -50,15 +50,36 @@ import {
   renderDescription,
 } from '../../../common/ui/RenderUtils';
 
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type {
+  PrefillGroupDTO,
+  EditingPrefillGroup,
+} from '../../../../types/models-tokens';
+import {
+  readDomainResponse,
+  isPrefillGroupDTO,
+  isDomainRecord,
+  isStringArray,
+} from '../../../../types/models-tokens';
+import { readDomainList } from '../../../../types/users-payments';
+
 const { Text, Title } = Typography;
 
-const PrefillGroupManagement = ({ visible, onClose }) => {
+const PrefillGroupManagement = ({
+  visible,
+  onClose,
+}: {
+  visible: boolean;
+  onClose: () => void;
+}) => {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const [loading, setLoading] = useState(false);
-  const [groups, setGroups] = useState([]);
+  const [groups, setGroups] = useState<PrefillGroupDTO[]>([]);
   const [showEdit, setShowEdit] = useState(false);
-  const [editingGroup, setEditingGroup] = useState({ id: undefined });
+  const [editingGroup, setEditingGroup] = useState<EditingPrefillGroup>({
+    id: undefined,
+  });
 
   const typeOptions = [
     { label: t('模型组'), value: 'model' },
@@ -71,34 +92,36 @@ const PrefillGroupManagement = ({ visible, onClose }) => {
     setLoading(true);
     try {
       const res = await API.get('/api/prefill_group');
-      if (res.data.success) {
-        setGroups(res.data.data || []);
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        setGroups(readDomainList(body.data, isPrefillGroupDTO));
       } else {
-        showError(res.data.message || t('获取组列表失败'));
+        showError(body.message || t('获取组列表失败'));
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('获取组列表失败'));
     }
     setLoading(false);
   };
 
   // 删除组
-  const deleteGroup = async (id) => {
+  const deleteGroup = async (id: number) => {
     try {
       const res = await API.delete(`/api/prefill_group/${id}`);
-      if (res.data.success) {
+      const body = readDomainResponse(res.data);
+      if (body.success) {
         showSuccess(t('删除成功'));
-        loadGroups();
+        void loadGroups();
       } else {
-        showError(res.data.message || t('删除失败'));
+        showError(body.message || t('删除失败'));
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('删除失败'));
     }
   };
 
   // 编辑组
-  const handleEdit = (group = {}) => {
+  const handleEdit = (group: EditingPrefillGroup = {}) => {
     setEditingGroup(group);
     setShowEdit(true);
   };
@@ -114,11 +137,11 @@ const PrefillGroupManagement = ({ visible, onClose }) => {
   // 编辑成功回调
   const handleEditSuccess = () => {
     closeEdit();
-    loadGroups();
+    void loadGroups();
   };
 
   // 表格列定义
-  const columns = [
+  const columns: SemiColumnProps<PrefillGroupDTO>[] = [
     {
       title: t('组名'),
       dataIndex: 'name',
@@ -137,20 +160,21 @@ const PrefillGroupManagement = ({ visible, onClose }) => {
       title: t('描述'),
       dataIndex: 'description',
       key: 'description',
-      render: (text) => renderDescription(text, 150),
+      render: (_text: unknown, record) =>
+        renderDescription(record.description, 150),
     },
     {
       title: t('项目内容'),
       dataIndex: 'items',
       key: 'items',
-      render: (items, record) => {
+      render: (items: unknown, record) => {
         try {
           if (record.type === 'endpoint') {
-            const obj =
+            const obj: unknown =
               typeof items === 'string'
                 ? JSON.parse(items || '{}')
                 : items || {};
-            const keys = Object.keys(obj);
+            const keys = Object.keys(isDomainRecord(obj) ? obj : {});
             if (keys.length === 0)
               return <Text type='tertiary'>{t('暂无项目')}</Text>;
             return renderLimitedItems({
@@ -168,9 +192,9 @@ const PrefillGroupManagement = ({ visible, onClose }) => {
               maxDisplay: 3,
             });
           }
-          const itemsArray =
+          const itemsArray: unknown =
             typeof items === 'string' ? JSON.parse(items) : items;
-          if (!Array.isArray(itemsArray) || itemsArray.length === 0) {
+          if (!isStringArray(itemsArray) || itemsArray.length === 0) {
             return <Text type='tertiary'>{t('暂无项目')}</Text>;
           }
           return renderLimitedItems({
@@ -217,7 +241,7 @@ const PrefillGroupManagement = ({ visible, onClose }) => {
 
   useEffect(() => {
     if (visible) {
-      loadGroups();
+      void loadGroups();
     }
   }, [visible]);
 
@@ -246,7 +270,7 @@ const PrefillGroupManagement = ({ visible, onClose }) => {
             <Card className='!rounded-2xl shadow-sm border-0'>
               <div className='flex items-center mb-2'>
                 <Avatar size='small' color='blue' className='mr-2 shadow-md'>
-                  <IconLayers size={16} />
+                  <IconLayers size='default' />
                 </Avatar>
                 <div>
                   <Text className='text-lg font-medium'>{t('组列表')}</Text>

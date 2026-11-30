@@ -36,16 +36,25 @@ import {
   renderDescription,
 } from '../../common/ui/RenderUtils';
 
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
+import type { ModelsData } from '../../../hooks/models/useModelsData';
+import type { ModelMetadataRow } from '../../../types/models-tokens';
+import type { TFunction } from 'i18next';
+
 const { Text } = Typography;
 
 // Render timestamp
-function renderTimestamp(timestamp) {
-  return <>{timestamp2string(timestamp)}</>;
+function renderTimestamp(timestamp: number | undefined) {
+  return <>{timestamp2string(timestamp ?? 0)}</>;
 }
 
 // Render model icon column: prefer model.icon, then fallback to vendor icon
-const renderModelIconCol = (record, vendorMap) => {
-  const iconKey = record?.icon || vendorMap[record?.vendor_id]?.icon;
+const renderModelIconCol = (
+  record: ModelMetadataRow,
+  vendorMap: ModelsData['vendorMap'],
+) => {
+  const iconKey = record?.icon || vendorMap[record.vendor_id ?? 0]?.icon;
   if (!iconKey) return '-';
   return (
     <div className='flex items-center justify-center'>
@@ -55,7 +64,11 @@ const renderModelIconCol = (record, vendorMap) => {
 };
 
 // Render vendor column with icon
-const renderVendorTag = (vendorId, vendorMap, t) => {
+const renderVendorTag = (
+  vendorId: number | undefined,
+  vendorMap: ModelsData['vendorMap'],
+  _t: TFunction,
+) => {
   if (!vendorId || !vendorMap[vendorId]) return '-';
   const v = vendorMap[vendorId];
   return (
@@ -70,7 +83,7 @@ const renderVendorTag = (vendorId, vendorMap, t) => {
 };
 
 // Render groups (enable_groups)
-const renderGroups = (groups) => {
+const renderGroups = (groups: string[] | undefined) => {
   if (!groups || groups.length === 0) return '-';
   return renderLimitedItems({
     items: groups,
@@ -83,7 +96,7 @@ const renderGroups = (groups) => {
 };
 
 // Render tags
-const renderTags = (text) => {
+const renderTags = (text: string | undefined) => {
   if (!text) return '-';
   const tagsArr = text.split(',').filter(Boolean);
   return renderLimitedItems({
@@ -97,9 +110,10 @@ const renderTags = (text) => {
 };
 
 // Render endpoints (supports object map or legacy array)
-const renderEndpoints = (value) => {
+const renderEndpoints = (value: string | undefined) => {
   try {
-    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    const parsed: unknown =
+      typeof value === 'string' ? JSON.parse(value) : value;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const keys = Object.keys(parsed || {});
       if (keys.length === 0) return '-';
@@ -116,7 +130,9 @@ const renderEndpoints = (value) => {
     if (Array.isArray(parsed)) {
       if (parsed.length === 0) return '-';
       return renderLimitedItems({
-        items: parsed,
+        items: parsed.filter(
+          (item: unknown): item is string => typeof item === 'string',
+        ),
         renderItem: (ep, idx) => (
           <Tag key={idx} color='white' size='small' shape='circle'>
             {ep}
@@ -132,7 +148,7 @@ const renderEndpoints = (value) => {
 };
 
 // Render quota types (array) using common limited items renderer
-const renderQuotaTypes = (arr, t) => {
+const renderQuotaTypes = (arr: number[] | undefined, t: TFunction) => {
   if (!Array.isArray(arr) || arr.length === 0) return '-';
   return renderLimitedItems({
     items: arr,
@@ -162,7 +178,7 @@ const renderQuotaTypes = (arr, t) => {
 };
 
 // Render bound channels
-const renderBoundChannels = (channels) => {
+const renderBoundChannels = (channels: ModelMetadataRow['bound_channels']) => {
   if (!channels || channels.length === 0) return '-';
   return renderLimitedItems({
     items: channels,
@@ -176,13 +192,13 @@ const renderBoundChannels = (channels) => {
 
 // Render operations column
 const renderOperations = (
-  text,
-  record,
-  setEditingModel,
-  setShowEdit,
-  manageModel,
-  refresh,
-  t,
+  text: unknown,
+  record: ModelMetadataRow,
+  setEditingModel: ModelsData['setEditingModel'],
+  setShowEdit: ModelsData['setShowEdit'],
+  manageModel: ModelsData['manageModel'],
+  refresh: ModelsData['refresh'],
+  t: TFunction,
 ) => {
   return (
     <Space wrap>
@@ -190,14 +206,18 @@ const renderOperations = (
         <Button
           type='danger'
           size='small'
-          onClick={() => manageModel(record.id, 'disable', record)}
+          onClick={() => {
+            void manageModel(record.id, 'disable', record);
+          }}
         >
           {t('禁用')}
         </Button>
       ) : (
         <Button
           size='small'
-          onClick={() => manageModel(record.id, 'enable', record)}
+          onClick={() => {
+            void manageModel(record.id, 'enable', record);
+          }}
         >
           {t('启用')}
         </Button>
@@ -222,7 +242,7 @@ const renderOperations = (
             title: t('确定是否要删除此模型？'),
             content: t('此修改将不可逆'),
             onOk: () => {
-              (async () => {
+              void (async () => {
                 await manageModel(record.id, 'delete', record);
                 await refresh();
               })();
@@ -237,14 +257,18 @@ const renderOperations = (
 };
 
 // 名称匹配类型渲染（带匹配数量 Tooltip）
-const renderNameRule = (rule, record, t) => {
-  const map = {
+const renderNameRule = (
+  rule: number | undefined,
+  record: ModelMetadataRow,
+  t: TFunction,
+) => {
+  const map: Record<number, { color: TagProps['color']; label: string }> = {
     0: { color: 'green', label: t('精确') },
     1: { color: 'blue', label: t('前缀') },
     2: { color: 'orange', label: t('包含') },
     3: { color: 'purple', label: t('后缀') },
   };
-  const cfg = map[rule];
+  const cfg = rule === undefined ? undefined : map[rule];
   if (!cfg) return '-';
 
   let label = cfg.label;
@@ -280,7 +304,15 @@ export const getModelsColumns = ({
   setShowEdit,
   refresh,
   vendorMap,
-}) => {
+}: Pick<
+  ModelsData,
+  | 't'
+  | 'manageModel'
+  | 'setEditingModel'
+  | 'setShowEdit'
+  | 'refresh'
+  | 'vendorMap'
+>): SemiColumnProps<ModelMetadataRow>[] => {
   return [
     {
       title: t('图标'),
@@ -301,7 +333,8 @@ export const getModelsColumns = ({
     {
       title: t('匹配类型'),
       dataIndex: 'name_rule',
-      render: (val, record) => renderNameRule(val, record, t),
+      render: (_val: unknown, record) =>
+        renderNameRule(record.name_rule, record, t),
     },
     {
       title: t('参与官方同步'),
@@ -315,12 +348,14 @@ export const getModelsColumns = ({
     {
       title: t('描述'),
       dataIndex: 'description',
-      render: (text) => renderDescription(text, 200),
+      render: (_text: unknown, record) =>
+        renderDescription(record.description, 200),
     },
     {
       title: t('供应商'),
       dataIndex: 'vendor_id',
-      render: (vendorId, record) => renderVendorTag(vendorId, vendorMap, t),
+      render: (_vendorId: unknown, record) =>
+        renderVendorTag(record.vendor_id, vendorMap, t),
     },
     {
       title: t('标签'),
@@ -345,27 +380,28 @@ export const getModelsColumns = ({
     {
       title: t('计费类型'),
       dataIndex: 'quota_types',
-      render: (qts) => renderQuotaTypes(qts, t),
+      render: (_qts: unknown, record) =>
+        renderQuotaTypes(record.quota_types, t),
     },
     {
       title: t('创建时间'),
       dataIndex: 'created_time',
-      render: (text, record, index) => {
-        return <div>{renderTimestamp(text)}</div>;
+      render: (_text: unknown, record) => {
+        return <div>{renderTimestamp(record.created_time)}</div>;
       },
     },
     {
       title: t('更新时间'),
       dataIndex: 'updated_time',
-      render: (text, record, index) => {
-        return <div>{renderTimestamp(text)}</div>;
+      render: (_text: unknown, record) => {
+        return <div>{renderTimestamp(record.updated_time)}</div>;
       },
     },
     {
       title: '',
       dataIndex: 'operate',
       fixed: 'right',
-      render: (text, record, index) =>
+      render: (text, record, _index) =>
         renderOperations(
           text,
           record,

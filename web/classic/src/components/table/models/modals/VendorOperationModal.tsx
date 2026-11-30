@@ -36,6 +36,21 @@ import {
   previewVendorOperation,
 } from '../../../../services/vendors';
 
+import type {
+  Vendor,
+  VendorOperation,
+  VendorOperationPreview,
+  VendorAssignmentModel,
+} from '../../../../services/vendors';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+interface VendorOperationModalProps {
+  visible: boolean;
+  operation: VendorOperation | null;
+  vendors: Vendor[];
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
 const { Text } = Typography;
 
 /**
@@ -49,11 +64,13 @@ const VendorOperationModal = ({
   vendors,
   onClose,
   onSuccess,
-}) => {
+}: VendorOperationModalProps) => {
   const { t } = useTranslation();
-  const [targetVendorId, setTargetVendorId] = useState(undefined);
-  const [preview, setPreview] = useState(null);
-  const [error, setError] = useState(null);
+  const [targetVendorId, setTargetVendorId] = useState<number | undefined>(
+    undefined,
+  );
+  const [preview, setPreview] = useState<VendorOperationPreview | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
   const action = operation?.action;
@@ -151,7 +168,7 @@ const VendorOperationModal = ({
       ? t('合并供应商')
       : t('变更模型供应商');
 
-  const previewModelColumns = [
+  const previewModelColumns: SemiColumnProps<VendorAssignmentModel>[] = [
     {
       title: t('模型名称'),
       dataIndex: 'model_name',
@@ -159,7 +176,7 @@ const VendorOperationModal = ({
     {
       title: t('当前供应商'),
       dataIndex: 'vendor_name',
-      render: (text) => text || t('无供应商'),
+      render: (_text: unknown, record) => record.vendor_name || t('无供应商'),
     },
     {
       title: t('目标供应商'),
@@ -168,7 +185,7 @@ const VendorOperationModal = ({
     },
   ];
 
-  const previewVendorColumns = [
+  const previewVendorColumns: SemiColumnProps<Vendor>[] = [
     { title: t('供应商'), dataIndex: 'name' },
     {
       title: t('计划操作'),
@@ -192,7 +209,9 @@ const VendorOperationModal = ({
           {!preview && (
             <Button
               type='primary'
-              onClick={handlePreview}
+              onClick={() => {
+                void handlePreview();
+              }}
               loading={busy}
               disabled={!canPreview}
             >
@@ -203,7 +222,9 @@ const VendorOperationModal = ({
             <Button
               type='danger'
               theme='solid'
-              onClick={handleApply}
+              onClick={() => {
+                void handleApply();
+              }}
               loading={busy}
             >
               {t('应用变更')}
@@ -234,7 +255,9 @@ const VendorOperationModal = ({
               optionList={targetOptions}
               value={targetVendorId}
               onChange={(value) => {
-                setTargetVendorId(value);
+                setTargetVendorId(
+                  typeof value === 'number' ? value : undefined,
+                );
                 setPreview(null);
                 setError(null);
               }}
@@ -279,7 +302,7 @@ const VendorOperationModal = ({
               dataSource={
                 isDelete ? preview.sources || [] : preview.models || []
               }
-              rowKey={(record) => record.id}
+              rowKey='id'
               pagination={false}
               scroll={{ y: 280 }}
             />
@@ -291,7 +314,7 @@ const VendorOperationModal = ({
             )}
           </Text>
         )}
-        {error && (
+        {error !== null && (
           <Banner
             type='danger'
             description={getVendorErrorText(error, t)}

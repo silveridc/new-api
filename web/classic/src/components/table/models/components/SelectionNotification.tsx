@@ -20,6 +20,18 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useEffect } from 'react';
 import { Notification, Button, Space, Typography } from '@douyinfe/semi-ui';
 
+import type { TFunction } from 'i18next';
+import type { ModelMetadataRow } from '../../../../types/models-tokens';
+interface SelectionNotificationProps {
+  selectedKeys?: ModelMetadataRow[];
+  t: TFunction;
+  onDelete: () => void;
+  onAddPrefill: () => void;
+  onAssignVendor: () => void;
+  onClear: () => void;
+  onCopy: () => void | Promise<void>;
+}
+
 // 固定通知 ID，保持同一个实例即可避免闪烁
 const NOTICE_ID = 'models-batch-actions';
 
@@ -36,7 +48,7 @@ const SelectionNotification = ({
   onAssignVendor,
   onClear,
   onCopy,
-}) => {
+}: SelectionNotificationProps) => {
   // 根据选中数量决定显示/隐藏或更新通知
   useEffect(() => {
     const selectedCount = selectedKeys.length;
@@ -64,7 +76,14 @@ const SelectionNotification = ({
           >
             {t('加入预填组')}
           </Button>
-          <Button size='small' type='secondary' theme='solid' onClick={onCopy}>
+          <Button
+            size='small'
+            type='secondary'
+            theme='solid'
+            onClick={() => {
+              void onCopy();
+            }}
+          >
             {t('复制名称')}
           </Button>
           <Button

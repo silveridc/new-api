@@ -192,6 +192,7 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 	var upstreamURLs []string
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			common.CapturePanic(s.ctx, recovered, "responses_ws_request")
 			apiErr = types.NewError(fmt.Errorf("responses websocket request panic: %v", recovered), types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			state.closeCode = websocket.CloseInternalServerErr
 		}
@@ -255,6 +256,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	var stopErr *types.NewAPIError
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			common.CapturePanic(c.Request.Context(), recovered, "responses_ws_call")
 			apiErr = types.NewError(fmt.Errorf("responses websocket call panic: %v", recovered), types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			state.closeCode = websocket.CloseInternalServerErr
 		}
@@ -274,6 +276,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	}()
 	if modelName == "" {
 		return newResponsesWSInvalidRequestError(errors.New("model is required"))
+	}
+	if apiErr = service.CheckModelRequestPolicy(c, modelName); apiErr != nil {
+		return apiErr
 	}
 	if s.lockedModel != "" && modelName != s.lockedModel {
 		return newResponsesWSInvalidRequestError(fmt.Errorf("responses websocket connection is locked to model %q", s.lockedModel))

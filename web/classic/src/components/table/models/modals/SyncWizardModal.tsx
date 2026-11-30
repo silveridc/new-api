@@ -21,7 +21,21 @@ import React, { useEffect, useState } from 'react';
 import { Modal, RadioGroup, Radio, Steps, Button } from '@douyinfe/semi-ui';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 
-const SyncWizardModal = ({ visible, onClose, onConfirm, loading, t }) => {
+import type { TFunction } from 'i18next';
+interface SyncWizardModalProps {
+  visible: boolean;
+  onClose: () => void;
+  onConfirm: (selection: { option: string; locale: string }) => Promise<void>;
+  loading: boolean;
+  t: TFunction;
+}
+const SyncWizardModal = ({
+  visible,
+  onClose,
+  onConfirm,
+  loading,
+  t,
+}: SyncWizardModalProps) => {
   const [step, setStep] = useState(0);
   const [option, setOption] = useState('official');
   const [locale, setLocale] = useState('zh-CN');
@@ -60,8 +74,10 @@ const SyncWizardModal = ({ visible, onClose, onConfirm, loading, t }) => {
               type='primary'
               theme='solid'
               loading={loading}
-              onClick={async () => {
-                await onConfirm?.({ option, locale });
+              onClick={() => {
+                void (async () => {
+                  await onConfirm?.({ option, locale });
+                })();
               }}
             >
               {t('开始同步')}
@@ -82,7 +98,13 @@ const SyncWizardModal = ({ visible, onClose, onConfirm, loading, t }) => {
         <div className='mt-2 flex justify-center'>
           <RadioGroup
             value={option}
-            onChange={(e) => setOption(e?.target?.value ?? e)}
+            onChange={(e) =>
+              setOption(
+                typeof e.target.value === 'string'
+                  ? e.target.value
+                  : 'official',
+              )
+            }
             type='card'
             direction='horizontal'
             aria-label='同步方式选择'
@@ -106,7 +128,11 @@ const SyncWizardModal = ({ visible, onClose, onConfirm, loading, t }) => {
           <div className='flex justify-center'>
             <RadioGroup
               value={locale}
-              onChange={(e) => setLocale(e?.target?.value ?? e)}
+              onChange={(e) =>
+                setLocale(
+                  typeof e.target.value === 'string' ? e.target.value : 'zh-CN',
+                )
+              }
               type='card'
               direction='horizontal'
               aria-label='语言选择'

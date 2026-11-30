@@ -20,6 +20,9 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useRef } from 'react';
 import { Form, Button } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
+import type { ModelsData } from '../../../hooks/models/useModelsData';
+import type { ModelsFilterValues } from '../../../types/models-tokens';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
 
 const ModelsFilters = ({
   formInitValues,
@@ -28,26 +31,36 @@ const ModelsFilters = ({
   loading,
   searching,
   t,
-}) => {
+}: Pick<
+  ModelsData,
+  | 'formInitValues'
+  | 'setFormApi'
+  | 'searchModels'
+  | 'loading'
+  | 'searching'
+  | 't'
+>) => {
   // Handle form reset and immediate search
-  const formApiRef = useRef(null);
+  const formApiRef = useRef<FormApi<ModelsFilterValues> | null>(null);
 
   const handleReset = () => {
     if (!formApiRef.current) return;
     formApiRef.current.reset();
     setTimeout(() => {
-      searchModels();
+      void searchModels();
     }, 100);
   };
 
   return (
-    <Form
+    <Form<ModelsFilterValues>
       initValues={formInitValues}
       getFormApi={(api) => {
         setFormApi(api);
         formApiRef.current = api;
       }}
-      onSubmit={searchModels}
+      onSubmit={() => {
+        void searchModels();
+      }}
       allowEmpty={true}
       autoComplete='off'
       layout='horizontal'

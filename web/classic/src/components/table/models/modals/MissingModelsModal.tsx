@@ -36,9 +36,24 @@ import { API, showError } from '../../../../helpers';
 import { MODEL_TABLE_PAGE_SIZE } from '../../../../constants';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 
-const MissingModelsModal = ({ visible, onClose, onConfigureModel, t }) => {
+import type { TFunction } from 'i18next';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { readDomainResponse } from '../../../../types/models-tokens';
+import { readStringList } from '../../../../types/users-payments';
+
+const MissingModelsModal = ({
+  visible,
+  onClose,
+  onConfigureModel,
+  t,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onConfigureModel: (model: string) => void;
+  t: TFunction;
+}) => {
   const [loading, setLoading] = useState(false);
-  const [missingModels, setMissingModels] = useState([]);
+  const [missingModels, setMissingModels] = useState<string[]>([]);
   const [searchKeyword, setSearchKeyword] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const isMobile = useIsMobile();
@@ -47,10 +62,11 @@ const MissingModelsModal = ({ visible, onClose, onConfigureModel, t }) => {
     setLoading(true);
     try {
       const res = await API.get('/api/models/missing');
-      if (res.data.success) {
-        setMissingModels(res.data.data || []);
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        setMissingModels(readStringList(body.data));
       } else {
-        showError(res.data.message);
+        showError(body.message);
       }
     } catch (_) {
       showError(t('获取未配置模型失败'));
@@ -60,7 +76,7 @@ const MissingModelsModal = ({ visible, onClose, onConfigureModel, t }) => {
 
   useEffect(() => {
     if (visible) {
-      fetchMissing();
+      void fetchMissing();
       setSearchKeyword('');
       setCurrentPage(1);
     } else {
@@ -82,7 +98,7 @@ const MissingModelsModal = ({ visible, onClose, onConfigureModel, t }) => {
     }));
   })();
 
-  const columns = [
+  const columns: SemiColumnProps<{ model: string; key: string }>[] = [
     {
       title: t('模型名称'),
       dataIndex: 'model',

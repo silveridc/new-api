@@ -26,6 +26,7 @@ func metadataTransaction(change func(*gorm.DB) error) error {
 		return change(tx)
 	})
 	if err == nil {
+		invalidateModelRequestPolicies()
 		BumpSyncTopic(SyncTopicModels)
 	}
 	return err
