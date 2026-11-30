@@ -137,6 +137,17 @@ async function renderEditor(fixture: EditorFixture = {}) {
   return { ...view, queryClient }
 }
 
+it('uses solid cards for an empty price list and an unselected model', async () => {
+  await renderEditor({ filterMode: 'unset', candidateModelNames: [] })
+  expect(await screen.findByText('No models with unset prices')).toHaveClass(
+    'border-solid',
+    'rounded-xl'
+  )
+  expect(
+    screen.getByText('Select a model to edit pricing').parentElement
+  ).toHaveClass('border-solid', 'rounded-xl')
+})
+
 // A drag-select ends with mousedown/mouseup inside the row and the browser
 // then fires `click` on the row. Only that final `click` is dispatched here so
 // the text selection created by the drag is still active when the row opens

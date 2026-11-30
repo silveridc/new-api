@@ -126,6 +126,10 @@ it('keeps filters available and disables cleanup when history is empty', async (
   })
   const client = renderPanel()
   expect(await screen.findByText('No historical system tasks.')).toBeVisible()
+  expect(screen.getByText('No active system tasks.')).toHaveClass(
+    'border-solid',
+    'rounded-xl'
+  )
   expect(screen.getByRole('combobox', { name: 'Type' })).toBeEnabled()
   expect(
     screen.getByRole('button', { name: 'Clean task history' })

@@ -267,7 +267,7 @@ export function JsonEditor({
               ))}
             </div>
           ) : (
-            <div className='text-muted-foreground flex h-24 items-center justify-center rounded-md border border-dashed text-sm'>
+            <div className='text-muted-foreground flex h-24 items-center justify-center rounded-xl border border-solid text-sm'>
               {resolvedEmptyMessage}
             </div>
           )}

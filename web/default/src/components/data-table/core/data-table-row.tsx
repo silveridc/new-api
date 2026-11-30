@@ -32,6 +32,7 @@ import type { DataTableColumnClassName } from './types'
 
 type DataTableRowProps<TData> = {
   row: Row<TData>
+  leadingCellContent?: React.ReactNode
   className?: string
   getColumnClassName?: DataTableColumnClassName
   cellRenderColumns?: TanstackTable<TData>['options']['columns']
@@ -51,6 +52,7 @@ function DataTableRowInner<TData>({
   row,
   isSelected,
   className,
+  leadingCellContent,
   getColumnClassName,
   cellRenderColumns,
   visibleColumnIds,
@@ -68,7 +70,7 @@ function DataTableRowInner<TData>({
       className={className}
       {...rowProps}
     >
-      {row.getVisibleCells().map((cell) => {
+      {row.getVisibleCells().map((cell, index) => {
         const renderedCell = renderCellContent(cell)
 
         return (
@@ -81,7 +83,14 @@ function DataTableRowInner<TData>({
               getColumnClassName?.(cell.column.id, 'cell')
             )}
           >
-            {renderedCell.content}
+            {index === 0 && leadingCellContent ? (
+              <div className='flex min-w-0 items-center gap-1'>
+                {leadingCellContent}
+                <div className='min-w-0'>{renderedCell.content}</div>
+              </div>
+            ) : (
+              renderedCell.content
+            )}
           </TableCell>
         )
       })}
@@ -102,6 +111,8 @@ const MemoizedDataTableRow = React.memo(DataTableRowInner, (prev, next) => {
   return (
     prev.row === next.row &&
     prev.className === next.className &&
+    prev.onClick === next.onClick &&
+    prev.leadingCellContent === next.leadingCellContent &&
     prev.isSelected === next.isSelected &&
     prev.visibleColumnIds === next.visibleColumnIds &&
     prev.getColumnClassName === next.getColumnClassName &&

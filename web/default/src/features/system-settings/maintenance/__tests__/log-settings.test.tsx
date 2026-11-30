@@ -33,7 +33,7 @@ import { api } from '@/lib/api'
 import { SettingsPageProvider } from '../../components/settings-page-context'
 import { LogSettingsSection } from '../log-settings-section'
 
-function Fixture() {
+function Fixture(props: { sentryEnabled: boolean }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
   return (
     <>
@@ -42,6 +42,7 @@ function Fixture() {
         <LogSettingsSection
           defaultValues={{
             LogConsumeEnabled: true,
+            SentryChannelErrorsEnabled: props.sentryEnabled,
             'log_setting.user_export_enabled': true,
             'log_setting.max_range_days': 30,
             'system_task_setting.retention_days': 30,
@@ -52,13 +53,13 @@ function Fixture() {
   )
 }
 
-async function renderSettings() {
+async function renderSettings(sentryEnabled = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   render(
     <QueryClientProvider client={client}>
-      <Fixture />
+      <Fixture sentryEnabled={sentryEnabled} />
     </QueryClientProvider>
   )
   return screen.findByRole('spinbutton', {
@@ -92,10 +93,14 @@ test('the page shows the log modules in order, each with its own controls', asyn
     'Server Log Management',
   ])
   const recording = screen.getByRole('group', { name: 'Log recording' })
-  expect(within(recording).getAllByRole('switch')).toHaveLength(1)
   expect(
     within(recording).getByRole('switch', { name: 'Record quota usage' })
   ).toBeVisible()
+  expect(
+    within(recording).getByRole('switch', {
+      name: 'Report channel errors to Sentry',
+    })
+  ).not.toBeChecked()
   const search = screen.getByRole('group', { name: 'Log search and export' })
   expect(
     within(search).getByRole('switch', { name: 'Allow users to export logs' })
@@ -179,6 +184,29 @@ test('saving sends only the log export settings that changed', async () => {
     value: 90,
   })
 })
+
+test.each([false, true])(
+  'changing Sentry reporting from %s saves only the Sentry option',
+  async (enabled) => {
+    const user = userEvent.setup()
+    await renderSettings(enabled)
+    const toggle = screen.getByRole('switch', {
+      name: 'Report channel errors to Sentry',
+      checked: enabled,
+    })
+
+    toggle.focus()
+    await user.keyboard(' ')
+    await user.click(screen.getByRole('button', { name: 'Save log settings' }))
+
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/option/', {
+        key: 'SentryChannelErrorsEnabled',
+        value: !enabled,
+      })
+    )
+  }
+)
 
 test('a time range under one day shows a field error and is not saved', async () => {
   const user = userEvent.setup()

@@ -147,7 +147,7 @@ export function SystemTasksPanel() {
               {activeTasks.length > 0 ? (
                 <SystemTasksTable tasks={activeTasks} />
               ) : (
-                <div className='text-muted-foreground rounded-md border border-dashed px-4 py-6 text-center text-sm'>
+                <div className='text-muted-foreground rounded-xl border border-solid px-4 py-6 text-center text-sm'>
                   {t('No active system tasks.')}
                 </div>
               )}

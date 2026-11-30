@@ -16,13 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { AuthUser } from '@/stores/auth-store'
 
 import { getSavedLanguage, sanitizeAuthRedirect } from './auth-redirect'
 
 const origin = 'https://dashboard.example.com'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.resetModules()
+})
 
 describe('authentication redirect validation', () => {
   test('preserves safe internal paths, search parameters, and fragments', () => {
@@ -37,6 +42,31 @@ describe('authentication redirect validation', () => {
     ).toBe('/dashboard?tab=quota#daily')
   })
 
+  test('keeps redirects at root when a retired subpath variable is present', async () => {
+    vi.stubEnv('VITE_UI_BASE', '/next/')
+    vi.resetModules()
+    const rootRedirect = await import('./auth-redirect')
+
+    expect(
+      rootRedirect.sanitizeAuthRedirect('/wallet?tab=orders#pending', origin)
+    ).toBe('/wallet?tab=orders#pending')
+  })
+
+  test('rejects an absolute same-origin URL whose path could become protocol-relative', () => {
+    expect(
+      sanitizeAuthRedirect(
+        `${origin}//attacker.example/path?tab=usage#recent`,
+        origin
+      )
+    ).toBe(null)
+  })
+
+  test('returns the same safe target when validation runs twice', () => {
+    const target = sanitizeAuthRedirect('/keys?view=active#personal', origin)
+
+    expect(sanitizeAuthRedirect(target, origin)).toBe(target)
+  })
+
   test('rejects external and ambiguously parsed redirect targets', () => {
     const unsafeTargets: unknown[] = [
       undefined,
@@ -44,7 +74,12 @@ describe('authentication redirect validation', () => {
       'dashboard',
       '//attacker.example/path',
       'https://attacker.example/path',
+      'https://dashboard.example.com.attacker.example/path',
+      'https://dashboard.example.com:8443/path',
+      'http://dashboard.example.com/path',
       'javascript:alert(1)',
+      'data:text/html,not-a-local-path',
+      'ftp://dashboard.example.com/path',
       '/\\attacker.example/path',
       'https:\\attacker.example/path',
     ]
