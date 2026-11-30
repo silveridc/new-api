@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/tracing"
 
 	"go.opentelemetry.io/otel"
@@ -54,6 +55,10 @@ func otelGormBefore(operation string) func(*gorm.DB) {
 func otelGormAfter(db *gorm.DB) {
 	if db.Statement == nil {
 		return
+	}
+	// 数据库错误在回调里上报一次，GORM 日志包装层不再重复上报。
+	if err := db.Statement.Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		common.CaptureError(db.Statement.Context, "database", common.LogText("database error: %s | %s", sanitizeDBError(err).Error(), db.Statement.SQL.String()))
 	}
 	v, ok := db.InstanceGet(otelGormSpanKey)
 	if !ok {

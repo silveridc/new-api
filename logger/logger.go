@@ -32,6 +32,9 @@ var setupLogWorking bool
 var currentLogPath string
 var currentLogPathMu sync.RWMutex
 var currentLogFile *os.File
+var originalLogWriter io.Writer
+var originalErrorWriter io.Writer
+var originalLogWritersSet bool
 
 func GetCurrentLogPath() string {
 	currentLogPathMu.RLock()
@@ -64,6 +67,11 @@ func SetupLogger() {
 		currentLogPathMu.Unlock()
 
 		common.LogWriterMu.Lock()
+		if oldFile == nil {
+			originalLogWriter = gin.DefaultWriter
+			originalErrorWriter = gin.DefaultErrorWriter
+			originalLogWritersSet = true
+		}
 		gin.DefaultWriter = io.MultiWriter(os.Stdout, fd)
 		gin.DefaultErrorWriter = io.MultiWriter(os.Stderr, fd)
 		if oldFile != nil {
@@ -71,6 +79,34 @@ func SetupLogger() {
 		}
 		common.LogWriterMu.Unlock()
 	}
+}
+
+// CloseLogger closes the active log file and restores the writers that were
+// configured before SetupLogger.
+func CloseLogger() error {
+	setupLogLock.Lock()
+	defer setupLogLock.Unlock()
+
+	common.LogWriterMu.Lock()
+	defer common.LogWriterMu.Unlock()
+
+	currentLogPathMu.Lock()
+	file := currentLogFile
+	currentLogFile = nil
+	currentLogPath = ""
+	currentLogPathMu.Unlock()
+
+	if originalLogWritersSet {
+		gin.DefaultWriter = originalLogWriter
+		gin.DefaultErrorWriter = originalErrorWriter
+		originalLogWriter = nil
+		originalErrorWriter = nil
+		originalLogWritersSet = false
+	}
+	if file != nil {
+		return file.Close()
+	}
+	return nil
 }
 
 func LogInfo(ctx context.Context, msg string) {
@@ -85,7 +121,24 @@ func LogWarn(ctx context.Context, msg string, args ...any) {
 }
 
 func LogError(ctx context.Context, msg string) {
-	logHelper(ctx, loggerError, msg)
+	LogErrorWithSentryMessage(ctx, msg, msg)
+}
+
+// LogErrorWithSentryMessage keeps potentially sensitive diagnostics local and
+// sends a separate, structured summary to Sentry.
+func LogErrorWithSentryMessage(ctx context.Context, local, report string) {
+	logHelper(ctx, loggerError, local)
+	common.CaptureError(ctx, "log_error", report)
+}
+
+// Channel failures stay in the local log regardless of the reporting setting.
+func LogChannelError(ctx context.Context, msg string) {
+	LogChannelErrorWithSentryMessage(ctx, msg, msg)
+}
+
+func LogChannelErrorWithSentryMessage(ctx context.Context, local, report string) {
+	logHelper(ctx, loggerError, local)
+	common.CaptureError(ctx, "channel_error", report)
 }
 
 // LogDebug formats msg with common.LogText only when debug logging is on, so

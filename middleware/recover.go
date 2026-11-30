@@ -13,6 +13,7 @@ func RelayPanicRecover() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if err := recover(); err != nil {
+				common.CapturePanic(c.Request.Context(), err, "relay_panic")
 				common.SysLog(common.LogText("panic detected: %v", err))
 				common.SysLog(common.LogText("stacktrace from panic: %s", string(debug.Stack())))
 				c.JSON(http.StatusInternalServerError, gin.H{
@@ -32,6 +33,9 @@ func RelayPanicRecover() gin.HandlerFunc {
 // through common.ErrorLogWriter so it reaches the current log file.
 func PanicRecover() gin.HandlerFunc {
 	return gin.CustomRecoveryWithWriter(common.ErrorLogWriter, func(c *gin.Context, err any) {
+		// This handler recovers without repanicking, so sentrygin never sees
+		// the panic; report it here.
+		common.CaptureHTTPPanic(c.Request.Context(), err)
 		common.SysLog(common.LogText("panic detected: %v", err))
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{

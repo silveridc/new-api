@@ -7,6 +7,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestValidateSentryChannelErrorsOptionRequiresBoolean(t *testing.T) {
+	for _, value := range []string{"", "1", "TRUE", "invalid"} {
+		t.Run(value, func(t *testing.T) {
+			assert.Error(t, validateOptionValue("SentryChannelErrorsEnabled", value))
+		})
+	}
+	require.NoError(t, validateOptionValue("SentryChannelErrorsEnabled", "true"))
+	require.NoError(t, validateOptionValue("SentryChannelErrorsEnabled", "false"))
+}
+
 func TestValidateOptionValueRejectsInvalidMaxTokenAutoGroups(t *testing.T) {
 	for _, value := range []string{"", "0", "-1", "1.5", "invalid"} {
 		t.Run(value, func(t *testing.T) {

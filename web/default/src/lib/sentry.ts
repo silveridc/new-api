@@ -44,6 +44,7 @@ export function initSentry(router?: unknown): void {
 
   init({
     dsn,
+    tunnel: '/api/report',
     environment: import.meta.env.MODE,
     release: `new-api@${import.meta.env.VITE_REACT_APP_VERSION || ''}`,
     integrations,

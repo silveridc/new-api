@@ -197,7 +197,8 @@ func (s *pluginScheduler) run(channel *model.Channel, plugin *jsplugin.LoadedPlu
 	status := 0
 	disabledByHook := false
 	defer func() {
-		if recover() != nil {
+		if recovered := recover(); recovered != nil {
+			common.CapturePanic(context.Background(), recovered, "plugin_scheduled")
 			common.SysLog(common.LogText("plugin scheduled failed: plugin=%s channel_id=%d key_index=%d category=%s", plugin.Meta.Key, channel.Id, key.index, "panic"))
 			delay = pluginScheduledFailureDelay
 		}

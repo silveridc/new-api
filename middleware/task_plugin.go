@@ -522,6 +522,12 @@ func RouteTaskPluginEndpoint() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		generation := pluginruntime.DefaultRegistry.Generation()
 		request, err := getModelFromRequest(c)
+		if err == nil {
+			if apiErr := service.CheckModelRequestPolicy(c, request.Model); apiErr != nil {
+				abortWithOpenAiMessage(c, apiErr.StatusCode, apiErr.Error(), apiErr.GetErrorCode())
+				return
+			}
+		}
 		if err != nil || generation == nil {
 			pinEndpoint(c)
 			return

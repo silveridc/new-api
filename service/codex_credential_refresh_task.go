@@ -133,6 +133,7 @@ func runCodexCredentialAutoRefreshOnce() {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
+					common.CapturePanic(ctx, r, "codex_credential_refresh")
 					logger.LogWarn(ctx, common.LogText("codex credential auto-refresh: InitChannelCache panic: %v", r))
 				}
 			}()

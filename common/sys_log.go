@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -50,6 +51,7 @@ func SysError(s string) {
 	LogWriterMu.RLock()
 	_, _ = fmt.Fprintf(gin.DefaultErrorWriter, "[SYS] %v | %s \n", t.Format("2006/01/02 - 15:04:05"), s)
 	LogWriterMu.RUnlock()
+	CaptureError(context.Background(), "sys_error", s)
 }
 
 func FatalLog(v ...any) {
@@ -57,6 +59,10 @@ func FatalLog(v ...any) {
 	LogWriterMu.RLock()
 	_, _ = fmt.Fprintf(gin.DefaultErrorWriter, "[FATAL] %v | %v \n", t.Format("2006/01/02 - 15:04:05"), v)
 	LogWriterMu.RUnlock()
+	CaptureError(context.Background(), "fatal", fmt.Sprintln(v...))
+	// os.Exit skips main's deferred sentry.Flush, so flush here or the fatal
+	// event is lost.
+	FlushSentry(2 * time.Second)
 	os.Exit(1)
 }
 
