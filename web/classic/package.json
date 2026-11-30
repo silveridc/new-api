@@ -15,7 +15,7 @@
     "@tiptap/react": "~3.35.1",
     "@tiptap/starter-kit": "~3.35.1",
     "@visactor/react-vchart": "~1.8.11",
-    "@visactor/vchart": "~1.8.11",
+    "@visactor/vchart": "~2.2.2",
     "@visactor/vchart-semi-theme": "~1.8.8",
     "axios": "^1.20.0",
     "clsx": "^2.1.1",
