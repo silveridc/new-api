@@ -1,6 +1,6 @@
 <div align="center">
 
-![new-api](/web/public/logo.png)
+![new-api](/web/default/public/logo.png)
 
 # New API
 
@@ -237,21 +237,20 @@ Choisissez une version précise d'image dans les [versions publiées](https://gi
 
 Le backend utilise Go et Gin ; la console utilise React 19, TypeScript, Rsbuild, TanStack et Tailwind CSS 4. Utilisez Bun pour le frontend. Consultez [go.mod](./go.mod) pour la version de référence du langage Go et [Dockerfile](./Dockerfile) pour la chaîne de compilation du conteneur.
 
-Compilez le frontend avant de démarrer le backend, qui intègre `web/dist` :
+Compilez le frontend avant de démarrer le backend, qui intègre `web/default/dist` et `web/classic/dist` :
 
 ```bash
 # Racine du dépôt
-cd web
-bun install --frozen-lockfile
-bun run build
-cd ..
+(cd web/default && bun install --frozen-lockfile)
+(cd web/classic && bun install --frozen-lockfile)
+bash ./build-both-frontends.sh
 go run .
 ```
 
 Dans un second terminal, démarrez le serveur de développement frontend :
 
 ```bash
-cd web
+cd web/default
 bun run dev -- --port 5173
 ```
 
@@ -267,7 +266,7 @@ Ouvrez [http://localhost:5173](http://localhost:5173) ; les requêtes API sont r
 | `web/` | Console web ; voir les [conventions frontend](./web/AGENTS.md) |
 | [electron/](./electron/README.md) | Application de bureau et packaging |
 
-Lisez [AGENTS.md](./AGENTS.md) avant de contribuer. Exécutez les vérifications adaptées : `make test` pour les modules Go ; `bun check -b`, `bun run lint`, `bun run test` et `bun run build` dans `web/` pour le frontend. Une modification de RelayKit nécessite aussi `GOWORK=off go build ./...` depuis `relaykit/`.
+Lisez [AGENTS.md](./AGENTS.md) avant de contribuer. Exécutez les vérifications adaptées : `make test` pour les modules Go ; `bun check -b`, `bun run lint`, `bun run test` et `bun run build` dans `web/default/` pour le frontend. Une modification de RelayKit nécessite aussi `GOWORK=off go build ./...` depuis `relaykit/`.
 
 <a id="documentation"></a>
 

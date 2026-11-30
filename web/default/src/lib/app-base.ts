@@ -17,13 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /**
- * zhaoyj add: 部署基础路径。构建期由 VITE_UI_BASE 注入（如 `/next/`），未设置时为 `/`。
- * 只影响应用内路由的跳出式导航（整页跳转、新标签打开）；接口路径始终挂在根上。
+ * zhaoyj add: 两套界面均从站点根路径运行；整页跳转和新标签导航共用固定根地址。
+ * API 与 OAuth 回调同样保留各自既有的根路径，不受产物目录影响。
  */
-
-/** 始终以 `/` 结尾，可直接与路由路径拼接。 */
-export const APP_BASE: string = import.meta.env.VITE_UI_BASE || '/'
+export const APP_BASE = '/'
 
 export function appUrl(path: string): string {
-  return `${APP_BASE}${path.replace(/^\//, '')}`
+  // 只拼接站内路径，不能让重复分隔符或反斜线变成协议相对 URL。
+  return `${APP_BASE}${path.replace(/^[\\/\s]+/, '')}`
 }

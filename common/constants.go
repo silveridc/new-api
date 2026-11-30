@@ -2,8 +2,8 @@ package common
 
 import (
 	"crypto/tls"
-	//"os"
-	//"strconv"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,11 +30,17 @@ var DataExportInterval = 5         // unit: minute
 var DataExportDefaultTime = "hour" // unit: minute
 var DefaultCollapseSidebar = false // default value of collapse sidebar
 
-// zhaoyj add: 系统默认界面取值，用户未单独设置时生效；生效值由 ResolveUiVariant 计算。
+// zhaoyj add: 系统默认界面，所有页面与静态资源按同一站点设置选择。
 var DefaultUiVariant = "classic"
 
-// NextUIAvailable 表示二进制里是否打进了新版前端产物（web/dist/next），由 main 在启动时赋值。
+// NextUIAvailable 表示二进制是否包含新版根路径产物（web/default/dist），由 main 在启动时赋值。
 var NextUIAvailable = false
+
+// UseNginx 表示前端静态文件由外部 nginx 提供（USE_NGINX=true），进程只服务网关接口。
+// 与 router/main.go 的取值规则保持一致。
+func UseNginx() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("USE_NGINX")), "true")
+}
 
 // Any options with "Secret", "Token" in its key won't be return by GetOptions
 

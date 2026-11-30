@@ -1,6 +1,6 @@
 <div align="center">
 
-![new-api](/web/public/logo.png)
+![new-api](/web/default/public/logo.png)
 
 # New API
 
@@ -256,21 +256,20 @@ Pin an image version from [Releases](https://github.com/QuantumNous/new-api/rele
 
 The backend uses Go and Gin. The web console uses React 19, TypeScript, Rsbuild, TanStack, and Tailwind CSS 4. Use Bun for frontend dependencies and scripts; see [go.mod](./go.mod) for the Go language baseline and [Dockerfile](./Dockerfile) for the container build toolchain.
 
-Build the frontend before starting the backend, which embeds `web/dist`:
+Build the frontend before starting the backend, which embeds `web/default/dist` and `web/classic/dist`:
 
 ```bash
 # Repository root
-cd web
-bun install --frozen-lockfile
-bun run build
-cd ..
+(cd web/default && bun install --frozen-lockfile)
+(cd web/classic && bun install --frozen-lockfile)
+bash ./build-both-frontends.sh
 go run .
 ```
 
 In a second terminal, start the frontend development server:
 
 ```bash
-cd web
+cd web/default
 bun run dev -- --port 5173
 ```
 
@@ -286,7 +285,7 @@ Open [http://localhost:5173](http://localhost:5173); the development server prox
 | `web/` | Web console; see [frontend conventions](./web/AGENTS.md) |
 | [electron/](./electron/README.md) | Desktop wrapper and packaging |
 
-Read [AGENTS.md](./AGENTS.md) before contributing. Run checks appropriate to your change, including `make test` for the Go modules and `bun check -b`, `bun run lint`, `bun run test`, and `bun run build` in `web/` for frontend changes. Changes to RelayKit must also pass `GOWORK=off go build ./...` from `relaykit/`.
+Read [AGENTS.md](./AGENTS.md) before contributing. Run checks appropriate to your change, including `make test` for the Go modules and `bun check -b`, `bun run lint`, `bun run test`, and `bun run build` in `web/default/` for frontend changes. Changes to RelayKit must also pass `GOWORK=off go build ./...` from `relaykit/`.
 
 <a id="documentation"></a>
 

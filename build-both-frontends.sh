@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# 一次构建两套前端并放进 web/dist：classic 挂在根路径，新版挂在 /next/（产物 web/dist/next）。
-# 用法：仓库根目录执行 ./build-both-frontends.sh，然后 go build 得到的二进制两套界面都带。
-# 顺序不能颠倒：build-classic.sh 会清空 web/dist，rsbuild 只清理自己的 dist/next。
-# VITE_UI_BASE 不带前导斜杠，避免 Git Bash 把 /next/ 当路径改写。
+# 分别构建两套根路径 / 前端：web/classic/dist 与 web/default/dist，供 go:embed 使用。
+# 用法：仓库根目录执行 ./build-both-frontends.sh，然后 go build 即可嵌入两套界面。
+# 两个工程独立输出，不清空、合并或使用旧 web/dist。
 set -e
 cd "$(dirname "$0")"
 
-./build-classic.sh
+export DISABLE_ESLINT_PLUGIN=true
+VITE_REACT_APP_VERSION="$(<VERSION)"
+export VITE_REACT_APP_VERSION
 
-cd web
-BUILD_ENV="VITE_UI_BASE=next UI_DIST_DIR=dist/next"
+bash ./build-classic.sh
+
+cd web/default
 if command -v bun >/dev/null 2>&1; then
-  env $BUILD_ENV bun run build
+  bun run build
 else
-  env $BUILD_ENV npm run build
+  npm run build
 fi
 
-echo "web/dist 已包含 classic（根路径）与新版（/next/）两套前端产物，接下来 go build 即可。"
+echo "双前端已分别构建到 web/classic/dist 与 web/default/dist（均为根路径 /），接下来 go build 即可。"

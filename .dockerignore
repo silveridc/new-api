@@ -9,4 +9,8 @@ docs
 .gocache
 /web/node_modules
 /web/dist
+/web/dist.zip
+/web/*/node_modules
+/web/*/dist
+/web/*/.tanstack
 !THIRD-PARTY-LICENSES.md

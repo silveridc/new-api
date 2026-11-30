@@ -82,6 +82,7 @@ func SetApiRouter(router *gin.Engine) {
 
 		userRoute := apiRouter.Group("/user")
 		{
+			userRoute.GET("/avatar/:user_id/:key", controller.GetUserAvatar)
 			userRoute.POST("/auth/refresh", middleware.SessionCookieOriginGuard(), middleware.AuthRefreshRateLimit(), middleware.DisableCache(), controller.RefreshAuth)
 			userRoute.POST("/auth/logout", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.AuthLogout)
 			userRoute.POST("/register", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), middleware.RecaptchaCheck(), controller.Register)
@@ -96,6 +97,8 @@ func SetApiRouter(router *gin.Engine) {
 			//userRoute.POST("/tokenlog", middleware.CriticalRateLimit(), controller.TokenLog)
 			userRoute.POST("/epay/notify", anonymousRequestBodyLimit, controller.EpayNotify)
 			userRoute.GET("/epay/notify", controller.EpayNotify)
+			userRoute.POST("/alipay/notify", anonymousRequestBodyLimit, controller.AlipayOfficialNotify)
+			userRoute.GET("/alipay/return", middleware.DisableCache(), controller.AlipayOfficialReturn)
 			userRoute.GET("/groups", controller.GetUserGroups)
 
 			selfRoute := userRoute.Group("/")
@@ -106,6 +109,8 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/sessions/revoke-others", middleware.DisableCache(), controller.RevokeOtherLoginSessions)
 				selfRoute.GET("/self/groups", controller.GetUserGroups)
 				selfRoute.GET("/self", controller.GetSelf)
+				selfRoute.PUT("/self/avatar", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("avatar"), controller.UpdateSelfAvatar)
+				selfRoute.DELETE("/self/avatar", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("avatar"), controller.DeleteSelfAvatar)
 				selfRoute.GET("/models", controller.GetUserModels)
 				selfRoute.PUT("/self", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.UpdateSelf)
 				selfRoute.DELETE("/self", middleware.DisableCache(), controller.DeleteSelf)
@@ -131,6 +136,9 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/topup/self", controller.GetUserTopUps)
 				selfRoute.POST("/topup", middleware.CriticalRateLimit(), controller.TopUp)
 				selfRoute.POST("/pay", middleware.CriticalRateLimit(), controller.RequestEpay)
+				selfRoute.POST("/alipay/amount", middleware.CriticalRateLimit(), controller.GetAlipayOfficialAmount)
+				selfRoute.POST("/alipay/pay", middleware.CriticalRateLimit(), controller.RequestAlipayOfficial)
+				selfRoute.POST("/alipay/reconcile", middleware.CriticalRateLimit(), controller.ReconcileAlipayOfficialOrder)
 				selfRoute.POST("/amount", controller.RequestAmount)
 				selfRoute.POST("/stripe/pay", middleware.CriticalRateLimit(), controller.RequestStripePay)
 				selfRoute.POST("/stripe/amount", controller.RequestStripeAmount)
@@ -203,6 +211,7 @@ func SetApiRouter(router *gin.Engine) {
 			subscriptionRoute.PUT("/self/preference", controller.UpdateSubscriptionPreference)
 			subscriptionRoute.POST("/balance/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestBalancePay)
 			subscriptionRoute.POST("/epay/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestEpay)
+			subscriptionRoute.POST("/alipay/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestAlipayOfficial)
 			subscriptionRoute.POST("/stripe/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestStripePay)
 			subscriptionRoute.POST("/creem/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestCreemPay)
 			subscriptionRoute.POST("/waffo-pancake/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestWaffoPancakePay)
@@ -234,6 +243,9 @@ func SetApiRouter(router *gin.Engine) {
 		optionRoute.Use(middleware.RootAuth())
 		{
 			optionRoute.GET("/", controller.GetOptions)
+			optionRoute.GET("/alipay-official", middleware.DisableCache(), controller.GetAlipayOfficialConfig)
+			optionRoute.PUT("/alipay-official", middleware.DisableCache(), middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.UpdateAlipayOfficialConfig)
+			optionRoute.POST("/alipay-official/reconcile", middleware.DisableCache(), middleware.CriticalRateLimit(), controller.ReconcileAlipayOfficialPayments)
 			optionRoute.GET("/request_policy", controller.GetRequestPolicy)
 			optionRoute.PATCH("/request_policy", controller.UpdateRequestPolicy)
 			optionRoute.PUT("/", controller.UpdateOption)
@@ -252,6 +264,16 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.POST("/waffo-pancake/save", controller.SaveWaffoPancake)
 			optionRoute.POST("/waffo-pancake/subscription-product", controller.CreateWaffoPancakeSubscriptionProduct)
 			optionRoute.GET("/waffo-pancake/subscription-product-options", controller.ListWaffoPancakeSubscriptionProductOptions)
+		}
+
+		// Site-wide interface deployment is an administrator (role >= 10)
+		// decision, deliberately outside the Root-only option routes.
+		uiDeploymentRoute := apiRouter.Group("/ui-deployment")
+		uiDeploymentRoute.Use(middleware.DisableCache(), middleware.AdminAuth())
+		{
+			uiDeploymentRoute.GET("", controller.GetUIDeploymentSettings)
+			uiDeploymentRoute.PUT("", middleware.CriticalRateLimit(), controller.UpdateUIDeploymentSettings)
+			uiDeploymentRoute.GET("/nginx-config", controller.GetUIDeploymentNginxConfig)
 		}
 
 		// Custom OAuth provider management (root only)

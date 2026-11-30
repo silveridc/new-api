@@ -49,14 +49,13 @@ import (
 	_ "net/http/pprof"
 )
 
-//go:embed web/dist
+//go:embed web/classic/dist web/default/dist
 var buildFS embed.FS
 
-//go:embed web/dist/index.html
+//go:embed web/classic/dist/index.html
 var indexPage []byte
 
-// zhaoyj add: 新版界面与 classic 共用同一二进制时挂在 /next/，产物在 web/dist/next。
-// 该目录可能不存在（占位构建），此时 /next 沿用根界面兜底页。
+// zhaoyj add: 两套界面独立构建，按站点设置在根路径选择；新版未构建时使用经典界面。
 var nextIndexPage []byte
 
 // zhaoyj add: sentry
@@ -75,10 +74,26 @@ func main() {
 	})
 	kitutil.SetSystemErrorLogging(common.SysError)
 
-	err := InitResources()
+	// A panic during startup has no gin recovery; report it before the process
+	// dies, then keep the default crash behavior.
+	err := func() (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				common.CapturePanic(context.Background(), r, "startup")
+				common.FlushSentry(2 * time.Second)
+				panic(r)
+			}
+		}()
+		return InitResources()
+	}()
 	if err != nil {
 		common.FatalLog(common.LogText("failed to initialize resources: %s", err.Error()))
 		return
+	}
+	// InitResources initializes Sentry before the database; flush it here, at
+	// process exit, not when InitResources returns.
+	if sentryEnabled {
+		defer sentry.Flush(2 * time.Second)
 	}
 
 	common.SysLog(common.LogText("New API %s started", common.Version))
@@ -87,13 +102,6 @@ func main() {
 	}
 	if common.DebugEnabled {
 		common.SysLog(common.LogText("running in debug mode"))
-	}
-
-	// zhaoyj add: sentry
-	if err := initSentry(); err != nil {
-		common.SysError(fmt.Sprintf("Sentry initialization failed: %v", err))
-	} else if sentryEnabled {
-		defer sentry.Flush(2 * time.Second)
 	}
 
 	// zhaoyj add: OpenTelemetry tracing，退出时 flush
@@ -128,6 +136,7 @@ func main() {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
+					common.CapturePanic(context.Background(), r, "startup_channel_cache")
 					common.SysLog(common.LogText("InitChannelCache panic: %v, retrying once", r))
 					// Retry once
 					_, _, fixErr := model.FixAbility()
@@ -167,7 +176,7 @@ func main() {
 	service.RegisterSyncTopic(model.SyncTopicOAuthProviders, func(context.Context) error { return oauth.LoadCustomProviders() })
 	service.RegisterSyncTopic(model.SyncTopicModels, func(context.Context) error {
 		model.RefreshPricing()
-		return nil
+		return model.RefreshModelRequestPolicies()
 	})
 	if !common.RedisEnabled {
 		// With Redis every node shares the plan cache.
@@ -263,9 +272,9 @@ func main() {
 	server.Use(middleware.Version())
 	server.Use(middleware.I18n())
 	middleware.SetUpLogger(server)
-	// zhaoyj add: /next/ 的入口页同样需要注入统计代码，未构建时保持 nil
-	nextIndexPage, _ = buildFS.ReadFile("web/dist/next/index.html")
-	common.NextUIAvailable = nextIndexPage != nil
+	// zhaoyj add: 新版根入口同样注入统计代码，未构建时保持 nil。
+	nextIndexPage, _ = buildFS.ReadFile("web/default/dist/index.html")
+	common.NextUIAvailable = len(bytes.TrimSpace(nextIndexPage)) > 0
 	InjectUmamiAnalytics()
 	InjectGoogleAnalytics()
 
@@ -364,6 +373,10 @@ func initSentry() error {
 		EnableTracing:  false,
 		SendDefaultPII: true,
 		Debug:          os.Getenv("SENTRY_DEBUG") == "true",
+		// Every capture path goes through this: it redacts credentials and user
+		// content and attaches the request_id sentrygin cannot see when it
+		// registers its recovery.
+		BeforeSend: common.PrepareSentryEvent,
 	})
 }
 
@@ -425,6 +438,13 @@ func InitResources() error {
 	// 加载环境变量
 	common.InitEnv()
 
+	// zhaoyj add: Sentry 必须在 InitEnv 读取 .env 之后、数据库初始化之前，
+	// 这样数据库初始化失败（FatalLog）也能上报。空 SENTRY_DSN 保持禁用。
+	// defer 只登记“是否启用”，真正的 flush 在 main 退出时执行。
+	if err := initSentry(); err != nil {
+		common.SysError(fmt.Sprintf("Sentry initialization failed: %v", err))
+	}
+
 	logger.SetupLogger()
 
 	// zhaoyj add: 初始化 OpenTelemetry 追踪，须在 model.InitDB 注册 GORM 埋点之前
@@ -446,8 +466,20 @@ func InitResources() error {
 		common.FatalLog(common.LogText("failed to initialize database: %s", err.Error()))
 		return err
 	}
+	if err = service.InitUserAvatarStorage(); err != nil {
+		common.FatalLog(common.LogText("failed to initialize user avatar storage: %s", err.Error()))
+		return err
+	}
+	if err = service.MigrateLegacyUserAvatars(); err != nil {
+		common.FatalLog(common.LogText("failed to migrate user avatars to file storage: %s", err.Error()))
+		return err
+	}
 	// Before the loads below: a write made while they run is reloaded later.
 	service.ReadStartupSyncRevisions()
+	if err = model.RefreshModelRequestPolicies(); err != nil {
+		service.SyncTopicLoadFailed(model.SyncTopicModels, err)
+		common.SysError(common.LogText("failed to load model request policies: %s", err.Error()))
+	}
 	if err = authz.Init(model.DB); err != nil {
 		common.FatalLog(common.LogText("failed to initialize authorization: %s", err.Error()))
 		return err

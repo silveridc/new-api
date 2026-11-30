@@ -1,17 +1,16 @@
 #!/bin/bash
 
 set -e
+cd "$(dirname "$0")/.."
 
 echo "Building New API Electron App..."
 
-echo "Step 1: Building frontend..."
-cd ../web
-bun install --frozen-lockfile
-DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$(git describe --tags --always) bun run build
-cd ../electron
+echo "Step 1: Building both frontends..."
+(cd web/default && bun install --frozen-lockfile)
+(cd web/classic && bun install --frozen-lockfile)
+bash ./build-both-frontends.sh
 
 echo "Step 2: Building Go backend..."
-cd ..
 
 if [[ "$OSTYPE" == "darwin"* ]]; then
     echo "Building for macOS..."

@@ -28,6 +28,7 @@ export type UserPermissions = {
 }
 
 export interface AuthUser {
+  avatar?: string
   has_password?: boolean
   id: number
   username: string
@@ -52,7 +53,6 @@ export interface AuthUser {
   linux_do_id?: string
   language?: string
   setting?: Record<string, unknown> | string
-  ui_variant?: string
   stripe_customer?: string
   sidebar_modules?: string
   permissions?: UserPermissions

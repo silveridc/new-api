@@ -19,23 +19,22 @@ func TestNormalizeUiVariant(t *testing.T) {
 	}
 }
 
-func TestResolveUiVariant(t *testing.T) {
+func TestResolveUiVariantFollowsSystemDefault(t *testing.T) {
 	previousDefault, previousAvailable := DefaultUiVariant, NextUIAvailable
 	t.Cleanup(func() {
 		DefaultUiVariant, NextUIAvailable = previousDefault, previousAvailable
 	})
 
-	// 新版产物不在二进制里，任何偏好都只能落在 classic
+	// 新版产物不在二进制里时，即使系统默认是 next 也只能落到 classic。
 	DefaultUiVariant, NextUIAvailable = "next", false
-	assert.Equal(t, "classic", ResolveUiVariant("next"))
-	assert.Equal(t, "classic", ResolveUiVariant(""))
+	assert.Equal(t, "classic", ResolveUiVariant())
 
 	DefaultUiVariant, NextUIAvailable = "next", true
-	assert.Equal(t, "classic", ResolveUiVariant("classic"), "用户偏好优先于系统默认")
-	assert.Equal(t, "next", ResolveUiVariant(""), "未设置时跟随系统默认")
-	assert.Equal(t, "next", ResolveUiVariant("dashboard"), "非法取值退回系统默认")
+	assert.Equal(t, "next", ResolveUiVariant())
+
+	DefaultUiVariant, NextUIAvailable = "classic", true
+	assert.Equal(t, "classic", ResolveUiVariant())
 
 	DefaultUiVariant, NextUIAvailable = "dashboard", true
-	assert.Equal(t, "classic", ResolveUiVariant(""), "系统默认非法时兜底 classic")
-	assert.Equal(t, "next", ResolveUiVariant("next"))
+	assert.Equal(t, "classic", ResolveUiVariant(), "系统默认非法时兜底 classic")
 }

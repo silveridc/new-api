@@ -13,6 +13,8 @@ build
 logs
 web/dist
 web/node_modules
+web/*/dist
+web/*/node_modules
 .env
 one-api
 new-api
@@ -30,6 +32,7 @@ tiktoken_cache
 electron/node_modules
 electron/dist
 /data/
+/avatars/
 .gomodcache/
 .gocache-temp
 .gopath
@@ -37,6 +40,8 @@ electron/dist
 token_estimator_test.go
 skills-lock.json
 .playwright-mcp
+/tmp-e2e/
+/web/classic/.channel-feature-*.log
 
 # Local-only live probes and scratch test workspaces.
 .local-tests/

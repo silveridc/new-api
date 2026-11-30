@@ -57,6 +57,7 @@ func InitOptionMap() {
 	common.OptionMap["AutomaticEnableChannelEnabled"] = strconv.FormatBool(common.AutomaticEnableChannelEnabled)
 	common.OptionMap["LogConsumeEnabled"] = strconv.FormatBool(common.LogConsumeEnabled)
 	common.OptionMap["RecordIpLogEnabled"] = strconv.FormatBool(common.RecordIpLogEnabled)
+	common.OptionMap["SentryChannelErrorsEnabled"] = strconv.FormatBool(common.SentryChannelErrorsEnabled())
 	common.OptionMap["DisplayInCurrencyEnabled"] = strconv.FormatBool(common.DisplayInCurrencyEnabled)
 	common.OptionMap["DisplayTokenStatEnabled"] = strconv.FormatBool(common.DisplayTokenStatEnabled)
 	common.OptionMap["DrawingEnabled"] = strconv.FormatBool(common.DrawingEnabled)
@@ -212,6 +213,8 @@ func LoadOptionsFromDatabase() error {
 	defer requestPolicyOptionMutex.Unlock()
 	passkeyOptionMutex.Lock()
 	defer passkeyOptionMutex.Unlock()
+	alipayOfficialOptionMu.Lock()
+	defer alipayOfficialOptionMu.Unlock()
 	options, err := AllOption()
 	if err != nil {
 		return err
@@ -222,7 +225,12 @@ func LoadOptionsFromDatabase() error {
 		}
 	}()
 	passkeyOptions := make(map[string]string)
+	alipayOptions := make(map[string]string)
 	for _, option := range options {
+		if operation_setting.IsAlipayOfficialOption(option.Key) {
+			alipayOptions[option.Key] = option.Value
+			continue
+		}
 		if IsPasskeyDomainOption(option.Key) {
 			passkeyOptions[option.Key] = option.Value
 			continue
@@ -233,6 +241,9 @@ func LoadOptionsFromDatabase() error {
 		}
 	}
 	applyPasskeyDomainOptions(passkeyOptions)
+	if err := loadAlipayOfficialOptions(alipayOptions); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -247,6 +258,12 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if operation_setting.IsAlipayOfficialOption(key) {
+		return common.NewMessage("Official Alipay settings must be changed through their dedicated configuration form")
+	}
+	if key == "SentryChannelErrorsEnabled" && value != "true" && value != "false" {
+		return common.NewMessage("Invalid parameters")
+	}
 	if key == legacyAccessTokenRetireAtKey {
 		return errLegacyRetireAtReadOnly
 	}
@@ -291,6 +308,11 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
+	}
+	if key == "DefaultUiVariant" {
+		if common.NormalizeUiVariant(value) == "" {
+			return common.NewMessage("Interface must be classic or next")
+		}
 	}
 	return nil
 }
@@ -468,6 +490,8 @@ func updateOptionMap(key string, value string) (err error) {
 			common.LogConsumeEnabled = boolValue
 		case "RecordIpLogEnabled":
 			common.RecordIpLogEnabled = boolValue
+		case "SentryChannelErrorsEnabled":
+			common.SetSentryChannelErrorsEnabled(boolValue)
 		case "DisplayInCurrencyEnabled":
 			// 兼容旧字段：同步到新配置 general_setting.quota_display_type（运行时生效）
 			// true -> USD, false -> TOKENS

@@ -1,4 +1,5 @@
-WEB_DIR = ./web
+WEB_DIR = ./web/default
+CLASSIC_WEB_DIR = ./web/classic
 API_DIR = .
 DEV_WEB_PORT ?= 5173
 DEV_COMPOSE_FILE = docker-compose.dev.yml
@@ -8,16 +9,21 @@ DEV_POSTGRES_DB = new-api
 DEV_POSTGRES_USER = root
 DEV_SQLITE_PATH ?= one-api.db
 
-.PHONY: all build-web build-all-web start-api dev dev-api dev-api-rebuild dev-web reset-setup test
+.PHONY: all build-web build-classic-web build-all-web start-api dev dev-api dev-api-rebuild dev-web reset-setup test
 
 all: build-all-web start-api
 
 build-web:
-	@echo "Building web frontend..."
+	@echo "Building default web frontend..."
 	@cd $(WEB_DIR) && bun install --frozen-lockfile
-	@cd $(WEB_DIR) && DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$$(cat ../VERSION) bun run build
+	@cd $(WEB_DIR) && DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$$(cat ../../VERSION) bun run build
 
-build-all-web: build-web
+build-classic-web:
+	@echo "Building classic web frontend..."
+	@cd $(CLASSIC_WEB_DIR) && bun install --frozen-lockfile
+	@bash ./build-classic.sh
+
+build-all-web: build-web build-classic-web
 
 start-api:
 	@echo "Starting api dev server..."
@@ -39,7 +45,7 @@ dev-web:
 
 dev: dev-api dev-web
 
-# The main package embeds the ignored web/dist output and is covered after build-web.
+# The main package embeds both ignored frontend dist outputs and is covered after build-all-web.
 test:
 	@echo "Testing root Go module..."
 	@root_module=$$(GOWORK=off go list -m); \

@@ -53,7 +53,7 @@ const queryClient = createAppQueryClient(() => {
 // Create a new router instance
 const router = createRouter({
   routeTree,
-  // zhaoyj add: 挂在子路径时（/next/）所有路由与链接都跟着基础路径走
+  // zhaoyj add: 两套独立前端都使用站点根路径，与整页导航保持一致。
   basepath: APP_BASE,
   context: { queryClient },
   defaultPreload: 'intent',

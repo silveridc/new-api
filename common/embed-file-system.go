@@ -1,7 +1,6 @@
 package common
 
 import (
-	"embed"
 	"io/fs"
 	"net/http"
 	"os"
@@ -16,28 +15,34 @@ type embedFileSystem struct {
 }
 
 func (e *embedFileSystem) Exists(prefix string, path string) bool {
-	_, err := e.Open(path)
+	file, err := e.Open(path)
 	if err != nil {
 		return false
 	}
-	return true
+	defer file.Close()
+	info, err := file.Stat()
+	// Directories are not build files. Let the web fallback reject them instead
+	// of exposing listings or http.FileServer's trailing-slash redirects.
+	return err == nil && !info.IsDir()
 }
 
 func (e *embedFileSystem) Open(name string) (http.File, error) {
-	if name == "/" {
-		// This will make sure the index page goes to NoRouter handler,
-		// which will use the replaced index bytes with analytic codes.
+	if name == "/" || e.FileSystem == nil {
+		// The root page uses the index bytes with injected analytics.
 		return nil, os.ErrNotExist
 	}
 	return e.FileSystem.Open(name)
 }
 
-func EmbedFolder(fsEmbed embed.FS, targetPath string) static.ServeFileSystem {
-	efs, err := fs.Sub(fsEmbed, targetPath)
+// EmbedFolder accepts an embedded build or another immutable fs.FS. An absent
+// build is an empty filesystem, so a missing optional frontend never panics.
+func EmbedFolder(build fs.FS, targetPath string) static.ServeFileSystem {
+	if build == nil {
+		return &embedFileSystem{}
+	}
+	folder, err := fs.Sub(build, targetPath)
 	if err != nil {
-		panic(err)
+		return &embedFileSystem{}
 	}
-	return &embedFileSystem{
-		FileSystem: http.FS(efs),
-	}
+	return &embedFileSystem{FileSystem: http.FS(folder)}
 }

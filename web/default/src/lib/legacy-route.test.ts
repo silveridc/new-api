@@ -16,14 +16,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { resolveLegacyRoute } from './legacy-route'
 
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.resetModules()
+})
+
 describe('legacy frontend route migration', () => {
+  test('migrates Classic bookmarks to root despite a retired subpath variable', async () => {
+    vi.stubEnv('VITE_UI_BASE', '/next/')
+    vi.resetModules()
+    const rootRoutes = await import('./legacy-route')
+
+    expect(
+      rootRoutes.resolveLegacyRoute('/console/topup?source=email#orders')
+    ).toBe('/wallet?source=email#orders')
+  })
+
   test('maps former public and console routes to their current destinations', () => {
     const routes = {
       '/login': '/sign-in',
+      '/register': '/sign-up',
+      '/reset': '/forgot-password',
       '/forbidden': '/403',
       '/console': '/dashboard',
       '/console/models': '/models',
@@ -38,6 +55,8 @@ describe('legacy frontend route migration', () => {
       '/console/log': '/usage-logs',
       '/console/midjourney': '/usage-logs/drawing',
       '/console/task': '/usage-logs/task',
+      '/console/audit': '/usage-logs/audit',
+      '/console/system-info': '/system-info',
       '/console/chat/42': '/chat/42',
     }
 
@@ -69,6 +88,8 @@ describe('legacy frontend route migration', () => {
       performance: '/system-settings/operations/performance',
       system: '/system-settings/site/system-info',
       other: '/system-settings/site/system-info',
+      uiDeployment: '/ui-deployment',
+      taskPlugins: '/task-plugins',
     }
 
     for (const [tab, target] of Object.entries(settingsTabs)) {

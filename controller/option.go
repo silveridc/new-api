@@ -86,6 +86,9 @@ func GetOptions(c *gin.Context) {
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
+		if operation_setting.IsAlipayOfficialOption(k) {
+			continue
+		}
 		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
 			continue
 		}
@@ -225,6 +228,13 @@ func UpdateOption(c *gin.Context) {
 		}
 	}
 	switch option.Key {
+	case "DefaultUiVariant":
+		variant, validationErr := validateUIDeploymentVariantChange(option.Value.(string))
+		if validationErr != nil {
+			common.ApiError(c, validationErr)
+			return
+		}
+		option.Value = variant
 	case "GitHubOAuthEnabled":
 		if option.Value == "true" && common.GitHubClientId == "" {
 			common.ApiErrorT(c, "Cannot enable {{provider}}. Enter the {{provider}} Client ID and Client Secret first.", map[string]any{"provider": "GitHub OAuth"})

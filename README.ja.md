@@ -1,6 +1,6 @@
 <div align="center">
 
-![new-api](/web/public/logo.png)
+![new-api](/web/default/public/logo.png)
 
 # New API
 
@@ -237,21 +237,20 @@ docker compose logs -f new-api
 
 バックエンドは Go と Gin、管理画面は React 19、TypeScript、Rsbuild、TanStack、Tailwind CSS 4 を使用します。フロントエンドの依存関係とスクリプトには Bun を使います。Go 言語の基準バージョンは [go.mod](./go.mod)、コンテナのビルドツールチェーンは [Dockerfile](./Dockerfile) を参照してください。
 
-バックエンドは `web/dist` を埋め込むため、先にフロントエンドをビルドします。
+バックエンドは `web/default/dist` と `web/classic/dist` を埋め込むため、先にフロントエンドをビルドします。
 
 ```bash
 # リポジトリのルート
-cd web
-bun install --frozen-lockfile
-bun run build
-cd ..
+(cd web/default && bun install --frozen-lockfile)
+(cd web/classic && bun install --frozen-lockfile)
+bash ./build-both-frontends.sh
 go run .
 ```
 
 別のターミナルでフロントエンド開発サーバーを起動します。
 
 ```bash
-cd web
+cd web/default
 bun run dev -- --port 5173
 ```
 
@@ -267,7 +266,7 @@ bun run dev -- --port 5173
 | `web/` | Web 管理画面。[フロントエンドの規約](./web/AGENTS.md)を参照 |
 | [electron/](./electron/README.md) | デスクトップアプリのラッパーとパッケージング |
 
-貢献前に [AGENTS.md](./AGENTS.md) を確認してください。変更に応じて、Go モジュールは `make test`、フロントエンドは `web/` で `bun check -b`、`bun run lint`、`bun run test`、`bun run build` を実行します。RelayKit を変更した場合は、`relaykit/` で `GOWORK=off go build ./...` も実行してください。
+貢献前に [AGENTS.md](./AGENTS.md) を確認してください。変更に応じて、Go モジュールは `make test`、フロントエンドは `web/default/` で `bun check -b`、`bun run lint`、`bun run test`、`bun run build` を実行します。RelayKit を変更した場合は、`relaykit/` で `GOWORK=off go build ./...` も実行してください。
 
 <a id="documentation"></a>
 

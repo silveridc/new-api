@@ -46,10 +46,9 @@ jobs:
           CI: ""
           NODE_OPTIONS: "--max-old-space-size=4096"
         run: |
-          cd web
-          bun install --frozen-lockfile
-          DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$(git describe --tags) bun run build
-          cd ..
+          (cd web/default && bun install --frozen-lockfile)
+          (cd web/classic && bun install --frozen-lockfile)
+          bash ./build-both-frontends.sh
 
       # - name: Build Go binary (macos/Linux)
       #   if: runner.os != 'Windows'

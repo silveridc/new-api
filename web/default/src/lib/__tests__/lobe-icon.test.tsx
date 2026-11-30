@@ -31,8 +31,8 @@ vi.mock('@lobehub/icons/es/Mistral/components/Color.js', () => {
 
 describe('Lobe icons', () => {
   it.each([
-    '/build/web/node_modules/@lobehub/icons/es/',
-    'D:\\a\\new-api\\web\\node_modules\\@lobehub\\icons\\es\\',
+    '/build/web/default/node_modules/@lobehub/icons/es/',
+    'D:\\a\\new-api\\web\\default\\node_modules\\@lobehub\\icons\\es\\',
   ])('includes icon variants when bundling from %s', (root) => {
     // Vitest loads imports without applying Rspack's webpackInclude filter.
     const source = readFileSync(

@@ -34,6 +34,8 @@ const legacyConsoleRoutes: Record<string, string> = {
   '/console/log': '/usage-logs',
   '/console/midjourney': '/usage-logs/drawing',
   '/console/task': '/usage-logs/task',
+  '/console/audit': '/usage-logs/audit',
+  '/console/system-info': '/system-info',
 }
 
 const legacySettingsTabs: Record<string, string> = {
@@ -49,6 +51,8 @@ const legacySettingsTabs: Record<string, string> = {
   performance: '/system-settings/operations/performance',
   system: '/system-settings/site/system-info',
   other: '/system-settings/site/system-info',
+  uiDeployment: '/ui-deployment',
+  taskPlugins: '/task-plugins',
 }
 
 function normalizeLegacyPath(pathname: string): string {
@@ -62,7 +66,7 @@ function buildTargetHref(targetPath: string, source: URL): string {
     target.searchParams.append(key, value)
   })
   target.hash = source.hash
-  // 挂在子路径时（/next/）重定向要留在新版应用内
+  // zhaoyj add: Classic 旧链接沿用既有映射，统一回到新版根路径并保留查询与片段。
   return `${appUrl(target.pathname)}${target.search}${target.hash}`
 }
 
@@ -77,6 +81,12 @@ export function resolveLegacyRoute(rawHref: string): string | null {
   const pathname = normalizeLegacyPath(source.pathname)
   if (pathname === '/login') {
     return buildTargetHref('/sign-in', source)
+  }
+  if (pathname === '/register') {
+    return buildTargetHref('/sign-up', source)
+  }
+  if (pathname === '/reset') {
+    return buildTargetHref('/forgot-password', source)
   }
   if (pathname === '/forbidden') {
     return buildTargetHref('/403', source)
