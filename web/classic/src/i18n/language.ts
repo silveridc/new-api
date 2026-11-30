@@ -27,7 +27,15 @@ export const supportedLanguages = [
   'vi',
 ];
 
-export const normalizeLanguage = (language) => {
+export function normalizeLanguage(language: string): string;
+export function normalizeLanguage(language: null): null;
+export function normalizeLanguage(language: undefined): undefined;
+export function normalizeLanguage(
+  language: string | null | undefined,
+): string | null | undefined;
+export function normalizeLanguage(
+  language: string | null | undefined,
+): string | null | undefined {
   if (!language) {
     return language;
   }
@@ -58,4 +66,4 @@ export const normalizeLanguage = (language) => {
   );
 
   return matchedLanguage || normalized;
-};
+}

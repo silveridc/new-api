@@ -47,6 +47,10 @@ export const STATIC_I18N_KEYS = [
   'No enabled channel key',
   'Invalid channel header override',
   'Invalid channel proxy',
+  'Invalid User-Agent policy mode',
+  'Enter at least one User-Agent keyword',
+  'Use at most 32 User-Agent keywords of up to 256 characters each',
+  'Invalid blocked request protocol',
   'For this channel, map the model name in client requests to the model name sent upstream.',
   // Channel provider labels, descriptions and presentation badges.
   'Zhipu GLM',

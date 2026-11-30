@@ -23,6 +23,9 @@ const (
 	MsgRateLimitTotalReached = "rate_limit.total_reached"
 
 	MsgDistributorInvalidRequest               = "distributor.invalid_request"
+	MsgModelRequestUserAgentForbidden          = "model_request.user_agent_forbidden"
+	MsgModelRequestProtocolForbidden           = "model_request.protocol_forbidden"
+	MsgModelRequestPolicyUnavailable           = "model_request.policy_unavailable"
 	MsgDistributorInvalidChannelId             = "distributor.invalid_channel_id"
 	MsgDistributorChannelDisabled              = "distributor.channel_disabled"
 	MsgDistributorTokenNoModelAccess           = "distributor.token_no_model_access"

@@ -30,7 +30,7 @@ import jaTranslation from './locales/ja.json';
 import viTranslation from './locales/vi.json';
 import { supportedLanguages } from './language';
 
-i18n
+void i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
