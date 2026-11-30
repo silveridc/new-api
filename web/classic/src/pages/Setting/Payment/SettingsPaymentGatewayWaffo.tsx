@@ -17,57 +17,84 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import {
   Banner,
   Button,
-  Form,
-  Row,
   Col,
-  Typography,
+  Form,
+  Input,
+  Modal,
+  Row,
+  Space,
   Spin,
   Table,
-  Modal,
-  Input,
-  Space,
+  Typography,
 } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import { BookOpen, TriangleAlert } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
   removeTrailingSlash,
   showError,
   showSuccess,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
-import { BookOpen, TriangleAlert } from 'lucide-react';
+import { isObject } from '../../../services/dto';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+
+interface StoredWaffoPayMethod {
+  name: string;
+  icon?: string;
+  payMethodType?: string;
+  payMethodName?: string;
+}
 
 const { Text } = Typography;
-const toBoolean = (value) => value === true || value === 'true';
+const toBoolean = (value: unknown) => value === true || value === 'true';
 
-export default function SettingsPaymentGatewayWaffo(props) {
+const defaultInputs = {
+  WaffoEnabled: false,
+  WaffoApiKey: '',
+  WaffoPrivateKey: '',
+  WaffoPublicCert: '',
+  WaffoSandboxPublicCert: '',
+  WaffoSandboxApiKey: '',
+  WaffoSandboxPrivateKey: '',
+  WaffoSandbox: false,
+  WaffoMerchantId: '',
+  WaffoCurrency: 'USD',
+  WaffoUnitPrice: 1.0,
+  WaffoMinTopUp: 1,
+  WaffoNotifyUrl: '',
+  WaffoReturnUrl: '',
+};
+type SettingsPaymentGatewayWaffoFormValues = {
+  [
+    Key in keyof typeof defaultInputs
+  ]: (typeof defaultInputs)[Key] extends boolean
+    ? boolean | string
+    : (typeof defaultInputs)[Key] extends number
+      ? number | string
+      : string;
+};
+
+export default function SettingsPaymentGatewayWaffo(props: SettingsPageProps) {
   const { t } = useTranslation();
   const sectionTitle = props.hideSectionTitle ? undefined : t('Waffo 设置');
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    WaffoEnabled: false,
-    WaffoApiKey: '',
-    WaffoPrivateKey: '',
-    WaffoPublicCert: '',
-    WaffoSandboxPublicCert: '',
-    WaffoSandboxApiKey: '',
-    WaffoSandboxPrivateKey: '',
-    WaffoSandbox: false,
-    WaffoMerchantId: '',
-    WaffoCurrency: 'USD',
-    WaffoUnitPrice: 1.0,
-    WaffoMinTopUp: 1,
-    WaffoNotifyUrl: '',
-    WaffoReturnUrl: '',
-  });
-  const formApiRef = useRef(null);
-  const iconFileInputRef = useRef(null);
+  const [inputs, setInputs] =
+    useState<SettingsPaymentGatewayWaffoFormValues>(defaultInputs);
+  const formApiRef =
+    useRef<FormApi<SettingsPaymentGatewayWaffoFormValues> | null>(null);
+  const iconFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleIconFileChange = (e) => {
-    const file = e.target.files[0];
+  const handleIconFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     if (!file) return;
     const MAX_ICON_SIZE = 100 * 1024; // 100 KB
     if (file.size > MAX_ICON_SIZE) {
@@ -77,14 +104,20 @@ export default function SettingsPaymentGatewayWaffo(props) {
     }
     const reader = new FileReader();
     reader.onload = (event) => {
-      setPayMethodForm((prev) => ({ ...prev, icon: event.target.result }));
+      setPayMethodForm((prev) => ({
+        ...prev,
+        icon:
+          typeof event.target?.result === 'string' ? event.target.result : '',
+      }));
     };
     reader.readAsDataURL(file);
     e.target.value = '';
   };
 
   // 支付方式列表
-  const [waffoPayMethods, setWaffoPayMethods] = useState([]);
+  const [waffoPayMethods, setWaffoPayMethods] = useState<
+    StoredWaffoPayMethod[]
+  >([]);
   // 支付方式弹窗
   const [payMethodModalVisible, setPayMethodModalVisible] = useState(false);
   // 当前编辑的索引，-1 表示新增
@@ -101,19 +134,23 @@ export default function SettingsPaymentGatewayWaffo(props) {
     if (props.options && formApiRef.current) {
       const currentInputs = {
         WaffoEnabled: toBoolean(props.options.WaffoEnabled),
-        WaffoApiKey: props.options.WaffoApiKey || '',
-        WaffoPrivateKey: props.options.WaffoPrivateKey || '',
-        WaffoPublicCert: props.options.WaffoPublicCert || '',
-        WaffoSandboxPublicCert: props.options.WaffoSandboxPublicCert || '',
-        WaffoSandboxApiKey: props.options.WaffoSandboxApiKey || '',
-        WaffoSandboxPrivateKey: props.options.WaffoSandboxPrivateKey || '',
+        WaffoApiKey: String(props.options.WaffoApiKey || ''),
+        WaffoPrivateKey: String(props.options.WaffoPrivateKey || ''),
+        WaffoPublicCert: String(props.options.WaffoPublicCert || ''),
+        WaffoSandboxPublicCert: String(
+          props.options.WaffoSandboxPublicCert || '',
+        ),
+        WaffoSandboxApiKey: String(props.options.WaffoSandboxApiKey || ''),
+        WaffoSandboxPrivateKey: String(
+          props.options.WaffoSandboxPrivateKey || '',
+        ),
         WaffoSandbox: toBoolean(props.options.WaffoSandbox),
-        WaffoMerchantId: props.options.WaffoMerchantId || '',
-        WaffoCurrency: props.options.WaffoCurrency || 'USD',
-        WaffoUnitPrice: parseFloat(props.options.WaffoUnitPrice) || 1.0,
-        WaffoMinTopUp: parseInt(props.options.WaffoMinTopUp) || 1,
-        WaffoNotifyUrl: props.options.WaffoNotifyUrl || '',
-        WaffoReturnUrl: props.options.WaffoReturnUrl || '',
+        WaffoMerchantId: String(props.options.WaffoMerchantId || ''),
+        WaffoCurrency: String(props.options.WaffoCurrency || 'USD'),
+        WaffoUnitPrice: parseFloat(String(props.options.WaffoUnitPrice)) || 1.0,
+        WaffoMinTopUp: parseInt(String(props.options.WaffoMinTopUp)) || 1,
+        WaffoNotifyUrl: String(props.options.WaffoNotifyUrl || ''),
+        WaffoReturnUrl: String(props.options.WaffoReturnUrl || ''),
       };
       setInputs(currentInputs);
       formApiRef.current.setValues(currentInputs);
@@ -122,9 +159,20 @@ export default function SettingsPaymentGatewayWaffo(props) {
       try {
         const rawPayMethods = props.options.WaffoPayMethods;
         if (rawPayMethods) {
-          const parsed = JSON.parse(rawPayMethods);
+          const parsed: unknown = JSON.parse(String(rawPayMethods));
           if (Array.isArray(parsed)) {
-            setWaffoPayMethods(parsed);
+            setWaffoPayMethods(
+              parsed.filter(
+                (method): method is StoredWaffoPayMethod =>
+                  isObject(method) &&
+                  typeof method.name === 'string' &&
+                  ['icon', 'payMethodType', 'payMethodName'].every(
+                    (key) =>
+                      method[key] === undefined ||
+                      typeof method[key] === 'string',
+                  ),
+              ),
+            );
           }
         }
       } catch {
@@ -133,7 +181,7 @@ export default function SettingsPaymentGatewayWaffo(props) {
     }
   }, [props.options]);
 
-  const handleFormChange = (values) => {
+  const handleFormChange = (values: SettingsPaymentGatewayWaffoFormValues) => {
     setInputs(values);
   };
 
@@ -219,7 +267,7 @@ export default function SettingsPaymentGatewayWaffo(props) {
 
       // 发送请求
       const requestQueue = options.map((opt) =>
-        API.put('/api/option/', {
+        API.put<SettingsMutationResponse>('/api/option/', {
           key: opt.key,
           value: opt.value,
         }),
@@ -235,9 +283,9 @@ export default function SettingsPaymentGatewayWaffo(props) {
         });
       } else {
         showSuccess(t('更新成功'));
-        props.refresh?.();
+        void props.refresh?.();
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('更新失败'));
     }
     setLoading(false);
@@ -256,7 +304,10 @@ export default function SettingsPaymentGatewayWaffo(props) {
   };
 
   // 打开编辑弹窗
-  const openEditPayMethodModal = (record, index) => {
+  const openEditPayMethodModal = (
+    record: StoredWaffoPayMethod,
+    index: number,
+  ) => {
     setEditingPayMethodIndex(index);
     setPayMethodForm({
       name: record.name || '',
@@ -292,13 +343,13 @@ export default function SettingsPaymentGatewayWaffo(props) {
   };
 
   // 删除支付方式
-  const handleDeletePayMethod = (index) => {
+  const handleDeletePayMethod = (index: number) => {
     const updated = waffoPayMethods.filter((_, i) => i !== index);
     setWaffoPayMethods(updated);
   };
 
   // 支付方式表格列定义
-  const payMethodColumns = [
+  const payMethodColumns: ColumnProps<StoredWaffoPayMethod>[] = [
     {
       title: t('显示名称'),
       dataIndex: 'name',
@@ -306,7 +357,7 @@ export default function SettingsPaymentGatewayWaffo(props) {
     {
       title: t('图标'),
       dataIndex: 'icon',
-      render: (text) =>
+      render: (text: string) =>
         text ? (
           <img
             src={text}
@@ -320,17 +371,17 @@ export default function SettingsPaymentGatewayWaffo(props) {
     {
       title: t('支付方式类型'),
       dataIndex: 'payMethodType',
-      render: (text) => text || <Text type='tertiary'>—</Text>,
+      render: (text: string) => text || <Text type='tertiary'>—</Text>,
     },
     {
       title: t('支付方式名称'),
       dataIndex: 'payMethodName',
-      render: (text) => text || <Text type='tertiary'>—</Text>,
+      render: (text: string) => text || <Text type='tertiary'>—</Text>,
     },
     {
       title: t('操作'),
       key: 'action',
-      render: (_, record, index) => (
+      render: (_: unknown, record, index) => (
         <Space>
           <Button
             size='small'
@@ -352,7 +403,7 @@ export default function SettingsPaymentGatewayWaffo(props) {
 
   return (
     <Spin spinning={loading}>
-      <Form
+      <Form<SettingsPaymentGatewayWaffoFormValues>
         initValues={inputs}
         onValueChange={handleFormChange}
         getFormApi={(api) => (formApiRef.current = api)}
@@ -371,7 +422,7 @@ export default function SettingsPaymentGatewayWaffo(props) {
                 <br />
                 {t('回调地址')}：
                 {props.options.ServerAddress
-                  ? removeTrailingSlash(props.options.ServerAddress)
+                  ? removeTrailingSlash(String(props.options.ServerAddress))
                   : t('网站地址')}
                 /api/waffo/webhook
               </>
@@ -438,7 +489,6 @@ export default function SettingsPaymentGatewayWaffo(props) {
                   '填写后覆盖当前生产环境私钥，留空表示保持当前不变',
                 )}
                 extraText={t('保存后不会回显，请填写生产环境对应的 API 私钥')}
-                type='password'
                 autosize={{ minRows: 3, maxRows: 6 }}
               />
             </Col>
@@ -450,7 +500,6 @@ export default function SettingsPaymentGatewayWaffo(props) {
                   '填写生产环境 Waffo 公钥，Base64 或 PEM 内容均可',
                 )}
                 extraText={t('用于校验生产环境的 Waffo 回调签名')}
-                type='password'
                 autosize={{ minRows: 3, maxRows: 6 }}
               />
             </Col>
@@ -479,7 +528,6 @@ export default function SettingsPaymentGatewayWaffo(props) {
                   '填写后覆盖当前测试环境私钥，留空表示保持当前不变',
                 )}
                 extraText={t('保存后不会回显，请填写测试环境对应的 API 私钥')}
-                type='password'
                 autosize={{ minRows: 3, maxRows: 6 }}
               />
             </Col>
@@ -491,7 +539,6 @@ export default function SettingsPaymentGatewayWaffo(props) {
                   '填写测试环境 Waffo 公钥，Base64 或 PEM 内容均可',
                 )}
                 extraText={t('用于校验测试环境的 Waffo 回调签名')}
-                type='password'
                 autosize={{ minRows: 3, maxRows: 6 }}
               />
             </Col>
@@ -566,14 +613,21 @@ export default function SettingsPaymentGatewayWaffo(props) {
           <Table
             columns={payMethodColumns}
             dataSource={waffoPayMethods}
-            rowKey={(record, index) => index}
+            rowKey={(record) =>
+              String(record ? waffoPayMethods.indexOf(record) : '')
+            }
             pagination={false}
             size='small'
             empty={
               <Text type='tertiary'>{t('暂无支付方式，点击上方按钮新增')}</Text>
             }
           />
-          <Button onClick={submitWaffoSetting} style={{ marginTop: 16 }}>
+          <Button
+            onClick={() => {
+              void submitWaffoSetting();
+            }}
+            style={{ marginTop: 16 }}
+          >
             {t('更新 Waffo 设置')}
           </Button>
         </Form.Section>

@@ -22,6 +22,25 @@ import { Modal, Typography, Card, Skeleton } from '@douyinfe/semi-ui';
 import { SiAlipay, SiWechat, SiStripe } from 'react-icons/si';
 import { CreditCard } from 'lucide-react';
 
+import type { TFunction } from 'i18next';
+import type { WalletPayMethod } from '../../../types/users-payments';
+import type { renderQuotaWithAmount as amountRenderer } from '../../../helpers';
+interface PaymentConfirmModalProps {
+  t: TFunction;
+  open: boolean;
+  onlineTopUp: () => Promise<void>;
+  handleCancel: () => void;
+  confirmLoading: boolean;
+  topUpCount: number;
+  renderQuotaWithAmount: typeof amountRenderer;
+  amountLoading: boolean;
+  renderAmount: () => string;
+  payWay: string;
+  payMethods: WalletPayMethod[];
+  amountNumber: number;
+  discountRate: number;
+}
+
 const { Text } = Typography;
 
 const PaymentConfirmModal = ({
@@ -39,7 +58,7 @@ const PaymentConfirmModal = ({
   // 新增：用于显示折扣明细
   amountNumber,
   discountRate,
-}) => {
+}: PaymentConfirmModalProps) => {
   const hasDiscount =
     discountRate && discountRate > 0 && discountRate < 1 && amountNumber > 0;
   const originalAmount = hasDiscount ? amountNumber / discountRate : 0;
@@ -59,6 +78,7 @@ const PaymentConfirmModal = ({
       size='small'
       centered
       confirmLoading={confirmLoading}
+      okButtonProps={{ disabled: amountLoading || !(amountNumber > 0) }}
     >
       <div className='space-y-4'>
         <Card className='!rounded-xl !border-0 bg-slate-50 dark:bg-slate-800'>
@@ -122,7 +142,8 @@ const PaymentConfirmModal = ({
                   if (payMethod) {
                     return (
                       <>
-                        {payMethod.type === 'alipay' ? (
+                        {payMethod.type === 'alipay' ||
+                        payMethod.type === 'alipay_official' ? (
                           <SiAlipay
                             className='mr-2'
                             size={16}
@@ -161,7 +182,7 @@ const PaymentConfirmModal = ({
                           />
                         )}
                         <Text className='text-slate-900 dark:text-slate-100'>
-                          {payMethod.name}
+                          {t(payMethod.name)}
                         </Text>
                       </>
                     );

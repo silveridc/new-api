@@ -295,7 +295,7 @@ export function PaymentMethodsVisualEditor({
       </div>
 
       {filteredMethods.length === 0 ? (
-        <div className='text-muted-foreground rounded-lg border border-dashed p-8 text-center text-sm'>
+        <div className='text-muted-foreground rounded-xl border border-solid p-8 text-center text-sm'>
           {searchText
             ? t('No payment methods match your search')
             : t(

@@ -61,19 +61,14 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
-import type { PaymentMethod, TopupInfo } from '../types'
+import { getEpayMethods, isOfficialAlipayReady } from '../lib/payment'
+import type { TopupInfo } from '../types'
 
 interface SubscriptionPlansCardProps {
   topupInfo: TopupInfo | null
   onAvailabilityChange?: (available: boolean) => void
   userQuota?: number
   onPurchaseSuccess?: () => void | Promise<void>
-}
-
-function getEpayMethods(payMethods: PaymentMethod[] = []): PaymentMethod[] {
-  return payMethods.filter(
-    (m) => m?.type && m.type !== 'stripe' && m.type !== 'creem'
-  )
 }
 
 function getBillingPreferenceLabel(
@@ -644,6 +639,8 @@ export function SubscriptionPlansCard({
         }}
         plan={selectedPlan}
         enableStripe={enableStripe}
+        enableOfficialAlipay={isOfficialAlipayReady(topupInfo)}
+        officialAlipayExchangeRate={topupInfo?.alipay_official_exchange_rate}
         enableCreem={enableCreem}
         enableWaffoPancake={enableWaffoPancake}
         enableOnlineTopUp={enableOnlineTopUp}

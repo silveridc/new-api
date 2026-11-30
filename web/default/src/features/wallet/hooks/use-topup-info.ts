@@ -25,6 +25,8 @@ import {
   generatePresetAmounts,
   mergePresetAmounts,
   getMinTopupAmount,
+  isOfficialAlipayReady,
+  isOfficialAlipayPayment,
 } from '../lib'
 import type {
   TopupInfo,
@@ -195,6 +197,11 @@ export function useTopupInfo() {
         ),
       }
 
+      if (!isOfficialAlipayReady(processedData)) {
+        processedData.pay_methods = processedData.pay_methods.filter(
+          (method) => !isOfficialAlipayPayment(method.type)
+        )
+      }
       setTopupInfo(processedData)
 
       if (processedData.amount_options.length > 0) {

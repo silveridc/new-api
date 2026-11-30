@@ -34,41 +34,32 @@ import { API, showError, showSuccess, renderQuota } from '../../helpers';
 import { getCurrencyConfig } from '../../helpers/render';
 import { UserContext } from '../../context/User';
 import { RefreshCw, Sparkles } from 'lucide-react';
+import {
+  getEpayMethods,
+  getPaymentErrorMessage,
+  isOfficialAlipayRedirect,
+  submitPaymentForm,
+} from '../../helpers/payment';
 import SubscriptionPurchaseModal from './modals/SubscriptionPurchaseModal';
 import {
   formatSubscriptionDuration,
   formatSubscriptionResetPeriod,
 } from '../../helpers/subscriptionFormat';
 
+import type {
+  SubscriptionPlanRow,
+  SubscriptionPlansCardProps,
+  UserSubscriptionRow,
+} from '../../types/users-payments';
+import {
+  readPaymentResponse,
+  readCheckoutLink,
+  readWalletUser,
+  isBillingPreference,
+} from '../../types/users-payments';
+import { readDomainResponse, isDomainRecord } from '../../types/models-tokens';
+
 const { Text } = Typography;
-
-// 过滤易支付方式
-function getEpayMethods(payMethods = []) {
-  return (payMethods || []).filter(
-    (m) => m?.type && m.type !== 'stripe' && m.type !== 'creem',
-  );
-}
-
-// 提交易支付表单
-function submitEpayForm({ url, params }) {
-  const form = document.createElement('form');
-  form.action = url;
-  form.method = 'POST';
-  const isSafari =
-    navigator.userAgent.indexOf('Safari') > -1 &&
-    navigator.userAgent.indexOf('Chrome') < 1;
-  if (!isSafari) form.target = '_blank';
-  Object.keys(params || {}).forEach((key) => {
-    const input = document.createElement('input');
-    input.type = 'hidden';
-    input.name = key;
-    input.value = params[key];
-    form.appendChild(input);
-  });
-  document.body.appendChild(form);
-  form.submit();
-  document.body.removeChild(form);
-}
 
 const SubscriptionPlansCard = ({
   t,
@@ -77,6 +68,8 @@ const SubscriptionPlansCard = ({
   payMethods = [],
   enableOnlineTopUp = false,
   enableStripeTopUp = false,
+  enableOfficialAlipay = false,
+  officialAlipayExchangeRate,
   enableCreemTopUp = false,
   billingPreference,
   onChangeBillingPreference,
@@ -84,9 +77,11 @@ const SubscriptionPlansCard = ({
   allSubscriptions = [],
   reloadSubscriptionSelf,
   withCard = true,
-}) => {
+}: SubscriptionPlansCardProps) => {
   const [open, setOpen] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState(null);
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlanRow | null>(
+    null,
+  );
   const [paying, setPaying] = useState(false);
   const [selectedEpayMethod, setSelectedEpayMethod] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -99,15 +94,16 @@ const SubscriptionPlansCard = ({
   const refreshUserQuota = async () => {
     try {
       const res = await API.get('/api/user/self');
-      if (res.data?.success && res.data?.data) {
-        userDispatch({ type: 'login', payload: res.data.data });
+      const body = readDomainResponse(res.data);
+      if (body.success && isDomainRecord(body.data)) {
+        userDispatch({ type: 'login', payload: body.data });
       }
-    } catch (e) {
+    } catch (_e) {
       // 订阅已成交，这里只是刷新展示，失败不再弹错误打扰用户
     }
   };
 
-  const openBuy = (p) => {
+  const openBuy = (p: SubscriptionPlanRow) => {
     setSelectedPlan(p);
     setSelectedEpayMethod(epayMethods?.[0]?.type || '');
     setOpen(true);
@@ -138,18 +134,19 @@ const SubscriptionPlansCard = ({
       const res = await API.post('/api/subscription/stripe/pay', {
         plan_id: selectedPlan.plan.id,
       });
-      if (res.data?.message === 'success') {
-        window.open(res.data.data?.pay_link, '_blank');
+      const body = readPaymentResponse(res.data);
+      if (body.message === 'success') {
+        window.open(readCheckoutLink(body.data, 'pay_link'), '_blank');
         showSuccess(t('已打开支付页面'));
         closeBuy();
       } else {
         const errorMsg =
-          typeof res.data?.data === 'string'
-            ? res.data.data
-            : res.data?.message || t('支付失败');
+          typeof body.data === 'string'
+            ? body.data
+            : body.message || t('支付失败');
         showError(errorMsg);
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('支付请求失败'));
     } finally {
       setPaying(false);
@@ -166,25 +163,48 @@ const SubscriptionPlansCard = ({
       const res = await API.post('/api/subscription/creem/pay', {
         plan_id: selectedPlan.plan.id,
       });
-      if (res.data?.message === 'success') {
-        window.open(res.data.data?.checkout_url, '_blank');
+      const body = readPaymentResponse(res.data);
+      if (body.message === 'success') {
+        window.open(readCheckoutLink(body.data, 'checkout_url'), '_blank');
         showSuccess(t('已打开支付页面'));
         closeBuy();
       } else {
         const errorMsg =
-          typeof res.data?.data === 'string'
-            ? res.data.data
-            : res.data?.message || t('支付失败');
+          typeof body.data === 'string'
+            ? body.data
+            : body.message || t('支付失败');
         showError(errorMsg);
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('支付请求失败'));
     } finally {
       setPaying(false);
     }
   };
 
+  const payOfficialAlipay = async () => {
+    if (!enableOfficialAlipay || !selectedPlan?.plan || paying) return;
+    setPaying(true);
+    try {
+      const res = await API.post('/api/subscription/alipay/pay', {
+        plan_id: selectedPlan.plan.id,
+        ui_variant: 'classic',
+      });
+      if (!isOfficialAlipayRedirect(res.data)) {
+        showError(getPaymentErrorMessage(res.data, t('支付请求失败')));
+        return;
+      }
+      submitPaymentForm({ url: res.data.url, params: res.data.data });
+      closeBuy();
+    } catch (error) {
+      showError(getPaymentErrorMessage(error, t('支付请求失败')));
+    } finally {
+      setPaying(false);
+    }
+  };
+
   const payEpay = async () => {
+    if (!selectedPlan) return;
     if (!selectedEpayMethod) {
       showError(t('请选择支付方式'));
       return;
@@ -195,18 +215,19 @@ const SubscriptionPlansCard = ({
         plan_id: selectedPlan.plan.id,
         payment_method: selectedEpayMethod,
       });
-      if (res.data?.message === 'success') {
-        submitEpayForm({ url: res.data.url, params: res.data.data });
+      const body = readPaymentResponse(res.data);
+      if (body.message === 'success' && body.url && isDomainRecord(body.data)) {
+        submitPaymentForm({ url: body.url, params: body.data });
         showSuccess(t('已发起支付'));
         closeBuy();
       } else {
         const errorMsg =
-          typeof res.data?.data === 'string'
-            ? res.data.data
-            : res.data?.message || t('支付失败');
+          typeof body.data === 'string'
+            ? body.data
+            : body.message || t('支付失败');
         showError(errorMsg);
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('支付请求失败'));
     } finally {
       setPaying(false);
@@ -216,23 +237,25 @@ const SubscriptionPlansCard = ({
   // 余额支付是同步成交（model/subscription.go:759-830 直接扣 quota 并建订阅+订单），
   // 没有第三方跳转，成功后要立刻把余额和订阅状态刷回来。
   const payBalance = async () => {
+    if (!selectedPlan) return;
     setPaying(true);
     try {
       const res = await API.post('/api/subscription/balance/pay', {
         plan_id: selectedPlan.plan.id,
       });
-      if (res.data?.success) {
+      const body = readPaymentResponse(res.data);
+      if (body.success) {
         showSuccess(t('订阅购买成功'));
         await Promise.all([reloadSubscriptionSelf?.(), refreshUserQuota()]);
         closeBuy();
       } else {
         const errorMsg =
-          typeof res.data?.data === 'string'
-            ? res.data.data
-            : res.data?.message || t('支付失败');
+          typeof body.data === 'string'
+            ? body.data
+            : body.message || t('支付失败');
         showError(errorMsg);
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('支付请求失败'));
     } finally {
       setPaying(false);
@@ -254,7 +277,7 @@ const SubscriptionPlansCard = ({
     billingPreference === 'subscription_only' ? t('仅用订阅') : t('优先订阅');
 
   const planPurchaseCountMap = useMemo(() => {
-    const map = new Map();
+    const map = new Map<number, number>();
     (allSubscriptions || []).forEach((sub) => {
       const planId = sub?.subscription?.plan_id;
       if (!planId) return;
@@ -264,7 +287,7 @@ const SubscriptionPlansCard = ({
   }, [allSubscriptions]);
 
   const planTitleMap = useMemo(() => {
-    const map = new Map();
+    const map = new Map<number, string>();
     (plans || []).forEach((p) => {
       const plan = p?.plan;
       if (!plan?.id) return;
@@ -273,11 +296,11 @@ const SubscriptionPlansCard = ({
     return map;
   }, [plans]);
 
-  const getPlanPurchaseCount = (planId) =>
+  const getPlanPurchaseCount = (planId: number) =>
     planPurchaseCountMap.get(planId) || 0;
 
   // 计算单个订阅的剩余天数
-  const getRemainingDays = (sub) => {
+  const getRemainingDays = (sub: UserSubscriptionRow) => {
     if (!sub?.subscription?.end_time) return 0;
     const now = Date.now() / 1000;
     const remaining = sub.subscription.end_time - now;
@@ -285,7 +308,7 @@ const SubscriptionPlansCard = ({
   };
 
   // 计算单个订阅的使用进度
-  const getUsagePercent = (sub) => {
+  const getUsagePercent = (sub: UserSubscriptionRow) => {
     const total = Number(sub?.subscription?.amount_total || 0);
     const used = Number(sub?.subscription?.amount_used || 0);
     if (total <= 0) return 0;
@@ -300,11 +323,11 @@ const SubscriptionPlansCard = ({
           {/* 我的订阅骨架屏 */}
           <Card className='!rounded-xl w-full' bodyStyle={{ padding: '12px' }}>
             <div className='flex items-center justify-between mb-3'>
-              <Skeleton.Title active style={{ width: 100, height: 20 }} />
-              <Skeleton.Button active style={{ width: 24, height: 24 }} />
+              <Skeleton.Title style={{ width: 100, height: 20 }} />
+              <Skeleton.Button style={{ width: 24, height: 24 }} />
             </div>
             <div className='space-y-2'>
-              <Skeleton.Paragraph active rows={2} />
+              <Skeleton.Paragraph rows={2} />
             </div>
           </Card>
           {/* 套餐列表骨架屏 */}
@@ -316,26 +339,16 @@ const SubscriptionPlansCard = ({
                 bodyStyle={{ padding: 16 }}
               >
                 <Skeleton.Title
-                  active
                   style={{ width: '60%', height: 24, marginBottom: 8 }}
                 />
-                <Skeleton.Paragraph
-                  active
-                  rows={1}
-                  style={{ marginBottom: 12 }}
-                />
+                <Skeleton.Paragraph rows={1} style={{ marginBottom: 12 }} />
                 <div className='text-center py-4'>
                   <Skeleton.Title
-                    active
                     style={{ width: '40%', height: 32, margin: '0 auto' }}
                   />
                 </div>
-                <Skeleton.Paragraph active rows={3} style={{ marginTop: 12 }} />
-                <Skeleton.Button
-                  active
-                  block
-                  style={{ marginTop: 16, height: 32 }}
-                />
+                <Skeleton.Paragraph rows={3} style={{ marginTop: 12 }} />
+                <Skeleton.Button style={{ marginTop: 16, height: 32 }} />
               </Card>
             ))}
           </div>
@@ -371,7 +384,10 @@ const SubscriptionPlansCard = ({
               <div className='flex items-center gap-2'>
                 <Select
                   value={displayBillingPreference}
-                  onChange={onChangeBillingPreference}
+                  onChange={(value) => {
+                    if (isBillingPreference(value))
+                      void onChangeBillingPreference(value);
+                  }}
                   size='small'
                   optionList={[
                     {
@@ -402,7 +418,9 @@ const SubscriptionPlansCard = ({
                       className={refreshing ? 'animate-spin' : ''}
                     />
                   }
-                  onClick={handleRefresh}
+                  onClick={() => {
+                    void handleRefresh();
+                  }}
                   loading={refreshing}
                 />
               </div>
@@ -564,7 +582,10 @@ const SubscriptionPlansCard = ({
                     : { label: totalLabel },
                   limitLabel ? { label: limitLabel } : null,
                   upgradeLabel ? { label: upgradeLabel } : null,
-                ].filter(Boolean);
+                ].filter(
+                  (item): item is { label: string; tooltip?: string } =>
+                    item !== null,
+                );
 
                 return (
                   <Card
@@ -660,7 +681,6 @@ const SubscriptionPlansCard = ({
                             <Button
                               theme='outline'
                               type='primary'
-                              block
                               disabled={reached}
                               onClick={() => {
                                 if (!reached) openBuy(p);
@@ -713,6 +733,8 @@ const SubscriptionPlansCard = ({
         epayMethods={epayMethods}
         enableOnlineTopUp={enableOnlineTopUp}
         enableStripeTopUp={enableStripeTopUp}
+        enableOfficialAlipay={enableOfficialAlipay}
+        officialAlipayExchangeRate={officialAlipayExchangeRate}
         enableCreemTopUp={enableCreemTopUp}
         purchaseLimitInfo={
           selectedPlan?.plan?.id
@@ -723,10 +745,11 @@ const SubscriptionPlansCard = ({
             : null
         }
         onPayStripe={payStripe}
+        onPayOfficialAlipay={payOfficialAlipay}
         onPayCreem={payCreem}
         onPayEpay={payEpay}
         onPayBalance={payBalance}
-        userQuota={userState?.user?.quota || 0}
+        userQuota={readWalletUser(userState.user)?.quota || 0}
       />
     </>
   );

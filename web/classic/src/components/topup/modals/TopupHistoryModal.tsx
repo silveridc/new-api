@@ -37,18 +37,26 @@ import { IconSearch } from '@douyinfe/semi-icons';
 import { API, timestamp2string } from '../../../helpers';
 import { isAdmin } from '../../../helpers/utils';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
+import type { TFunction } from 'i18next';
+import type { TopupDTO } from '../../../types/users-payments';
+import { readDomainPage, isTopupDTO } from '../../../types/users-payments';
+import { readDomainResponse } from '../../../types/models-tokens';
+import type { ColumnProps as SemiColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
+import type { BadgeProps } from '@douyinfe/semi-ui/lib/es/badge';
+
 const { Text } = Typography;
 
 // 状态映射配置
-const STATUS_CONFIG = {
-  success: { type: 'success', key: '成功' },
-  pending: { type: 'warning', key: '待支付' },
-  failed: { type: 'danger', key: '失败' },
-  expired: { type: 'danger', key: '已过期' },
-};
+const STATUS_CONFIG: Record<string, { type: BadgeProps['type']; key: string }> =
+  {
+    success: { type: 'success', key: '成功' },
+    pending: { type: 'warning', key: '待支付' },
+    failed: { type: 'danger', key: '失败' },
+    expired: { type: 'danger', key: '已过期' },
+  };
 
 // 支付方式映射
-const PAYMENT_METHOD_MAP = {
+const PAYMENT_METHOD_MAP: Record<string, string> = {
   stripe: 'Stripe',
   creem: 'Creem',
   waffo: 'Waffo',
@@ -56,16 +64,24 @@ const PAYMENT_METHOD_MAP = {
   wxpay: '微信',
 };
 
-const TopupHistoryModal = ({ visible, onCancel, t }) => {
+const TopupHistoryModal = ({
+  visible,
+  onCancel,
+  t,
+}: {
+  visible: boolean;
+  onCancel: () => void;
+  t: TFunction;
+}) => {
   const [loading, setLoading] = useState(false);
-  const [topups, setTopups] = useState([]);
+  const [topups, setTopups] = useState<TopupDTO[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [keyword, setKeyword] = useState('');
   const isMobile = useIsMobile();
 
-  const loadTopups = async (currentPage, currentPageSize) => {
+  const loadTopups = async (currentPage: number, currentPageSize: number) => {
     setLoading(true);
     try {
       const base = isAdmin() ? '/api/user/topup' : '/api/user/topup/self';
@@ -74,14 +90,17 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
         (keyword ? `&keyword=${encodeURIComponent(keyword)}` : '');
       const endpoint = `${base}?${qs}`;
       const res = await API.get(endpoint);
-      const { success, message, data } = res.data;
+      const { success, message, data: payload } = readDomainResponse(res.data);
+      const data = success
+        ? readDomainPage(payload, isTopupDTO)
+        : { items: [], total: 0 };
       if (success) {
         setTopups(data.items || []);
         setTotal(data.total || 0);
       } else {
         Toast.error({ content: message || t('加载失败') });
       }
-    } catch (error) {
+    } catch (_error) {
       Toast.error({ content: t('加载账单失败') });
     } finally {
       setLoading(false);
@@ -90,43 +109,43 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
 
   useEffect(() => {
     if (visible) {
-      loadTopups(page, pageSize);
+      void loadTopups(page, pageSize);
     }
   }, [visible, page, pageSize, keyword]);
 
-  const handlePageChange = (currentPage) => {
+  const handlePageChange = (currentPage: number) => {
     setPage(currentPage);
   };
 
-  const handlePageSizeChange = (currentPageSize) => {
+  const handlePageSizeChange = (currentPageSize: number) => {
     setPageSize(currentPageSize);
     setPage(1);
   };
 
-  const handleKeywordChange = (value) => {
+  const handleKeywordChange = (value: string) => {
     setKeyword(value);
     setPage(1);
   };
 
   // 管理员补单
-  const handleAdminComplete = async (tradeNo) => {
+  const handleAdminComplete = async (tradeNo: string) => {
     try {
       const res = await API.post('/api/user/topup/complete', {
         trade_no: tradeNo,
       });
-      const { success, message } = res.data;
+      const { success, message } = readDomainResponse(res.data);
       if (success) {
         Toast.success({ content: t('补单成功') });
         await loadTopups(page, pageSize);
       } else {
         Toast.error({ content: message || t('补单失败') });
       }
-    } catch (e) {
+    } catch (_e) {
       Toast.error({ content: t('补单失败') });
     }
   };
 
-  const confirmAdminComplete = (tradeNo) => {
+  const confirmAdminComplete = (tradeNo: string) => {
     Modal.confirm({
       title: t('确认补单'),
       content: t('是否将该订单标记为成功并为用户入账？'),
@@ -135,7 +154,7 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
   };
 
   // 渲染状态徽章
-  const renderStatusBadge = (status) => {
+  const renderStatusBadge = (status: string) => {
     const config = STATUS_CONFIG[status] || { type: 'primary', key: status };
     return (
       <span className='flex items-center gap-2'>
@@ -146,12 +165,12 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
   };
 
   // 渲染支付方式
-  const renderPaymentMethod = (pm) => {
+  const renderPaymentMethod = (pm: string) => {
     const displayName = PAYMENT_METHOD_MAP[pm];
     return <Text>{displayName ? t(displayName) : pm || '-'}</Text>;
   };
 
-  const isSubscriptionTopup = (record) => {
+  const isSubscriptionTopup = (record: TopupDTO) => {
     const tradeNo = (record?.trade_no || '').toLowerCase();
     return Number(record?.amount || 0) === 0 && tradeNo.startsWith('sub');
   };
@@ -159,15 +178,17 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
   // 检查是否为管理员
   const userIsAdmin = useMemo(() => isAdmin(), []);
 
-  const columns = useMemo(() => {
-    const baseColumns = [
+  const columns = useMemo<SemiColumnProps<TopupDTO>[]>(() => {
+    const baseColumns: SemiColumnProps<TopupDTO>[] = [
       ...(userIsAdmin
         ? [
             {
               title: t('用户ID'),
               dataIndex: 'user_id',
               key: 'user_id',
-              render: (userId) => <Text>{userId ?? '-'}</Text>,
+              render: (userId: number | undefined) => (
+                <Text>{userId ?? '-'}</Text>
+              ),
             },
           ]
         : []),
@@ -207,7 +228,9 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
         title: t('支付金额'),
         dataIndex: 'money',
         key: 'money',
-        render: (money) => <Text type='danger'>¥{money.toFixed(2)}</Text>,
+        render: (_money: unknown, record) => (
+          <Text type='danger'>¥{record.money.toFixed(2)}</Text>
+        ),
       },
       {
         title: t('状态'),
@@ -227,14 +250,14 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
           if (record.status === 'pending') {
             actions.push(
               <Button
-                key="complete"
+                key='complete'
                 size='small'
                 type='primary'
                 theme='outline'
                 onClick={() => confirmAdminComplete(record.trade_no)}
               >
                 {t('补单')}
-              </Button>
+              </Button>,
             );
           }
           return actions.length > 0 ? <>{actions}</> : null;
@@ -246,7 +269,7 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
       title: t('创建时间'),
       dataIndex: 'create_time',
       key: 'create_time',
-      render: (time) => timestamp2string(time),
+      render: (_time: unknown, record) => timestamp2string(record.create_time),
     });
 
     return baseColumns;

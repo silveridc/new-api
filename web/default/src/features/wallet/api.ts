@@ -82,6 +82,23 @@ export async function calculateAmount(
   return res.data
 }
 
+export async function calculateOfficialAlipayAmount(
+  request: AmountRequest
+): Promise<AmountResponse> {
+  const res = await api.post('/api/user/alipay/amount', request)
+  return res.data
+}
+
+export async function requestOfficialAlipayPayment(
+  request: AmountRequest
+): Promise<PaymentResponse> {
+  const res = await api.post('/api/user/alipay/pay', {
+    ...request,
+    ui_variant: 'next',
+  })
+  return res.data
+}
+
 /**
  * Calculate payment amount for Stripe payment
  */

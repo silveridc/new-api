@@ -27,7 +27,14 @@ func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
 	// 获取支付方式
-	payMethods := operation_setting.PayMethods
+	// Start with a copy so dynamically available providers never mutate the
+	// persisted Epay method list or reappear through its fallback routing.
+	payMethods := make([]map[string]string, 0, len(operation_setting.PayMethods)+1)
+	for _, method := range operation_setting.PayMethods {
+		if method["type"] != model.PaymentMethodAlipayOfficial {
+			payMethods = append(payMethods, method)
+		}
+	}
 	if !complianceConfirmed {
 		payMethods = []map[string]string{}
 	}
@@ -97,7 +104,16 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 	}
 
+	enableAlipayOfficial := isAlipayOfficialTopUpEnabled()
+	if enableAlipayOfficial {
+		payMethods = append(payMethods, map[string]string{
+			"name": "Official Alipay", "type": model.PaymentMethodAlipayOfficial,
+			"icon": "SiAlipay", "color": "#1677FF", "min_topup": strconv.FormatInt(getMinTopup(), 10),
+		})
+	}
 	data := gin.H{
+		"enable_alipay_official_topup":     enableAlipayOfficial,
+		"alipay_official_exchange_rate":    operation_setting.GetAlipayOfficialSetting().ExchangeRate,
 		"enable_online_topup":              isEpayTopUpEnabled(),
 		"enable_stripe_topup":              isStripeTopUpEnabled(),
 		"enable_creem_topup":               isCreemTopUpEnabled(),
@@ -315,7 +331,7 @@ func RequestEpay(c *gin.Context) {
 		return
 	}
 
-	if !operation_setting.ContainsPayMethod(req.PaymentMethod) {
+	if req.PaymentMethod == model.PaymentMethodAlipayOfficial || !operation_setting.ContainsPayMethod(req.PaymentMethod) {
 		paymentError(c, common.NewMessage("Payment method does not exist"))
 		return
 	}

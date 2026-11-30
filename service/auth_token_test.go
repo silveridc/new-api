@@ -162,6 +162,19 @@ func TestSecurityProofBindsIdentityAndOperation(t *testing.T) {
 	assert.ErrorIs(t, err, ErrAuthTokenExpired)
 }
 
+func TestAlipayConfigurationScopeRejectsContextAndPAT(t *testing.T) {
+	binding, err := BindVerificationOperation(VerificationOperation{Scope: VerificationScopeAlipayConfigure, Context: []byte(`{}`)})
+	require.NoError(t, err)
+	assert.Equal(t, VerificationScopeAlipayConfigure, binding.Scope)
+	_, err = BindVerificationOperation(VerificationOperation{Scope: VerificationScopeAlipayConfigure, Context: []byte(`{"seller_id":"123"}`)})
+	assert.ErrorIs(t, err, ErrVerificationContextInvalid)
+	scope, listed := AccessTokenVerificationScope(VerificationScopeAlipayConfigure)
+	assert.True(t, listed)
+	assert.Empty(t, scope, "merchant key updates require a browser session")
+	_, err = securityVerificationPolicy(VerificationScopeAlipayConfigure, model.UserVerificationState{HasPassword: true, HasTwoFA: true})
+	require.NoError(t, err)
+}
+
 func TestSecurityProofBindsAccessTokenSession(t *testing.T) {
 	setupAuthSessionTestDB(t)
 	useTestSessionSecret(t)

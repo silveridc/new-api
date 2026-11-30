@@ -17,43 +17,62 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
-import { Banner, Button, Form, Row, Col, Spin } from '@douyinfe/semi-ui';
+import { Banner, Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { Info } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
   removeTrailingSlash,
   showError,
   showSuccess,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
-import { Info } from 'lucide-react';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
-export default function SettingsPaymentGateway(props) {
+const defaultInputs = {
+  PayAddress: '',
+  EpayId: '',
+  EpayKey: '',
+  Price: 7.3,
+  MinTopUp: 1,
+};
+type SettingsPaymentGatewayFormValues = {
+  [
+    Key in keyof typeof defaultInputs
+  ]: (typeof defaultInputs)[Key] extends boolean
+    ? boolean | string
+    : (typeof defaultInputs)[Key] extends number
+      ? number | string
+      : string;
+};
+
+export default function SettingsPaymentGateway(props: SettingsPageProps) {
   const { t } = useTranslation();
   const sectionTitle = props.hideSectionTitle ? undefined : t('易支付设置');
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    PayAddress: '',
-    EpayId: '',
-    EpayKey: '',
-    Price: 7.3,
-    MinTopUp: 1,
-  });
-  const formApiRef = useRef(null);
+  const [inputs, setInputs] =
+    useState<SettingsPaymentGatewayFormValues>(defaultInputs);
+  const formApiRef = useRef<FormApi<SettingsPaymentGatewayFormValues> | null>(
+    null,
+  );
 
   useEffect(() => {
     if (props.options && formApiRef.current) {
       const currentInputs = {
-        PayAddress: props.options.PayAddress || '',
-        EpayId: props.options.EpayId || '',
-        EpayKey: props.options.EpayKey || '',
+        PayAddress: String(props.options.PayAddress || ''),
+        EpayId: String(props.options.EpayId || ''),
+        EpayKey: String(props.options.EpayKey || ''),
         Price:
           props.options.Price !== undefined
-            ? parseFloat(props.options.Price)
+            ? parseFloat(String(props.options.Price))
             : 7.3,
         MinTopUp:
           props.options.MinTopUp !== undefined
-            ? parseFloat(props.options.MinTopUp)
+            ? parseFloat(String(props.options.MinTopUp))
             : 1,
       };
 
@@ -62,7 +81,7 @@ export default function SettingsPaymentGateway(props) {
     }
   }, [props.options]);
 
-  const handleFormChange = (values) => {
+  const handleFormChange = (values: SettingsPaymentGatewayFormValues) => {
     setInputs(values);
   };
 
@@ -92,7 +111,7 @@ export default function SettingsPaymentGateway(props) {
       }
 
       const requestQueue = options.map((opt) =>
-        API.put('/api/option/', {
+        API.put<SettingsMutationResponse>('/api/option/', {
           key: opt.key,
           value: opt.value,
         }),
@@ -107,9 +126,9 @@ export default function SettingsPaymentGateway(props) {
         });
       } else {
         showSuccess(t('更新成功'));
-        props.refresh && props.refresh();
+        void (props.refresh && props.refresh());
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('更新失败'));
     }
     setLoading(false);
@@ -117,7 +136,7 @@ export default function SettingsPaymentGateway(props) {
 
   return (
     <Spin spinning={loading}>
-      <Form
+      <Form<SettingsPaymentGatewayFormValues>
         initValues={inputs}
         onValueChange={handleFormChange}
         getFormApi={(api) => (formApiRef.current = api)}
@@ -175,7 +194,12 @@ export default function SettingsPaymentGateway(props) {
               />
             </Col>
           </Row>
-          <Button onClick={submitPayAddress} style={{ marginTop: 16 }}>
+          <Button
+            onClick={() => {
+              void submitPayAddress();
+            }}
+            style={{ marginTop: 16 }}
+          >
             {t('更新易支付设置')}
           </Button>
         </Form.Section>

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
 import { useStatus } from '@/hooks/use-status'
@@ -46,6 +47,8 @@ import {
   getDefaultPaymentType,
   getMinTopupAmount,
   dispatchSelectedPayment,
+  isOfficialAlipayPayment,
+  isOfficialAlipayReady,
 } from './lib'
 import type {
   UserWalletData,
@@ -57,6 +60,7 @@ import type {
 
 interface WalletProps {
   initialShowHistory?: boolean
+  paymentPending?: boolean
 }
 
 export function Wallet(props: WalletProps) {
@@ -79,6 +83,7 @@ export function Wallet(props: WalletProps) {
   const [selectedCreemProduct, setSelectedCreemProduct] =
     useState<CreemProduct | null>(null)
   const [showSubscriptionPanel, setShowSubscriptionPanel] = useState(true)
+  const quoteSelectionId = useRef(0)
 
   const { status } = useStatus()
   const { currency } = useSystemConfig()
@@ -95,6 +100,8 @@ export function Wallet(props: WalletProps) {
     calculating,
     processing,
     calculatePaymentAmount,
+    invalidatePaymentQuote,
+    isPaymentQuoteCurrent,
     processPayment,
   } = usePayment()
   const {
@@ -136,6 +143,16 @@ export function Wallet(props: WalletProps) {
     }
   }, [props.initialShowHistory])
 
+  useEffect(() => {
+    if (props.paymentPending) {
+      toast.info(
+        t(
+          'Payment pending. Balance and subscriptions update only after server confirmation.'
+        )
+      )
+    }
+  }, [props.paymentPending, t])
+
   // Initialize topup amount when topup info is loaded
   const topupAmountInitializedRef = useRef(false)
   useEffect(() => {
@@ -157,6 +174,9 @@ export function Wallet(props: WalletProps) {
 
   // Handle preset selection
   const handleSelectPreset = (preset: PresetAmount) => {
+    quoteSelectionId.current++
+    setConfirmDialogOpen(false)
+    setPaymentLoading(null)
     setTopupAmount(preset.value)
     setSelectedPreset(preset.value)
     calculatePaymentAmount(preset.value, getCurrentPaymentType())
@@ -164,6 +184,9 @@ export function Wallet(props: WalletProps) {
 
   // Handle topup amount change
   const handleTopupAmountChange = (amount: number) => {
+    quoteSelectionId.current++
+    setConfirmDialogOpen(false)
+    setPaymentLoading(null)
     setTopupAmount(amount)
     setSelectedPreset(null)
     calculatePaymentAmount(amount, getCurrentPaymentType())
@@ -171,28 +194,68 @@ export function Wallet(props: WalletProps) {
 
   // Handle payment method selection
   const handlePaymentMethodSelect = async (method: PaymentMethod) => {
+    if (
+      isOfficialAlipayPayment(method.type) &&
+      !isOfficialAlipayReady(topupInfo)
+    ) {
+      toast.error(
+        t('Official Alipay is unavailable. Please contact your administrator.')
+      )
+      return
+    }
+    const selectionId = ++quoteSelectionId.current
+    invalidatePaymentQuote()
+    setConfirmDialogOpen(false)
     setSelectedPaymentMethod(method)
     setSelectedWaffoMethodIndex(null)
     setPaymentLoading(method.type)
 
     try {
       // Validate minimum topup
-      const minTopup = getMinTopupAmount(topupInfo)
+      const minTopup = Math.max(
+        method.min_topup || 0,
+        getMinTopupAmount(topupInfo)
+      )
       if (topupAmount < minTopup) {
         return
       }
 
-      // Calculate payment amount and show confirmation dialog
-      await calculatePaymentAmount(topupAmount, method.type)
-      setConfirmDialogOpen(true)
+      // A failed quote must not open a payable confirmation.
+      const quotedAmount = await calculatePaymentAmount(
+        topupAmount,
+        method.type
+      )
+      if (
+        selectionId === quoteSelectionId.current &&
+        quotedAmount > 0 &&
+        isPaymentQuoteCurrent(topupAmount, method.type)
+      ) {
+        setConfirmDialogOpen(true)
+      }
     } finally {
-      setPaymentLoading(null)
+      if (selectionId === quoteSelectionId.current) setPaymentLoading(null)
     }
   }
 
   // Handle payment confirmation
   const handlePaymentConfirm = async () => {
-    if (!selectedPaymentMethod) return
+    if (
+      !selectedPaymentMethod ||
+      calculating ||
+      paymentAmount <= 0 ||
+      !isPaymentQuoteCurrent(topupAmount, selectedPaymentMethod.type)
+    ) {
+      return
+    }
+    if (
+      isOfficialAlipayPayment(selectedPaymentMethod.type) &&
+      !isOfficialAlipayReady(topupInfo)
+    ) {
+      toast.error(
+        t('Official Alipay is unavailable. Please contact your administrator.')
+      )
+      return
+    }
 
     const success = await dispatchSelectedPayment(
       selectedPaymentMethod,
@@ -254,6 +317,9 @@ export function Wallet(props: WalletProps) {
     index: number
   ) => {
     const loadingKey = `waffo-${index}`
+    const selectionId = ++quoteSelectionId.current
+    invalidatePaymentQuote()
+    setConfirmDialogOpen(false)
     setSelectedPaymentMethod({
       name: method.name,
       type: PAYMENT_TYPES.WAFFO,
@@ -263,10 +329,19 @@ export function Wallet(props: WalletProps) {
     setPaymentLoading(loadingKey)
 
     try {
-      await calculatePaymentAmount(topupAmount, PAYMENT_TYPES.WAFFO)
-      setConfirmDialogOpen(true)
+      const quotedAmount = await calculatePaymentAmount(
+        topupAmount,
+        PAYMENT_TYPES.WAFFO
+      )
+      if (
+        selectionId === quoteSelectionId.current &&
+        quotedAmount > 0 &&
+        isPaymentQuoteCurrent(topupAmount, PAYMENT_TYPES.WAFFO)
+      ) {
+        setConfirmDialogOpen(true)
+      }
     } finally {
-      setPaymentLoading(null)
+      if (selectionId === quoteSelectionId.current) setPaymentLoading(null)
     }
   }
 

@@ -27,6 +27,12 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import { Separator } from '@/components/ui/separator'
+import {
+  getOfficialAlipayCnyAmount,
+  getPaymentErrorMessage,
+  isOfficialAlipayRedirect,
+  submitPaymentForm,
+} from '@/features/wallet/lib/payment'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { formatQuota } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -38,6 +44,7 @@ import {
   paySubscriptionEpay,
   paySubscriptionWaffoPancake,
   paySubscriptionBalance,
+  paySubscriptionOfficialAlipay,
 } from '../../api'
 import { formatDuration, formatResetPeriod } from '../../lib'
 import type { PlanRecord } from '../../types'
@@ -52,6 +59,8 @@ interface Props {
   onOpenChange: (open: boolean) => void
   plan: PlanRecord | null
   enableStripe?: boolean
+  enableOfficialAlipay?: boolean
+  officialAlipayExchangeRate?: string
   enableCreem?: boolean
   enableWaffoPancake?: boolean
   enableOnlineTopUp?: boolean
@@ -85,7 +94,16 @@ export function SubscriptionPurchaseDialog(props: Props) {
     props.enableWaffoPancake && !!plan.waffo_pancake_product_id
   const hasEpay =
     props.enableOnlineTopUp && (props.epayMethods || []).length > 0
-  const hasAnyPayment = hasStripe || hasCreem || hasWaffoPancake || hasEpay
+  const officialCny = getOfficialAlipayCnyAmount(
+    Number(plan.price_amount),
+    props.officialAlipayExchangeRate
+  )
+  const hasOfficialAlipay =
+    props.enableOfficialAlipay === true &&
+    officialCny !== null &&
+    Number(officialCny) > 0
+  const hasAnyPayment =
+    hasStripe || hasCreem || hasWaffoPancake || hasEpay || hasOfficialAlipay
   const totalAmount = Number(plan.total_amount || 0)
   const price = Number(plan.price_amount || 0).toFixed(2)
   const quotaPerUnit =
@@ -158,9 +176,32 @@ export function SubscriptionPurchaseDialog(props: Props) {
     }
   }
 
-  const isSafari =
-    typeof navigator !== 'undefined' &&
-    /^((?!chrome|android).)*safari/i.test(navigator.userAgent)
+  const handlePayOfficialAlipay = async () => {
+    if (!hasOfficialAlipay || limitReached || paying) return
+    setPaying(true)
+    try {
+      const res = await paySubscriptionOfficialAlipay({ plan_id: plan.id })
+      if (!isOfficialAlipayRedirect(res)) {
+        handleServerError(res, undefined, {
+          title: getPaymentErrorMessage(res, t('Payment request failed')),
+        })
+        return
+      }
+      submitPaymentForm(res.url, res.data)
+      toast.info(
+        t(
+          'Payment pending. Balance and subscriptions update only after server confirmation.'
+        )
+      )
+      props.onOpenChange(false)
+    } catch (error) {
+      handleServerError(error, undefined, {
+        title: getPaymentErrorMessage(error, t('Payment request failed')),
+      })
+    } finally {
+      setPaying(false)
+    }
+  }
 
   const handlePayEpay = async () => {
     if (!selectedEpayMethod) {
@@ -174,22 +215,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
         payment_method: selectedEpayMethod,
       })
       if (res.message === 'success' && res.url) {
-        const form = document.createElement('form')
-        form.action = res.url
-        form.method = 'POST'
-        if (!isSafari) {
-          form.target = '_blank'
-        }
-        Object.entries(res.data || {}).forEach(([key, value]) => {
-          const input = document.createElement('input')
-          input.type = 'hidden'
-          input.name = key
-          input.value = String(value)
-          form.appendChild(input)
-        })
-        document.body.appendChild(form)
-        form.submit()
-        document.body.removeChild(form)
+        submitPaymentForm(res.url, res.data || {})
         toast.success(t('Payment initiated'))
         props.onOpenChange(false)
       } else {
@@ -286,8 +312,26 @@ export function SubscriptionPurchaseDialog(props: Props) {
           <Separator />
           <div className='flex items-center justify-between'>
             <span className='text-sm font-medium'>{t('Amount Due')}</span>
-            <span className='text-primary text-lg font-bold'>${price}</span>
+            <span className='text-primary text-lg font-bold'>USD ${price}</span>
           </div>
+          {hasOfficialAlipay && (
+            <div className='space-y-1 text-xs'>
+              <div className='flex flex-wrap justify-between gap-2'>
+                <span>{t('Official Alipay')}</span>
+                <strong>
+                  CNY {officialCny} (USD ${price})
+                </strong>
+              </div>
+              <p className='text-muted-foreground'>
+                {t(
+                  'CNY amount is an estimate. The server confirms the final charge using the current exchange rate.'
+                )}{' '}
+                {t(
+                  'A pending purchase reserves this plan. Another purchase of the same plan is rejected until the pending order is completed or closed.'
+                )}
+              </p>
+            </div>
+          )}
         </div>
 
         {limitReached && (
@@ -370,6 +414,15 @@ export function SubscriptionPurchaseDialog(props: Props) {
                   </Button>
                 )}
               </div>
+            )}
+            {hasOfficialAlipay && (
+              <Button
+                variant='outline'
+                onClick={handlePayOfficialAlipay}
+                disabled={paying || limitReached}
+              >
+                {t('Official Alipay')} · CNY {officialCny}
+              </Button>
             )}
             {hasEpay && (
               <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-2'>

@@ -17,16 +17,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useRef, useState } from 'react';
 import { Banner, Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { BookOpen } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
   removeTrailingSlash,
   showError,
   showSuccess,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
-import { BookOpen } from 'lucide-react';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
 const defaultInputs = {
   WaffoPancakeMerchantID: '',
@@ -34,29 +39,41 @@ const defaultInputs = {
   WaffoPancakeReturnURL: '',
 };
 
-export default function SettingsPaymentGatewayWaffoPancake(props) {
+type SettingsPaymentGatewayWaffoPancakeFormValues = typeof defaultInputs;
+
+export default function SettingsPaymentGatewayWaffoPancake(
+  props: SettingsPageProps,
+) {
   const { t } = useTranslation();
   const sectionTitle = props.hideSectionTitle
     ? undefined
     : t('Waffo Pancake 设置');
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState(defaultInputs);
-  const formApiRef = useRef(null);
+  const [inputs, setInputs] =
+    useState<SettingsPaymentGatewayWaffoPancakeFormValues>(defaultInputs);
+  const formApiRef =
+    useRef<FormApi<SettingsPaymentGatewayWaffoPancakeFormValues> | null>(null);
 
   useEffect(() => {
     if (!props.options || !formApiRef.current) return;
 
     const currentInputs = {
-      WaffoPancakeMerchantID: props.options.WaffoPancakeMerchantID || '',
-      WaffoPancakePrivateKey: props.options.WaffoPancakePrivateKey || '',
-      WaffoPancakeReturnURL: props.options.WaffoPancakeReturnURL || '',
+      WaffoPancakeMerchantID: String(
+        props.options.WaffoPancakeMerchantID || '',
+      ),
+      WaffoPancakePrivateKey: String(
+        props.options.WaffoPancakePrivateKey || '',
+      ),
+      WaffoPancakeReturnURL: String(props.options.WaffoPancakeReturnURL || ''),
     };
 
     setInputs(currentInputs);
     formApiRef.current.setValues(currentInputs);
   }, [props.options]);
 
-  const handleFormChange = (values) => {
+  const handleFormChange = (
+    values: SettingsPaymentGatewayWaffoPancakeFormValues,
+  ) => {
     setInputs(values);
   };
 
@@ -93,7 +110,7 @@ export default function SettingsPaymentGatewayWaffoPancake(props) {
 
       const results = await Promise.all(
         options.map((opt) =>
-          API.put('/api/option/', {
+          API.put<SettingsMutationResponse>('/api/option/', {
             key: opt.key,
             value: opt.value,
           }),
@@ -107,8 +124,8 @@ export default function SettingsPaymentGatewayWaffoPancake(props) {
       }
 
       showSuccess(t('更新成功'));
-      props.refresh?.();
-    } catch (error) {
+      void props.refresh?.();
+    } catch (_error) {
       showError(t('更新失败'));
     } finally {
       setLoading(false);
@@ -117,7 +134,7 @@ export default function SettingsPaymentGatewayWaffoPancake(props) {
 
   return (
     <Spin spinning={loading}>
-      <Form
+      <Form<SettingsPaymentGatewayWaffoPancakeFormValues>
         initValues={inputs}
         onValueChange={handleFormChange}
         getFormApi={(api) => (formApiRef.current = api)}
@@ -136,20 +153,21 @@ export default function SettingsPaymentGatewayWaffoPancake(props) {
                 >
                   Waffo Pancake 控制台
                 </a>
-                获取，保存后系统会自动在该商户名下创建 Store + Product，无需手动配置；
-                环境（test / 生产）由你粘贴的 API 私钥本身决定。
-                请在 Pancake 控制台把下面两个回调地址分别注册到 Test Mode 和 Production Mode
-                两个 webhook 位置，分开走避免测试流量污染生产数据：
+                获取，保存后系统会自动在该商户名下创建 Store +
+                Product，无需手动配置； 环境（test / 生产）由你粘贴的 API
+                私钥本身决定。 请在 Pancake 控制台把下面两个回调地址分别注册到
+                Test Mode 和 Production Mode 两个 webhook
+                位置，分开走避免测试流量污染生产数据：
                 <br />
                 {t('Test 回调地址')}：
                 {props.options.ServerAddress
-                  ? removeTrailingSlash(props.options.ServerAddress)
+                  ? removeTrailingSlash(String(props.options.ServerAddress))
                   : t('网站地址')}
                 /api/waffo-pancake/webhook/test
                 <br />
                 {t('Production 回调地址')}：
                 {props.options.ServerAddress
-                  ? removeTrailingSlash(props.options.ServerAddress)
+                  ? removeTrailingSlash(String(props.options.ServerAddress))
                   : t('网站地址')}
                 /api/waffo-pancake/webhook/prod
               </>
@@ -185,14 +203,20 @@ export default function SettingsPaymentGatewayWaffoPancake(props) {
                 field='WaffoPancakePrivateKey'
                 label={t('API 私钥')}
                 placeholder={t('填写后覆盖当前私钥，留空表示保持当前不变')}
-                extraText={t('⚠ 测试 / 生产环境由你粘进来的 API 私钥本身决定——集成阶段用 Test Key，正式上线时再换成 Production Key')}
-                type='password'
+                extraText={t(
+                  '⚠ 测试 / 生产环境由你粘进来的 API 私钥本身决定——集成阶段用 Test Key，正式上线时再换成 Production Key',
+                )}
+
                 autosize={{ minRows: 4, maxRows: 8 }}
               />
             </Col>
           </Row>
 
-          <Button onClick={submitWaffoPancakeSetting}>
+          <Button
+            onClick={() => {
+              void submitWaffoPancakeSetting();
+            }}
+          >
             {t('更新 Waffo Pancake 设置')}
           </Button>
         </Form.Section>

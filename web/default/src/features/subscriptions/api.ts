@@ -155,6 +155,20 @@ export async function paySubscriptionWaffoPancake(
   return res.data
 }
 
+export async function paySubscriptionOfficialAlipay(
+  data: SubscriptionPayRequest
+): Promise<{
+  message: string
+  url?: string
+  data?: Record<string, string> | string
+}> {
+  const res = await api.post('/api/subscription/alipay/pay', {
+    plan_id: data.plan_id,
+    ui_variant: 'next',
+  })
+  return res.data
+}
+
 export async function paySubscriptionBalance(
   data: SubscriptionPayRequest
 ): Promise<SubscriptionPayResponse> {

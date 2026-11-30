@@ -21,6 +21,21 @@ import React from 'react';
 import { Modal, Typography, Input, InputNumber } from '@douyinfe/semi-ui';
 import { CreditCard } from 'lucide-react';
 
+import type { TFunction } from 'i18next';
+import type { WalletState } from '../../../types/users-payments';
+import type { renderQuota as quotaRenderer } from '../../../helpers';
+interface TransferModalProps {
+  t: TFunction;
+  openTransfer: boolean;
+  transfer: () => Promise<void>;
+  handleTransferCancel: () => void;
+  userState: WalletState;
+  renderQuota: typeof quotaRenderer;
+  getQuotaPerUnit: () => number;
+  transferAmount: number;
+  setTransferAmount: (amount: number) => void;
+}
+
 const TransferModal = ({
   t,
   openTransfer,
@@ -31,7 +46,7 @@ const TransferModal = ({
   getQuotaPerUnit,
   transferAmount,
   setTransferAmount,
-}) => {
+}: TransferModalProps) => {
   return (
     <Modal
       title={
@@ -52,7 +67,7 @@ const TransferModal = ({
             {t('可用邀请额度')}
           </Typography.Text>
           <Input
-            value={renderQuota(userState?.user?.aff_quota)}
+            value={renderQuota(userState.user?.aff_quota ?? 0)}
             disabled
             className='!rounded-lg'
           />
@@ -65,7 +80,7 @@ const TransferModal = ({
             min={getQuotaPerUnit()}
             max={userState?.user?.aff_quota || 0}
             value={transferAmount}
-            onChange={(value) => setTransferAmount(value)}
+            onChange={(value) => setTransferAmount(Number(value))}
             className='w-full !rounded-lg'
           />
         </div>

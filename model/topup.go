@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -26,20 +27,22 @@ type TopUp struct {
 }
 
 const (
-	PaymentMethodStripe       = "stripe"
-	PaymentMethodCreem        = "creem"
-	PaymentMethodWaffo        = "waffo"
-	PaymentMethodWaffoPancake = "waffo_pancake"
-	PaymentMethodBalance      = "balance"
+	PaymentMethodStripe         = "stripe"
+	PaymentMethodCreem          = "creem"
+	PaymentMethodWaffo          = "waffo"
+	PaymentMethodWaffoPancake   = "waffo_pancake"
+	PaymentMethodBalance        = "balance"
+	PaymentMethodAlipayOfficial = "alipay_official"
 )
 
 const (
-	PaymentProviderEpay         = "epay"
-	PaymentProviderStripe       = "stripe"
-	PaymentProviderCreem        = "creem"
-	PaymentProviderWaffo        = "waffo"
-	PaymentProviderWaffoPancake = "waffo_pancake"
-	PaymentProviderBalance      = "balance"
+	PaymentProviderEpay           = "epay"
+	PaymentProviderStripe         = "stripe"
+	PaymentProviderCreem          = "creem"
+	PaymentProviderWaffo          = "waffo"
+	PaymentProviderWaffoPancake   = "waffo_pancake"
+	PaymentProviderBalance        = "balance"
+	PaymentProviderAlipayOfficial = "alipay_official"
 )
 
 var (
@@ -306,6 +309,7 @@ func GetUserTopUps(userId int, pageInfo *common.PageInfo) (topups []*TopUp, tota
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			common.CapturePanic(context.Background(), r, "db_transaction")
 		}
 	}()
 
@@ -342,6 +346,7 @@ func GetAllTopUps(pageInfo *common.PageInfo) (topups []*TopUp, total int64, err 
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			common.CapturePanic(context.Background(), r, "db_transaction")
 		}
 	}()
 
@@ -375,6 +380,7 @@ func SearchUserTopUps(userId int, keyword string, pageInfo *common.PageInfo) (to
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			common.CapturePanic(context.Background(), r, "db_transaction")
 		}
 	}()
 
@@ -415,6 +421,7 @@ func SearchAllTopUps(keyword string, pageInfo *common.PageInfo) (topups []*TopUp
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			common.CapturePanic(context.Background(), r, "db_transaction")
 		}
 	}()
 
@@ -467,6 +474,12 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 		// 行级锁，避免并发补单
 		if err := lockForUpdate(tx).Where(refCol+" = ?", tradeNo).First(topUp).Error; err != nil {
 			return common.NewMessage("Top-up order does not exist")
+		}
+
+		// Official orders must settle their request-time snapshot and freeze a
+		// verified gateway transaction; generic manual completion does neither.
+		if topUp.PaymentProvider == PaymentProviderAlipayOfficial || topUp.PaymentMethod == PaymentMethodAlipayOfficial {
+			return common.NewMessage("Official Alipay orders must be completed by a verified payment notification")
 		}
 
 		// 幂等处理：已成功直接返回

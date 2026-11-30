@@ -51,12 +51,73 @@ import { useActualTheme } from '../../context/Theme';
 import { getCurrencyConfig } from '../../helpers/render';
 import SubscriptionPlansCard from './SubscriptionPlansCard';
 
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type {
+  SubscriptionPlansCardProps,
+  CreemProduct,
+  PresetAmount,
+  WalletState,
+  WalletPayMethod,
+  TopupSettings,
+} from '../../types/users-payments';
+import type {
+  renderQuota as quotaRenderer,
+  renderQuotaWithAmount as amountRenderer,
+} from '../../helpers';
+import { isDomainRecord } from '../../types/models-tokens';
+interface RechargeCardProps extends Omit<
+  SubscriptionPlansCardProps,
+  'plans' | 'loading'
+> {
+  enableOnlineTopUp: boolean;
+  enableStripeTopUp: boolean;
+  enableCreemTopUp: boolean;
+  enableWaffoTopUp: boolean;
+  enableWaffoPancakeTopUp: boolean;
+  creemProducts: CreemProduct[];
+  creemPreTopUp: (product: CreemProduct) => void;
+  presetAmounts: PresetAmount[];
+  selectedPreset: number | null;
+  selectPresetAmount: (preset: PresetAmount) => void;
+  formatLargeNumber: (value: number) => string;
+  priceRatio: number;
+  topUpCount: number;
+  minTopUp: number;
+  renderQuotaWithAmount: typeof amountRenderer;
+  getAmount: (value?: number) => Promise<number>;
+  setTopUpCount: (value: number) => void;
+  setSelectedPreset: (value: number | null) => void;
+  renderAmount: () => string;
+  amountLoading: boolean;
+  payMethods: WalletPayMethod[];
+  preTopUp: (payment: string) => Promise<void>;
+  paymentLoading: boolean;
+  payWay: string;
+  redemptionCode: string;
+  setRedemptionCode: (code: string) => void;
+  topUp: () => Promise<void>;
+  isSubmitting: boolean;
+  topUpLink: string;
+  openTopUpLink: () => void;
+  userState: WalletState;
+  renderQuota: typeof quotaRenderer;
+  statusLoading: boolean;
+  topupInfo: TopupSettings;
+  onOpenHistory: () => void;
+  subscriptionLoading?: boolean;
+  subscriptionPlans?: SubscriptionPlanRow[];
+  enableRedemption?: boolean;
+}
+import type { SubscriptionPlanRow } from '../../types/users-payments';
+
 const { Text } = Typography;
 
 const RechargeCard = ({
   t,
   enableOnlineTopUp,
   enableStripeTopUp,
+  enableOfficialAlipay = false,
+  officialAlipayExchangeRate,
   enableCreemTopUp,
   creemProducts,
   creemPreTopUp,
@@ -98,9 +159,11 @@ const RechargeCard = ({
   allSubscriptions = [],
   reloadSubscriptionSelf,
   enableRedemption = true,
-}) => {
-  const onlineFormApiRef = useRef(null);
-  const redeemFormApiRef = useRef(null);
+}: RechargeCardProps) => {
+  const onlineFormApiRef = useRef<FormApi<{ topUpCount: number }> | null>(null);
+  const redeemFormApiRef = useRef<FormApi<{ redemptionCode: string }> | null>(
+    null,
+  );
   const initialTabSetRef = useRef(false);
   const showAmountSkeleton = useMinimumLoadingTime(amountLoading);
   const actualTheme = useActualTheme();
@@ -130,7 +193,7 @@ const RechargeCard = ({
           <div
             className='relative h-30'
             style={{
-              '--palette-primary-darkerChannel': '37 99 235',
+              ...{ '--palette-primary-darkerChannel': '37 99 235' },
               backgroundImage: `linear-gradient(0deg, rgba(var(--palette-primary-darkerChannel) / 80%), rgba(var(--palette-primary-darkerChannel) / 80%)), url('/cover-4.webp')`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
@@ -152,7 +215,7 @@ const RechargeCard = ({
                     className='text-base sm:text-2xl font-bold mb-2'
                     style={{ color: 'white' }}
                   >
-                    {renderQuota(userState?.user?.quota)}
+                    {renderQuota(userState.user?.quota ?? 0)}
                   </div>
                   <div className='flex items-center justify-center text-sm'>
                     <Wallet
@@ -177,7 +240,7 @@ const RechargeCard = ({
                     className='text-base sm:text-2xl font-bold mb-2'
                     style={{ color: 'white' }}
                   >
-                    {renderQuota(userState?.user?.used_quota)}
+                    {renderQuota(userState.user?.used_quota ?? 0)}
                   </div>
                   <div className='flex items-center justify-center text-sm'>
                     <TrendingUp
@@ -231,6 +294,7 @@ const RechargeCard = ({
             <Spin size='large' />
           </div>
         ) : enableOnlineTopUp ||
+          enableOfficialAlipay ||
           enableStripeTopUp ||
           enableCreemTopUp ||
           enableWaffoTopUp ||
@@ -241,6 +305,7 @@ const RechargeCard = ({
           >
             <div className='space-y-6'>
               {(enableOnlineTopUp ||
+                enableOfficialAlipay ||
                 enableStripeTopUp ||
                 enableWaffoTopUp ||
                 enableWaffoPancakeTopUp) && (
@@ -251,6 +316,7 @@ const RechargeCard = ({
                       label={t('充值数量')}
                       disabled={
                         !enableOnlineTopUp &&
+                        !enableOfficialAlipay &&
                         !enableStripeTopUp &&
                         !enableWaffoTopUp &&
                         !enableWaffoPancakeTopUp
@@ -258,28 +324,31 @@ const RechargeCard = ({
                       placeholder={
                         t('充值数量，最低 ') + renderQuotaWithAmount(minTopUp)
                       }
-                      value={topUpCount}
                       min={minTopUp}
                       max={999999999}
                       step={1}
                       precision={0}
-                      onChange={async (value) => {
-                        if (value && value >= 1) {
-                          setTopUpCount(value);
-                          setSelectedPreset(null);
-                          await getAmount(value);
-                        }
+                      onChange={(value) => {
+                        void (async () => {
+                          if (value && Number(value) >= 1) {
+                            setTopUpCount(Number(value));
+                            setSelectedPreset(null);
+                            await getAmount(Number(value));
+                          }
+                        })();
                       }}
                       onBlur={(e) => {
                         const value = parseInt(e.target.value);
                         if (!value || value < 1) {
                           setTopUpCount(1);
-                          getAmount(1);
+                          void getAmount(1);
                         }
                       }}
                       formatter={(value) => (value ? `${value}` : '')}
                       parser={(value) =>
-                        value ? parseInt(value.replace(/[^\d]/g, '')) : 0
+                        value
+                          ? String(parseInt(value.replace(/[^\d]/g, '')))
+                          : '0'
                       }
                       extraText={
                         <Skeleton
@@ -319,11 +388,15 @@ const RechargeCard = ({
                               payMethod.type.startsWith('waffo:');
                             const isWaffoPancake =
                               payMethod.type === 'waffo_pancake';
+                            const isOfficialAlipay =
+                              payMethod.type === 'alipay_official';
                             const disabled =
                               (!enableOnlineTopUp &&
+                                !isOfficialAlipay &&
                                 !isStripe &&
                                 !isWaffo &&
                                 !isWaffoPancake) ||
+                              (!enableOfficialAlipay && isOfficialAlipay) ||
                               (!enableStripeTopUp && isStripe) ||
                               (!enableWaffoTopUp && isWaffo) ||
                               (!enableWaffoPancakeTopUp && isWaffoPancake) ||
@@ -334,13 +407,16 @@ const RechargeCard = ({
                                 key={payMethod.type}
                                 theme='outline'
                                 type='tertiary'
-                                onClick={() => preTopUp(payMethod.type)}
+                                onClick={() => {
+                                  void preTopUp(payMethod.type);
+                                }}
                                 disabled={disabled}
                                 loading={
                                   paymentLoading && payWay === payMethod.type
                                 }
                                 icon={
-                                  payMethod.type === 'alipay' ? (
+                                  payMethod.type === 'alipay' ||
+                                  isOfficialAlipay ? (
                                     <SiAlipay size={18} color='#1677FF' />
                                   ) : payMethod.type === 'wxpay' ? (
                                     <SiWechat size={18} color='#07C160' />
@@ -382,7 +458,7 @@ const RechargeCard = ({
                                 }
                                 className='!rounded-lg !px-4 !py-2'
                               >
-                                {payMethod.name}
+                                {t(payMethod.name)}
                               </Button>
                             );
 
@@ -411,7 +487,10 @@ const RechargeCard = ({
                 </Row>
               )}
 
-              {(enableOnlineTopUp || enableStripeTopUp || enableWaffoTopUp) && (
+              {(enableOnlineTopUp ||
+                enableOfficialAlipay ||
+                enableStripeTopUp ||
+                enableWaffoTopUp) && (
                 <Form.Slot
                   label={
                     <div className='flex items-center gap-2'>
@@ -453,10 +532,14 @@ const RechargeCard = ({
                       let usdRate = 7; // 默认CNY汇率
                       try {
                         if (statusStr) {
-                          const s = JSON.parse(statusStr);
-                          usdRate = s?.usd_exchange_rate || 7;
+                          const s: unknown = JSON.parse(statusStr);
+                          if (
+                            isDomainRecord(s) &&
+                            typeof s.usd_exchange_rate === 'number'
+                          )
+                            usdRate = s.usd_exchange_rate || 7;
                         }
-                      } catch (e) {}
+                      } catch (_e) {}
 
                       let displayValue = preset.value; // 显示的数量
                       let displayActualPay = actualPay;
@@ -489,13 +572,15 @@ const RechargeCard = ({
                             width: '100%',
                           }}
                           bodyStyle={{ padding: '12px' }}
-                          onClick={() => {
-                            selectPresetAmount(preset);
-                            onlineFormApiRef.current?.setValue(
-                              'topUpCount',
-                              preset.value,
-                            );
-                          }}
+                          {...({
+                            onClick: () => {
+                              selectPresetAmount(preset);
+                              onlineFormApiRef.current?.setValue(
+                                'topUpCount',
+                                preset.value,
+                              );
+                            },
+                          } satisfies React.HTMLAttributes<HTMLDivElement>)}
                         >
                           <div style={{ textAlign: 'center' }}>
                             <Typography.Title
@@ -508,7 +593,7 @@ const RechargeCard = ({
                                 <Tag style={{ marginLeft: 4 }} color='green'>
                                   {t('折').includes('off')
                                     ? (
-                                        (1 - parseFloat(discount)) *
+                                        (1 - parseFloat(String(discount))) *
                                         100
                                       ).toFixed(1)
                                     : (discount * 10).toFixed(1)}
@@ -544,7 +629,11 @@ const RechargeCard = ({
                     {creemProducts.map((product, index) => (
                       <Card
                         key={index}
-                        onClick={() => creemPreTopUp(product)}
+                        {...({
+                          onClick: () => {
+                            void creemPreTopUp(product);
+                          },
+                        } satisfies React.HTMLAttributes<HTMLDivElement>)}
                         className='cursor-pointer !rounded-2xl transition-all hover:shadow-md border-gray-200 hover:border-gray-300'
                         bodyStyle={{ textAlign: 'center', padding: '16px' }}
                       >
@@ -595,7 +684,6 @@ const RechargeCard = ({
               field='redemptionCode'
               noLabel={true}
               placeholder={t('请输入兑换码')}
-              value={redemptionCode}
               onChange={(value) => setRedemptionCode(value)}
               prefix={<IconGift />}
               suffix={
@@ -603,7 +691,9 @@ const RechargeCard = ({
                   <Button
                     type='primary'
                     theme='solid'
-                    onClick={topUp}
+                    onClick={() => {
+                      void topUp();
+                    }}
                     loading={isSubmitting}
                   >
                     {t('兑换额度')}
@@ -684,6 +774,8 @@ const RechargeCard = ({
                 payMethods={payMethods}
                 enableOnlineTopUp={enableOnlineTopUp}
                 enableStripeTopUp={enableStripeTopUp}
+                enableOfficialAlipay={enableOfficialAlipay}
+                officialAlipayExchangeRate={officialAlipayExchangeRate}
                 enableCreemTopUp={enableCreemTopUp}
                 billingPreference={billingPreference}
                 onChangeBillingPreference={onChangeBillingPreference}

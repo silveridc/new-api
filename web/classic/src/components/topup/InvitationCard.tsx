@@ -29,6 +29,19 @@ import {
 } from '@douyinfe/semi-ui';
 import { Copy, Users, BarChart2, TrendingUp, Gift, Zap } from 'lucide-react';
 
+import type { TFunction } from 'i18next';
+import type { WalletState } from '../../types/users-payments';
+import type { renderQuota as quotaRenderer } from '../../helpers';
+interface InvitationCardProps {
+  t: TFunction;
+  userState: WalletState;
+  renderQuota: typeof quotaRenderer;
+  setOpenTransfer: (open: boolean) => void;
+  affLink: string;
+  handleAffLinkClick: () => Promise<void>;
+  complianceConfirmed?: boolean;
+}
+
 const { Text } = Typography;
 
 const InvitationCard = ({
@@ -39,7 +52,7 @@ const InvitationCard = ({
   affLink,
   handleAffLinkClick,
   complianceConfirmed = true,
-}) => {
+}: InvitationCardProps) => {
   return (
     <Card className='!rounded-2xl shadow-sm border-0'>
       {/* 卡片头部 */}
@@ -64,7 +77,7 @@ const InvitationCard = ({
             <div
               className='relative h-30'
               style={{
-                '--palette-primary-darkerChannel': '0 75 80',
+                ...{ '--palette-primary-darkerChannel': '0 75 80' },
                 backgroundImage: `linear-gradient(0deg, rgba(var(--palette-primary-darkerChannel) / 80%), rgba(var(--palette-primary-darkerChannel) / 80%)), url('/cover-4.webp')`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
@@ -188,14 +201,16 @@ const InvitationCard = ({
           {/* 邀请链接部分 */}
           <Input
             value={affLink}
-            readonly
+            readOnly
             className='!rounded-lg'
             prefix={t('邀请链接')}
             suffix={
               <Button
                 type='primary'
                 theme='solid'
-                onClick={handleAffLinkClick}
+                onClick={() => {
+                  void handleAffLinkClick();
+                }}
                 icon={<Copy size={14} />}
                 className='!rounded-lg'
               >

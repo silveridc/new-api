@@ -31,6 +31,7 @@ import {
 import { Crown, CalendarClock, Package } from 'lucide-react';
 import { SiStripe } from 'react-icons/si';
 import { IconCreditCard } from '@douyinfe/semi-icons';
+import { getOfficialAlipayCnyAmount } from '../../../helpers/payment';
 import { renderQuota } from '../../../helpers';
 import { getCurrencyConfig, getQuotaPerUnit } from '../../../helpers/render';
 import {
@@ -38,6 +39,30 @@ import {
   formatSubscriptionResetPeriod,
   getSubscriptionBalanceQuota,
 } from '../../../helpers/subscriptionFormat';
+
+import type { TFunction } from 'i18next';
+import type {
+  PaymentCapabilities,
+  SubscriptionPlanRow,
+  WalletPayMethod,
+} from '../../../types/users-payments';
+interface SubscriptionPurchaseModalProps extends PaymentCapabilities {
+  t: TFunction;
+  visible: boolean;
+  onCancel: () => void;
+  selectedPlan: SubscriptionPlanRow | null;
+  paying: boolean;
+  selectedEpayMethod: string;
+  setSelectedEpayMethod: (method: string) => void;
+  epayMethods?: WalletPayMethod[];
+  purchaseLimitInfo?: { limit: number; count: number } | null;
+  userQuota?: number;
+  onPayStripe: () => Promise<void>;
+  onPayOfficialAlipay: () => Promise<void>;
+  onPayCreem: () => Promise<void>;
+  onPayEpay: () => Promise<void>;
+  onPayBalance: () => Promise<void>;
+}
 
 const { Text } = Typography;
 
@@ -52,14 +77,17 @@ const SubscriptionPurchaseModal = ({
   epayMethods = [],
   enableOnlineTopUp = false,
   enableStripeTopUp = false,
+  enableOfficialAlipay = false,
+  officialAlipayExchangeRate,
   enableCreemTopUp = false,
   purchaseLimitInfo = null,
   userQuota = 0,
   onPayStripe,
+  onPayOfficialAlipay,
   onPayCreem,
   onPayEpay,
   onPayBalance,
-}) => {
+}: SubscriptionPurchaseModalProps) => {
   const plan = selectedPlan?.plan;
   const totalAmount = Number(plan?.total_amount || 0);
   const { symbol, rate } = getCurrencyConfig();
@@ -72,7 +100,13 @@ const SubscriptionPurchaseModal = ({
   const hasStripe = enableStripeTopUp && !!plan?.stripe_price_id;
   const hasCreem = enableCreemTopUp && !!plan?.creem_product_id;
   const hasEpay = enableOnlineTopUp && epayMethods.length > 0;
-  const hasAnyPayment = hasStripe || hasCreem || hasEpay;
+  const officialCny = getOfficialAlipayCnyAmount(
+    price,
+    officialAlipayExchangeRate,
+  );
+  const hasOfficialAlipay =
+    enableOfficialAlipay && officialCny !== null && Number(officialCny) > 0;
+  const hasAnyPayment = hasStripe || hasCreem || hasEpay || hasOfficialAlipay;
   const purchaseLimit = Number(purchaseLimitInfo?.limit || 0);
   const purchaseCount = Number(purchaseLimitInfo?.count || 0);
   const purchaseLimitReached =
@@ -173,6 +207,21 @@ const SubscriptionPurchaseModal = ({
                   {displayPrice}
                 </Text>
               </div>
+              {hasOfficialAlipay && (
+                <div className='space-y-1'>
+                  <div className='flex flex-wrap justify-between gap-2'>
+                    <Text>{t('Official Alipay')}</Text>
+                    <Text strong>
+                      CNY {officialCny} (USD ${price.toFixed(2)})
+                    </Text>
+                  </div>
+                  <Text type='tertiary' size='small'>
+                    {t(
+                      'CNY amount is an estimate. The server confirms the final charge using the current exchange rate.',
+                    )}
+                  </Text>
+                </div>
+              )}
             </div>
           </Card>
 
@@ -222,7 +271,9 @@ const SubscriptionPurchaseModal = ({
                 theme='solid'
                 type='primary'
                 className='w-full'
-                onClick={onPayBalance}
+                onClick={() => {
+                  void onPayBalance();
+                }}
                 loading={paying}
                 disabled={
                   purchaseLimitReached ||
@@ -249,7 +300,9 @@ const SubscriptionPurchaseModal = ({
                       theme='light'
                       className='flex-1'
                       icon={<SiStripe size={14} color='#635BFF' />}
-                      onClick={onPayStripe}
+                      onClick={() => {
+                        void onPayStripe();
+                      }}
                       loading={paying}
                       disabled={purchaseLimitReached}
                     >
@@ -261,7 +314,9 @@ const SubscriptionPurchaseModal = ({
                       theme='light'
                       className='flex-1'
                       icon={<IconCreditCard />}
-                      onClick={onPayCreem}
+                      onClick={() => {
+                        void onPayCreem();
+                      }}
                       loading={paying}
                       disabled={purchaseLimitReached}
                     >
@@ -271,12 +326,40 @@ const SubscriptionPurchaseModal = ({
                 </div>
               )}
 
+              {hasOfficialAlipay && (
+                <div className='space-y-2'>
+                  <Button
+                    theme='light'
+                    className='w-full'
+                    onClick={() => {
+                      void onPayOfficialAlipay();
+                    }}
+                    loading={paying}
+                    disabled={purchaseLimitReached || paying}
+                  >
+                    {t('Official Alipay')} · CNY {officialCny}
+                  </Button>
+                  <Text type='tertiary' size='small'>
+                    {t(
+                      'Payment pending. Balance and subscriptions update only after server confirmation.',
+                    )}
+                  </Text>
+                  <Text type='tertiary' size='small'>
+                    {t(
+                      'A pending purchase reserves this plan. Another purchase of the same plan is rejected until the pending order is completed or closed.',
+                    )}
+                  </Text>
+                </div>
+              )}
               {/* 易支付 */}
               {hasEpay && (
                 <div className='flex gap-2'>
                   <Select
                     value={selectedEpayMethod}
-                    onChange={setSelectedEpayMethod}
+                    onChange={(value) => {
+                      if (typeof value === 'string')
+                        setSelectedEpayMethod(value);
+                    }}
                     style={{ flex: 1 }}
                     size='default'
                     placeholder={t('选择支付方式')}
@@ -289,7 +372,9 @@ const SubscriptionPurchaseModal = ({
                   <Button
                     theme='solid'
                     type='primary'
-                    onClick={onPayEpay}
+                    onClick={() => {
+                      void onPayEpay();
+                    }}
                     loading={paying}
                     disabled={!selectedEpayMethod || purchaseLimitReached}
                   >

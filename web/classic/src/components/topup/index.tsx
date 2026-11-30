@@ -30,22 +30,53 @@ import {
   getQuotaPerUnit,
   getServerMessage,
 } from '../../helpers';
-import { Modal, Toast } from '@douyinfe/semi-ui';
+import { Modal } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 
+import {
+  isOfficialAlipayReady,
+  isOfficialAlipayRedirect,
+  getPaymentErrorMessage,
+  getMinTopupAmount,
+  submitPaymentForm,
+} from '../../helpers/payment';
 import RechargeCard from './RechargeCard';
 import InvitationCard from './InvitationCard';
 import TransferModal from './modals/TransferModal';
 import PaymentConfirmModal from './modals/PaymentConfirmModal';
 import TopupHistoryModal from './modals/TopupHistoryModal';
 
+import type {
+  CreemProduct,
+  WaffoPayMethod,
+  WalletPayMethod,
+  SubscriptionPlanRow,
+  UserSubscriptionRow,
+  BillingPreference,
+  PresetAmount,
+  TopupSettings,
+  ConfirmedQuote,
+} from '../../types/users-payments';
+import {
+  readPaymentResponse,
+  readCheckoutLink,
+  readWalletUser,
+  readTopupSettings,
+  readDomainList,
+  isCreemProduct,
+  isSubscriptionPlanRow,
+  isUserSubscriptionRow,
+  isBillingPreference,
+} from '../../types/users-payments';
+import { readDomainResponse, isDomainRecord } from '../../types/models-tokens';
+
 // Reject non-navigable schemes (e.g. javascript:, data:) and relative URLs.
 // Only http / https are allowed for backend-provided redirect targets.
 // Mirrors isSafeHttpCheckoutUrl in the default frontend's
 // features/wallet/hooks/use-waffo-pancake-payment.ts.
-function isSafeHttpCheckoutUrl(value) {
+function isSafeHttpCheckoutUrl(value: string | undefined) {
   const trimmed = (value || '').trim();
   if (!trimmed) {
     return false;
@@ -74,6 +105,9 @@ const TopUp = () => {
   const [enableOnlineTopUp, setEnableOnlineTopUp] = useState(
     statusState?.status?.enable_online_topup || false,
   );
+  const [enableOfficialAlipay, setEnableOfficialAlipay] = useState(false);
+  const [officialAlipayExchangeRate, setOfficialAlipayExchangeRate] =
+    useState('');
   const [priceRatio, setPriceRatio] = useState(statusState?.status?.price || 1);
 
   const [enableStripeTopUp, setEnableStripeTopUp] = useState(
@@ -82,14 +116,15 @@ const TopUp = () => {
   const [statusLoading, setStatusLoading] = useState(true);
 
   // Creem 相关状态
-  const [creemProducts, setCreemProducts] = useState([]);
+  const [creemProducts, setCreemProducts] = useState<CreemProduct[]>([]);
   const [enableCreemTopUp, setEnableCreemTopUp] = useState(false);
   const [creemOpen, setCreemOpen] = useState(false);
-  const [selectedCreemProduct, setSelectedCreemProduct] = useState(null);
+  const [selectedCreemProduct, setSelectedCreemProduct] =
+    useState<CreemProduct | null>(null);
 
   // Waffo 相关状态
   const [enableWaffoTopUp, setEnableWaffoTopUp] = useState(false);
-  const [waffoPayMethods, setWaffoPayMethods] = useState([]);
+  const [waffoPayMethods, setWaffoPayMethods] = useState<WaffoPayMethod[]>([]);
   const [waffoMinTopUp, setWaffoMinTopUp] = useState(1);
   const [enableWaffoPancakeTopUp, setEnableWaffoPancakeTopUp] = useState(false);
   const [waffoPancakeMinTopUp, setWaffoPancakeMinTopUp] = useState(1);
@@ -100,9 +135,30 @@ const TopUp = () => {
   const [amountLoading, setAmountLoading] = useState(false);
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
-  const [payMethods, setPayMethods] = useState([]);
+  const [payMethods, setPayMethods] = useState<WalletPayMethod[]>([]);
 
   const affFetchedRef = useRef(false);
+  const quoteRequestId = useRef(0);
+  const paymentSelectionId = useRef(0);
+  const confirmedQuote = useRef<ConfirmedQuote | null>(null);
+  useEffect(
+    () => () => {
+      quoteRequestId.current++;
+      paymentSelectionId.current++;
+      confirmedQuote.current = null;
+    },
+    [],
+  );
+  const updateTopUpCount = (value: number) => {
+    quoteRequestId.current++;
+    paymentSelectionId.current++;
+    confirmedQuote.current = null;
+    setAmount(0);
+    setAmountLoading(false);
+    setPaymentLoading(false);
+    setOpen(false);
+    setTopUpCount(value);
+  };
 
   // 邀请相关状态
   const [affLink, setAffLink] = useState('');
@@ -113,19 +169,25 @@ const TopUp = () => {
   const [openHistory, setOpenHistory] = useState(false);
 
   // 订阅相关
-  const [subscriptionPlans, setSubscriptionPlans] = useState([]);
+  const [subscriptionPlans, setSubscriptionPlans] = useState<
+    SubscriptionPlanRow[]
+  >([]);
   const [subscriptionLoading, setSubscriptionLoading] = useState(true);
   const [billingPreference, setBillingPreference] =
-    useState('subscription_first');
-  const [activeSubscriptions, setActiveSubscriptions] = useState([]);
-  const [allSubscriptions, setAllSubscriptions] = useState([]);
+    useState<BillingPreference>('subscription_first');
+  const [activeSubscriptions, setActiveSubscriptions] = useState<
+    UserSubscriptionRow[]
+  >([]);
+  const [allSubscriptions, setAllSubscriptions] = useState<
+    UserSubscriptionRow[]
+  >([]);
 
   // 预设充值额度选项
-  const [presetAmounts, setPresetAmounts] = useState([]);
-  const [selectedPreset, setSelectedPreset] = useState(null);
+  const [presetAmounts, setPresetAmounts] = useState<PresetAmount[]>([]);
+  const [selectedPreset, setSelectedPreset] = useState<number | null>(null);
 
   // 充值配置信息
-  const [topupInfo, setTopupInfo] = useState({
+  const [topupInfo, setTopupInfo] = useState<TopupSettings>({
     amount_options: [],
     discount: {},
     enable_redemption: true,
@@ -142,17 +204,21 @@ const TopUp = () => {
     })),
   ];
 
-  const getPayMethodConfig = (payment) =>
+  const getPayMethodConfig = (payment: string) =>
     confirmPayMethods.find((method) => method.type === payment);
 
-  const getPaymentMinTopUp = (payment) => {
+  const getPaymentMinTopUp = (payment: string) => {
     const configuredMinTopUp = Number(getPayMethodConfig(payment)?.min_topup);
-    return Number.isFinite(configuredMinTopUp) && configuredMinTopUp > 0
-      ? configuredMinTopUp
-      : minTopUp;
+    return Math.max(
+      minTopUp,
+      Number.isFinite(configuredMinTopUp) && configuredMinTopUp > 0
+        ? configuredMinTopUp
+        : minTopUp,
+    );
   };
 
-  const requestAmountByPayment = async (payment, value) => {
+  const requestAmountByPayment = async (payment: string, value?: number) => {
+    if (payment === 'alipay_official') return getAmount(value, true);
     if (payment === 'stripe') {
       return getStripeAmount(value);
     }
@@ -162,7 +228,7 @@ const TopUp = () => {
     if (typeof payment === 'string' && payment.startsWith('waffo:')) {
       return getWaffoAmount(value);
     }
-    return getAmount(value);
+    return getAmount(value, false);
   };
 
   const topUp = async () => {
@@ -175,18 +241,22 @@ const TopUp = () => {
       const res = await API.post('/api/user/topup', {
         key: redemptionCode,
       });
-      const { success, message, data } = res.data;
+      const { success, message, data } = readDomainResponse(res.data);
       if (success) {
         showSuccess(t('兑换成功！'));
         Modal.success({
           title: t('兑换成功！'),
-          content: t('成功兑换额度：') + renderQuota(data),
+          content:
+            t('成功兑换额度：') +
+            renderQuota(typeof data === 'number' ? data : 0),
           centered: true,
         });
         if (userState.user) {
           const updatedUser = {
             ...userState.user,
-            quota: userState.user.quota + data,
+            quota:
+              (readWalletUser(userState.user)?.quota || 0) +
+              (typeof data === 'number' ? data : 0),
           };
           userDispatch({ type: 'login', payload: updatedUser });
         }
@@ -195,7 +265,7 @@ const TopUp = () => {
         // 支付/兑换接口的错误响应带 message_key，优先显示翻译后的中文
         showError(getServerMessage(res.data) || message);
       }
-    } catch (err) {
+    } catch (_err) {
       showError(t('请求失败'));
     } finally {
       setIsSubmitting(false);
@@ -210,8 +280,17 @@ const TopUp = () => {
     window.open(topUpLink, '_blank');
   };
 
-  const preTopUp = async (payment) => {
-    if (payment === 'stripe') {
+  const preTopUp = async (payment: string) => {
+    if (payment === 'alipay_official') {
+      if (!enableOfficialAlipay) {
+        showError(
+          t(
+            'Official Alipay is unavailable. Please contact your administrator.',
+          ),
+        );
+        return;
+      }
+    } else if (payment === 'stripe') {
       if (!enableStripeTopUp) {
         showError(t('管理员未开启Stripe充值！'));
         return;
@@ -233,25 +312,56 @@ const TopUp = () => {
       }
     }
 
+    const selectionId = ++paymentSelectionId.current;
+    setOpen(false);
     setPayWay(payment);
     setPaymentLoading(true);
     try {
       const selectedMinTopUp = getPaymentMinTopUp(payment);
-      await requestAmountByPayment(payment);
+      const quote = await requestAmountByPayment(payment);
+      if (!(quote > 0) || selectionId !== paymentSelectionId.current) return;
 
       if (topUpCount < selectedMinTopUp) {
         showError(t('充值数量不能小于') + selectedMinTopUp);
         return;
       }
+      confirmedQuote.current = {
+        topUpCount: Number(topUpCount),
+        payment,
+        selectionId,
+      };
       setOpen(true);
-    } catch (error) {
-      showError(t('获取金额失败'));
+    } catch (_error) {
+      if (selectionId === paymentSelectionId.current)
+        showError(t('获取金额失败'));
     } finally {
-      setPaymentLoading(false);
+      if (selectionId === paymentSelectionId.current) setPaymentLoading(false);
     }
   };
 
   const onlineTopUp = async () => {
+    const quote = confirmedQuote.current;
+    if (
+      !quote ||
+      quote.selectionId !== paymentSelectionId.current ||
+      quote.topUpCount !== Number(topUpCount) ||
+      quote.payment !== payWay ||
+      amountLoading ||
+      !(amount > 0)
+    )
+      return;
+    if (
+      payWay === 'alipay_official' &&
+      (!enableOfficialAlipay ||
+        !(amount > 0) ||
+        amountLoading ||
+        topUpCount < getPaymentMinTopUp(payWay))
+    ) {
+      showError(
+        t('Official Alipay is unavailable. Please contact your administrator.'),
+      );
+      return;
+    }
     if (payWay === 'waffo_pancake') {
       setConfirmLoading(true);
       try {
@@ -287,56 +397,53 @@ const TopUp = () => {
       }
     }
 
-    if (topUpCount < minTopUp) {
-      showError('充值数量不能小于' + minTopUp);
+    if (topUpCount < getPaymentMinTopUp(payWay)) {
+      showError(t('充值数量不能小于') + getPaymentMinTopUp(payWay));
       return;
     }
     setConfirmLoading(true);
     try {
       let res;
-      if (payWay === 'stripe') {
+      if (payWay === 'alipay_official') {
+        res = await API.post('/api/user/alipay/pay', {
+          amount: parseInt(String(topUpCount)),
+          ui_variant: 'classic',
+        });
+        if (!isOfficialAlipayRedirect(res.data)) {
+          showError(getPaymentErrorMessage(res.data, t('支付请求失败')));
+          return;
+        }
+        submitPaymentForm({ url: res.data.url, params: res.data.data });
+        showInfo(
+          t(
+            'Payment pending. Balance and subscriptions update only after server confirmation.',
+          ),
+        );
+        return;
+      } else if (payWay === 'stripe') {
         // Stripe 支付请求
         res = await API.post('/api/user/stripe/pay', {
-          amount: parseInt(topUpCount),
+          amount: parseInt(String(topUpCount)),
           payment_method: 'stripe',
         });
       } else {
         // 普通支付请求
         res = await API.post('/api/user/pay', {
-          amount: parseInt(topUpCount),
+          amount: parseInt(String(topUpCount)),
           payment_method: payWay,
         });
       }
 
       if (res !== undefined) {
-        const { message, data } = res.data;
+        const { message, data, url } = readPaymentResponse(res.data);
         if (message === 'success') {
           if (payWay === 'stripe') {
             // Stripe 支付回调处理
-            window.open(data.pay_link, '_blank');
+            window.open(readCheckoutLink(data, 'pay_link'), '_blank');
           } else {
             // 普通支付表单提交
-            let params = data;
-            let url = res.data.url;
-            let form = document.createElement('form');
-            form.action = url;
-            form.method = 'POST';
-            let isSafari =
-              navigator.userAgent.indexOf('Safari') > -1 &&
-              navigator.userAgent.indexOf('Chrome') < 1;
-            if (!isSafari) {
-              form.target = '_blank';
-            }
-            for (let key in params) {
-              let input = document.createElement('input');
-              input.type = 'hidden';
-              input.name = key;
-              input.value = params[key];
-              form.appendChild(input);
-            }
-            document.body.appendChild(form);
-            form.submit();
-            document.body.removeChild(form);
+            if (url && isDomainRecord(data))
+              submitPaymentForm({ url, params: data });
           }
         } else {
           // 错误响应带 message_key 时优先显示翻译后的中文
@@ -349,7 +456,7 @@ const TopUp = () => {
       } else {
         showError(res);
       }
-    } catch (err) {
+    } catch (_err) {
       showError(t('支付请求失败'));
     } finally {
       setOpen(false);
@@ -357,7 +464,7 @@ const TopUp = () => {
     }
   };
 
-  const creemPreTopUp = async (product) => {
+  const creemPreTopUp = (product: CreemProduct) => {
     if (!enableCreemTopUp) {
       showError(t('管理员未开启 Creem 充值！'));
       return;
@@ -383,7 +490,7 @@ const TopUp = () => {
         payment_method: 'creem',
       });
       if (res !== undefined) {
-        const { message, data } = res.data;
+        const { message, data, url: _url } = readPaymentResponse(res.data);
         if (message === 'success') {
           processCreemCallback(data);
         } else {
@@ -396,7 +503,7 @@ const TopUp = () => {
       } else {
         showError(res);
       }
-    } catch (err) {
+    } catch (_err) {
       showError(t('支付请求失败'));
     } finally {
       setCreemOpen(false);
@@ -404,63 +511,39 @@ const TopUp = () => {
     }
   };
 
-  const waffoTopUp = async (payMethodIndex) => {
+  const waffoTopUp = async (payMethodIndex: number) => {
     try {
       if (topUpCount < waffoMinTopUp) {
         showError(t('充值数量不能小于') + waffoMinTopUp);
         return;
       }
       setPaymentLoading(true);
-      const requestBody = {
-        amount: parseInt(topUpCount),
+      const requestBody: { amount: number; pay_method_index?: number } = {
+        amount: parseInt(String(topUpCount)),
       };
       if (payMethodIndex != null) {
         requestBody.pay_method_index = payMethodIndex;
       }
       const res = await API.post('/api/user/waffo/pay', requestBody);
       if (res !== undefined) {
-        const { message, data } = res.data;
-        if (message === 'success' && data?.payment_url) {
-          window.open(data.payment_url, '_blank');
+        const { message, data, url: _url } = readPaymentResponse(res.data);
+        if (message === 'success' && readCheckoutLink(data, 'payment_url')) {
+          window.open(readCheckoutLink(data, 'payment_url'), '_blank');
         } else {
           showError(data || t('支付请求失败'));
         }
       } else {
         showError(res);
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('支付请求失败'));
     } finally {
       setPaymentLoading(false);
     }
   };
 
-  const getWaffoAmount = async (value) => {
-    if (value === undefined) {
-      value = topUpCount;
-    }
-    setAmountLoading(true);
-    try {
-      const res = await API.post('/api/user/waffo/amount', {
-        amount: parseInt(value),
-      });
-      if (res !== undefined) {
-        const { message, data } = res.data;
-        if (message === 'success') {
-          setAmount(parseFloat(data));
-        } else {
-          setAmount(0);
-          Toast.error({ content: '错误：' + data, id: 'getAmount' });
-        }
-      } else {
-        showError(res);
-      }
-    } catch (err) {
-      // amount fetch failed silently
-    } finally {
-      setAmountLoading(false);
-    }
-  };
+  const getWaffoAmount = (value?: number) =>
+    requestQuoteAmount('/api/user/waffo/amount', value ?? topUpCount);
 
   const waffoPancakeTopUp = async () => {
     const minTopUpValue = Number(waffoPancakeMinTopUp || 1);
@@ -472,12 +555,12 @@ const TopUp = () => {
     setPaymentLoading(true);
     try {
       const res = await API.post('/api/user/waffo-pancake/pay', {
-        amount: parseInt(topUpCount),
+        amount: parseInt(String(topUpCount)),
       });
       if (res !== undefined) {
-        const { message, data } = res.data;
+        const { message, data, url: _url } = readPaymentResponse(res.data);
         if (message === 'success') {
-          const checkoutUrl = data?.checkout_url || '';
+          const checkoutUrl = readCheckoutLink(data, 'checkout_url') || '';
           if (checkoutUrl && isSafeHttpCheckoutUrl(checkoutUrl)) {
             // In-tab redirect (not window.open) — popup blocker fires after
             // the await loses user-gesture context.
@@ -495,49 +578,25 @@ const TopUp = () => {
       } else {
         showError(res);
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('支付请求失败'));
     } finally {
       setPaymentLoading(false);
     }
   };
 
-  const getWaffoPancakeAmount = async (value) => {
-    if (value === undefined) {
-      value = topUpCount;
-    }
-    setAmountLoading(true);
-    try {
-      const res = await API.post('/api/user/waffo-pancake/amount', {
-        amount: parseInt(value),
-      });
-      if (res !== undefined) {
-        const { message, data } = res.data;
-        if (message === 'success') {
-          setAmount(parseFloat(data));
-        } else {
-          setAmount(0);
-          Toast.error({ content: '错误：' + data, id: 'getAmount' });
-        }
-      } else {
-        showError(res);
-      }
-    } catch (err) {
-      // amount fetch failed silently
-    } finally {
-      setAmountLoading(false);
-    }
-  };
+  const getWaffoPancakeAmount = (value?: number) =>
+    requestQuoteAmount('/api/user/waffo-pancake/amount', value ?? topUpCount);
 
-  const processCreemCallback = (data) => {
+  const processCreemCallback = (data: unknown) => {
     // 与 Stripe 保持一致的实现方式
-    window.open(data.checkout_url, '_blank');
+    window.open(readCheckoutLink(data, 'checkout_url'), '_blank');
   };
 
   const getUserQuota = async () => {
-    let res = await API.get(`/api/user/self`);
-    const { success, message, data } = res.data;
-    if (success) {
+    const res = await API.get(`/api/user/self`);
+    const { success, message, data } = readDomainResponse(res.data);
+    if (success && isDomainRecord(data)) {
       userDispatch({ type: 'login', payload: data });
     } else {
       showError(message);
@@ -548,10 +607,11 @@ const TopUp = () => {
     setSubscriptionLoading(true);
     try {
       const res = await API.get('/api/subscription/plans');
-      if (res.data?.success) {
-        setSubscriptionPlans(res.data.data || []);
+      const body = readDomainResponse(res.data);
+      if (body.success) {
+        setSubscriptionPlans(readDomainList(body.data, isSubscriptionPlanRow));
       }
-    } catch (e) {
+    } catch (_e) {
       setSubscriptionPlans([]);
     } finally {
       setSubscriptionLoading(false);
@@ -561,39 +621,47 @@ const TopUp = () => {
   const getSubscriptionSelf = async () => {
     try {
       const res = await API.get('/api/subscription/self');
-      if (res.data?.success) {
+      const body = readDomainResponse(res.data);
+      if (body.success && isDomainRecord(body.data)) {
+        const data = body.data;
         setBillingPreference(
-          res.data.data?.billing_preference || 'subscription_first',
+          isBillingPreference(data.billing_preference)
+            ? data.billing_preference
+            : 'subscription_first',
         );
-        // Active subscriptions
-        const activeSubs = res.data.data?.subscriptions || [];
-        setActiveSubscriptions(activeSubs);
-        // All subscriptions (including expired)
-        const allSubs = res.data.data?.all_subscriptions || [];
-        setAllSubscriptions(allSubs);
+        setActiveSubscriptions(
+          readDomainList(data.subscriptions, isUserSubscriptionRow),
+        );
+        setAllSubscriptions(
+          readDomainList(data.all_subscriptions, isUserSubscriptionRow),
+        );
       }
-    } catch (e) {
+    } catch (_e) {
       // ignore
     }
   };
 
-  const updateBillingPreference = async (pref) => {
+  const updateBillingPreference = async (pref: BillingPreference) => {
     const previousPref = billingPreference;
     setBillingPreference(pref);
     try {
       const res = await API.put('/api/subscription/self/preference', {
         billing_preference: pref,
       });
-      if (res.data?.success) {
+      const body = readDomainResponse(res.data);
+      if (body.success) {
         showSuccess(t('更新成功'));
         const normalizedPref =
-          res.data?.data?.billing_preference || pref || previousPref;
+          isDomainRecord(body.data) &&
+          isBillingPreference(body.data.billing_preference)
+            ? body.data.billing_preference
+            : pref || previousPref;
         setBillingPreference(normalizedPref);
       } else {
-        showError(res.data?.message || t('更新失败'));
+        showError(body.message || t('更新失败'));
         setBillingPreference(previousPref);
       }
-    } catch (e) {
+    } catch (_e) {
       showError(t('请求失败'));
       setBillingPreference(previousPref);
     }
@@ -603,8 +671,9 @@ const TopUp = () => {
   const getTopupInfo = async () => {
     try {
       const res = await API.get('/api/user/topup/info');
-      const { message, data, success } = res.data;
-      if (success) {
+      const { data: rawData, success } = readDomainResponse(res.data);
+      const data = success ? readTopupSettings(rawData) : undefined;
+      if (data) {
         setTopupInfo({
           amount_options: data.amount_options || [],
           discount: data.discount || {},
@@ -613,13 +682,15 @@ const TopUp = () => {
         // 处理支付方式
         let payMethods = data.pay_methods || [];
         try {
-          if (typeof payMethods === 'string') {
-            payMethods = JSON.parse(payMethods);
-          }
           if (payMethods && payMethods.length > 0) {
             // 检查name和type是否为空
             payMethods = payMethods.filter((method) => {
-              return method.name && method.type;
+              return (
+                method.name &&
+                method.type &&
+                (method.type !== 'alipay_official' ||
+                  isOfficialAlipayReady({ ...data, pay_methods: payMethods }))
+              );
             });
             // 如果没有color，则设置默认颜色
             payMethods = payMethods.map((method) => {
@@ -660,6 +731,14 @@ const TopUp = () => {
           // 如果启用了 Stripe 支付，添加到支付方法列表
           // 这个逻辑现在由后端处理，如果 Stripe 启用，后端会在 pay_methods 中包含它
 
+          const officialReady = isOfficialAlipayReady({
+            ...data,
+            pay_methods: payMethods,
+          });
+          setEnableOfficialAlipay(officialReady);
+          setOfficialAlipayExchangeRate(
+            String(data.alipay_official_exchange_rate || ''),
+          );
           setPayMethods(payMethods);
           const enableStripeTopUp = data.enable_stripe_topup || false;
           const enableOnlineTopUp = data.enable_online_topup || false;
@@ -667,25 +746,20 @@ const TopUp = () => {
           const enableWaffoTopUp = data.enable_waffo_topup || false;
           const enableWaffoPancakeTopUp =
             data.enable_waffo_pancake_topup || false;
-          const minTopUpValue = enableOnlineTopUp
-            ? data.min_topup
-            : enableStripeTopUp
-              ? data.stripe_min_topup
-              : enableWaffoTopUp
-                ? data.waffo_min_topup
-                : enableWaffoPancakeTopUp
-                  ? data.waffo_pancake_min_topup
-                  : 1;
+          const minTopUpValue = getMinTopupAmount({
+            ...data,
+            pay_methods: payMethods,
+          });
           setEnableOnlineTopUp(enableOnlineTopUp);
           setEnableStripeTopUp(enableStripeTopUp);
           setEnableCreemTopUp(enableCreemTopUp);
           setEnableWaffoTopUp(enableWaffoTopUp);
           setWaffoPayMethods(data.waffo_pay_methods || []);
-          setWaffoMinTopUp(data.waffo_min_topup || 1);
+          setWaffoMinTopUp(Number(data.waffo_min_topup || 1));
           setEnableWaffoPancakeTopUp(enableWaffoPancakeTopUp);
-          setWaffoPancakeMinTopUp(data.waffo_pancake_min_topup || 1);
+          setWaffoPancakeMinTopUp(Number(data.waffo_pancake_min_topup || 1));
           setMinTopUp(minTopUpValue);
-          setTopUpCount(minTopUpValue);
+          updateTopUpCount(minTopUpValue);
           setTopUpLink(data.topup_link || '');
           setTopupInfo((prev) => ({
             ...prev,
@@ -698,9 +772,9 @@ const TopUp = () => {
 
           // 设置 Creem 产品
           try {
-            const products = JSON.parse(data.creem_products || '[]');
-            setCreemProducts(products);
-          } catch (e) {
+            const products: unknown = JSON.parse(data.creem_products || '[]');
+            setCreemProducts(readDomainList(products, isCreemProduct));
+          } catch (_e) {
             setCreemProducts([]);
           }
 
@@ -710,8 +784,8 @@ const TopUp = () => {
           }
 
           // 初始化显示实付金额
-          getAmount(minTopUpValue);
-        } catch (e) {
+          void getAmount(minTopUpValue, officialReady && !enableOnlineTopUp);
+        } catch (_e) {
           setPayMethods([]);
         }
 
@@ -724,9 +798,9 @@ const TopUp = () => {
           setPresetAmounts(customPresets);
         }
       } else {
-        showError(data || t('获取充值配置失败'));
+        showError(rawData || t('获取充值配置失败'));
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('获取充值配置异常'));
     }
   };
@@ -734,9 +808,11 @@ const TopUp = () => {
   // 获取邀请链接
   const getAffLink = async () => {
     const res = await API.get('/api/user/aff');
-    const { success, message, data } = res.data;
+    const { success, message, data } = readDomainResponse(res.data);
     if (success) {
-      let link = `${window.location.origin}/register?aff=${data}`;
+      const code =
+        typeof data === 'string' || typeof data === 'number' ? data : '';
+      const link = `${window.location.origin}/register?aff=${code}`;
       setAffLink(link);
     } else {
       showError(message);
@@ -752,11 +828,11 @@ const TopUp = () => {
     const res = await API.post(`/api/user/aff_transfer`, {
       quota: transferAmount,
     });
-    const { success, message } = res.data;
+    const { success, message } = readDomainResponse(res.data);
     if (success) {
       showSuccess(message);
       setOpenTransfer(false);
-      getUserQuota().then();
+      void getUserQuota().then();
     } else {
       showError(message);
     }
@@ -770,6 +846,15 @@ const TopUp = () => {
 
   // URL 参数自动打开账单弹窗（支付回跳时触发）
   useEffect(() => {
+    if (searchParams.get('pay') === 'pending') {
+      showInfo(
+        t(
+          'Payment pending. Balance and subscriptions update only after server confirmation.',
+        ),
+      );
+      searchParams.delete('pay');
+      setSearchParams(searchParams, { replace: true });
+    }
     if (searchParams.get('show_history') === 'true') {
       setOpenHistory(true);
       searchParams.delete('show_history');
@@ -779,21 +864,21 @@ const TopUp = () => {
 
   useEffect(() => {
     // 始终获取最新用户数据，确保余额等统计信息准确
-    getUserQuota().then();
+    void getUserQuota().then();
     setTransferAmount(getQuotaPerUnit());
   }, []);
 
   useEffect(() => {
     if (affFetchedRef.current) return;
     affFetchedRef.current = true;
-    getAffLink().then();
+    void getAffLink().then();
   }, []);
 
   // 在 statusState 可用时获取充值信息
   useEffect(() => {
-    getTopupInfo().then();
-    getSubscriptionPlans().then();
-    getSubscriptionSelf().then();
+    void getTopupInfo().then();
+    void getSubscriptionPlans().then();
+    void getSubscriptionSelf().then();
   }, []);
 
   useEffect(() => {
@@ -808,61 +893,57 @@ const TopUp = () => {
   }, [statusState?.status]);
 
   const renderAmount = () => {
+    if (
+      payWay === 'alipay_official' ||
+      (enableOfficialAlipay && !enableOnlineTopUp && !payWay)
+    )
+      return `CNY ${amount.toFixed(2)}`;
     return amount + ' ' + t('元');
   };
 
-  const getAmount = async (value) => {
-    if (value === undefined) {
-      value = topUpCount;
-    }
+  const requestQuoteAmount = async (endpoint: string, value: number) => {
+    const requestId = ++quoteRequestId.current;
+    confirmedQuote.current = null;
+    setAmount(0);
     setAmountLoading(true);
     try {
-      const res = await API.post('/api/user/amount', {
-        amount: parseFloat(value),
-      });
-      if (res !== undefined) {
-        const { message, data } = res.data;
-        if (message === 'success') {
-          setAmount(parseFloat(data));
-        } else {
-          setAmount(0);
-          Toast.error({ content: '错误：' + data, id: 'getAmount' });
-        }
-      } else {
-        showError(res);
+      const res = await API.post(
+        endpoint,
+        { amount: Number(value) },
+        { skipErrorHandler: true },
+      );
+      if (requestId !== quoteRequestId.current) return 0;
+      const { message, data } = readPaymentResponse(res.data);
+      if (
+        message === 'success' &&
+        Number.isFinite(Number(data)) &&
+        Number(data) > 0
+      ) {
+        setAmount(Number(data));
+        return Number(data);
       }
-    } catch (err) {
-      // amount fetch failed silently
+      showError(getPaymentErrorMessage(res.data, t('获取金额失败')));
+    } catch (error) {
+      if (requestId !== quoteRequestId.current) return 0;
+      showError(getPaymentErrorMessage(error, t('获取金额失败')));
+    } finally {
+      if (requestId === quoteRequestId.current) setAmountLoading(false);
     }
-    setAmountLoading(false);
+    return 0;
   };
 
-  const getStripeAmount = async (value) => {
-    if (value === undefined) {
-      value = topUpCount;
-    }
-    setAmountLoading(true);
-    try {
-      const res = await API.post('/api/user/stripe/amount', {
-        amount: parseFloat(value),
-      });
-      if (res !== undefined) {
-        const { message, data } = res.data;
-        if (message === 'success') {
-          setAmount(parseFloat(data));
-        } else {
-          setAmount(0);
-          Toast.error({ content: '错误：' + data, id: 'getAmount' });
-        }
-      } else {
-        showError(res);
-      }
-    } catch (err) {
-      // amount fetch failed silently
-    } finally {
-      setAmountLoading(false);
-    }
-  };
+  const getAmount = (
+    value?: number,
+    official = payWay === 'alipay_official' ||
+      (enableOfficialAlipay && !enableOnlineTopUp && !payWay),
+  ) =>
+    requestQuoteAmount(
+      official ? '/api/user/alipay/amount' : '/api/user/amount',
+      value ?? topUpCount,
+    );
+
+  const getStripeAmount = (value?: number) =>
+    requestQuoteAmount('/api/user/stripe/amount', value ?? topUpCount);
 
   const handleCancel = () => {
     setOpen(false);
@@ -886,10 +967,17 @@ const TopUp = () => {
   };
 
   // 选择预设充值额度
-  const selectPresetAmount = (preset) => {
-    setTopUpCount(preset.value);
+  const selectPresetAmount = (preset: PresetAmount) => {
+    updateTopUpCount(preset.value);
     setSelectedPreset(preset.value);
 
+    if (
+      payWay === 'alipay_official' ||
+      (enableOfficialAlipay && !enableOnlineTopUp && !payWay)
+    ) {
+      void getAmount(preset.value, true);
+      return;
+    }
     // 计算实际支付金额，考虑折扣
     const discount = preset.discount || topupInfo.discount[preset.value] || 1.0;
     const discountedAmount = preset.value * priceRatio * discount;
@@ -897,12 +985,12 @@ const TopUp = () => {
   };
 
   // 格式化大数字显示
-  const formatLargeNumber = (num) => {
+  const formatLargeNumber = (num: number) => {
     return num.toString();
   };
 
   // 根据最小充值金额生成预设充值额度选项
-  const generatePresetAmounts = (minAmount) => {
+  const generatePresetAmounts = (minAmount: number) => {
     const multipliers = [1, 5, 10, 30, 50, 100, 300, 500];
     return multipliers.map((multiplier) => ({
       value: minAmount * multiplier,
@@ -917,7 +1005,7 @@ const TopUp = () => {
         openTransfer={openTransfer}
         transfer={transfer}
         handleTransferCancel={handleTransferCancel}
-        userState={userState}
+        userState={{ user: readWalletUser(userState.user) }}
         renderQuota={renderQuota}
         getQuotaPerUnit={getQuotaPerUnit}
         transferAmount={transferAmount}
@@ -982,6 +1070,8 @@ const TopUp = () => {
           t={t}
           enableOnlineTopUp={enableOnlineTopUp}
           enableStripeTopUp={enableStripeTopUp}
+          enableOfficialAlipay={enableOfficialAlipay}
+          officialAlipayExchangeRate={officialAlipayExchangeRate}
           enableCreemTopUp={enableCreemTopUp}
           creemProducts={creemProducts}
           creemPreTopUp={creemPreTopUp}
@@ -996,7 +1086,7 @@ const TopUp = () => {
           minTopUp={minTopUp}
           renderQuotaWithAmount={renderQuotaWithAmount}
           getAmount={getAmount}
-          setTopUpCount={setTopUpCount}
+          setTopUpCount={updateTopUpCount}
           setSelectedPreset={setSelectedPreset}
           renderAmount={renderAmount}
           amountLoading={amountLoading}
@@ -1010,7 +1100,7 @@ const TopUp = () => {
           isSubmitting={isSubmitting}
           topUpLink={topUpLink}
           openTopUpLink={openTopUpLink}
-          userState={userState}
+          userState={{ user: readWalletUser(userState.user) }}
           renderQuota={renderQuota}
           statusLoading={statusLoading}
           topupInfo={topupInfo}
@@ -1026,7 +1116,7 @@ const TopUp = () => {
         />
         <InvitationCard
           t={t}
-          userState={userState}
+          userState={{ user: readWalletUser(userState.user) }}
           renderQuota={renderQuota}
           setOpenTransfer={setOpenTransfer}
           affLink={affLink}

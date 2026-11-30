@@ -17,45 +17,65 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
-import { Banner, Button, Form, Row, Col, Spin } from '@douyinfe/semi-ui';
+import { Banner, Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { BookOpen, TriangleAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
   removeTrailingSlash,
   showError,
   showSuccess,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
-import { BookOpen, TriangleAlert } from 'lucide-react';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
-export default function SettingsPaymentGateway(props) {
+const defaultInputs = {
+  StripeApiSecret: '',
+  StripeWebhookSecret: '',
+  StripePriceId: '',
+  StripeUnitPrice: 8.0,
+  StripeMinTopUp: 1,
+  StripePromotionCodesEnabled: false,
+};
+type SettingsPaymentGatewayStripeFormValues = {
+  [
+    Key in keyof typeof defaultInputs
+  ]: (typeof defaultInputs)[Key] extends boolean
+    ? boolean | string | number
+    : (typeof defaultInputs)[Key] extends number
+      ? number | string
+      : string;
+};
+
+export default function SettingsPaymentGateway(props: SettingsPageProps) {
   const { t } = useTranslation();
   const sectionTitle = props.hideSectionTitle ? undefined : t('Stripe 设置');
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    StripeApiSecret: '',
-    StripeWebhookSecret: '',
-    StripePriceId: '',
-    StripeUnitPrice: 8.0,
-    StripeMinTopUp: 1,
-    StripePromotionCodesEnabled: false,
-  });
-  const [originInputs, setOriginInputs] = useState({});
-  const formApiRef = useRef(null);
+  const [inputs, setInputs] =
+    useState<SettingsPaymentGatewayStripeFormValues>(defaultInputs);
+  const [originInputs, setOriginInputs] = useState<
+    Partial<SettingsPaymentGatewayStripeFormValues>
+  >({});
+  const formApiRef =
+    useRef<FormApi<SettingsPaymentGatewayStripeFormValues> | null>(null);
 
   useEffect(() => {
     if (props.options && formApiRef.current) {
       const currentInputs = {
-        StripeApiSecret: props.options.StripeApiSecret || '',
-        StripeWebhookSecret: props.options.StripeWebhookSecret || '',
-        StripePriceId: props.options.StripePriceId || '',
+        StripeApiSecret: String(props.options.StripeApiSecret || ''),
+        StripeWebhookSecret: String(props.options.StripeWebhookSecret || ''),
+        StripePriceId: String(props.options.StripePriceId || ''),
         StripeUnitPrice:
           props.options.StripeUnitPrice !== undefined
-            ? parseFloat(props.options.StripeUnitPrice)
+            ? parseFloat(String(props.options.StripeUnitPrice))
             : 8.0,
         StripeMinTopUp:
           props.options.StripeMinTopUp !== undefined
-            ? parseFloat(props.options.StripeMinTopUp)
+            ? parseFloat(String(props.options.StripeMinTopUp))
             : 1,
         StripePromotionCodesEnabled:
           props.options.StripePromotionCodesEnabled !== undefined
@@ -68,7 +88,7 @@ export default function SettingsPaymentGateway(props) {
     }
   }, [props.options]);
 
-  const handleFormChange = (values) => {
+  const handleFormChange = (values: SettingsPaymentGatewayStripeFormValues) => {
     setInputs(values);
   };
 
@@ -125,7 +145,7 @@ export default function SettingsPaymentGateway(props) {
 
       // 发送请求
       const requestQueue = options.map((opt) =>
-        API.put('/api/option/', {
+        API.put<SettingsMutationResponse>('/api/option/', {
           key: opt.key,
           value: opt.value,
         }),
@@ -143,9 +163,9 @@ export default function SettingsPaymentGateway(props) {
         showSuccess(t('更新成功'));
         // 更新本地存储的原始值
         setOriginInputs({ ...inputs });
-        props.refresh?.();
+        void props.refresh?.();
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('更新失败'));
     }
     setLoading(false);
@@ -153,7 +173,7 @@ export default function SettingsPaymentGateway(props) {
 
   return (
     <Spin spinning={loading}>
-      <Form
+      <Form<SettingsPaymentGatewayStripeFormValues>
         initValues={inputs}
         onValueChange={handleFormChange}
         getFormApi={(api) => (formApiRef.current = api)}
@@ -184,7 +204,7 @@ export default function SettingsPaymentGateway(props) {
                 <br />
                 {t('回调地址')}：
                 {props.options.ServerAddress
-                  ? removeTrailingSlash(props.options.ServerAddress)
+                  ? removeTrailingSlash(String(props.options.ServerAddress))
                   : t('网站地址')}
                 /api/stripe/webhook
               </>
@@ -258,7 +278,13 @@ export default function SettingsPaymentGateway(props) {
               />
             </Col>
           </Row>
-          <Button onClick={submitStripeSetting}>{t('更新 Stripe 设置')}</Button>
+          <Button
+            onClick={() => {
+              void submitStripeSetting();
+            }}
+          >
+            {t('更新 Stripe 设置')}
+          </Button>
         </Form.Section>
       </Form>
     </Spin>

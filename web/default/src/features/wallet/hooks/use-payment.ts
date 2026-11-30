@@ -17,13 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
 
 import {
   calculateAmount,
+  calculateOfficialAlipayAmount,
+  requestOfficialAlipayPayment,
   calculateStripeAmount,
   calculateWaffoAmount,
   calculateWaffoPancakeAmount,
@@ -33,6 +35,9 @@ import {
 } from '../api'
 import {
   isStripePayment,
+  isOfficialAlipayPayment,
+  isOfficialAlipayRedirect,
+  getPaymentErrorMessage,
   isWaffoPayment,
   isWaffoPancakePayment,
   submitPaymentForm,
@@ -47,6 +52,7 @@ type AmountCalculator = (request: AmountRequest) => Promise<AmountResponse>
 
 export interface PaymentAmountCalculators {
   regular: AmountCalculator
+  officialAlipay?: AmountCalculator
   stripe: AmountCalculator
   waffo: AmountCalculator
   waffoPancake: AmountCalculator
@@ -54,6 +60,7 @@ export interface PaymentAmountCalculators {
 
 const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
   regular: calculateAmount,
+  officialAlipay: calculateOfficialAlipayAmount,
   stripe: calculateStripeAmount,
   waffo: calculateWaffoAmount,
   waffoPancake: calculateWaffoPancakeAmount,
@@ -65,7 +72,9 @@ export async function requestPaymentAmount(
   calculators: PaymentAmountCalculators = defaultPaymentAmountCalculators
 ): Promise<number> {
   let calculator = calculators.regular
-  if (isStripePayment(paymentType)) {
+  if (isOfficialAlipayPayment(paymentType)) {
+    calculator = calculators.officialAlipay ?? calculateOfficialAlipayAmount
+  } else if (isStripePayment(paymentType)) {
     calculator = calculators.stripe
   } else if (isWaffoPayment(paymentType)) {
     calculator = calculators.waffo
@@ -74,34 +83,83 @@ export async function requestPaymentAmount(
   }
 
   const response = await calculator({ amount: topupAmount })
-  if (!isApiSuccess(response) || !response.data) {
-    return 0
+  if (!isApiSuccess(response)) {
+    throw new Error(
+      getPaymentErrorMessage(
+        response,
+        i18next.t('Failed to calculate payment amount')
+      )
+    )
   }
-
-  return Number.parseFloat(response.data)
+  const amount = Number(response.data)
+  return Number.isFinite(amount) && amount > 0 ? amount : 0
 }
 
 export function usePayment() {
   const [amount, setAmount] = useState<number>(0)
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
+  const quoteRequestId = useRef(0)
+  const currentQuote = useRef<{
+    topupAmount: number
+    paymentType: string
+    amount: number
+  } | null>(null)
+  useEffect(
+    () => () => {
+      quoteRequestId.current++
+      currentQuote.current = null
+    },
+    []
+  )
+  const invalidatePaymentQuote = useCallback(() => {
+    quoteRequestId.current++
+    currentQuote.current = null
+    setAmount(0)
+    setCalculating(false)
+  }, [])
+  const isPaymentQuoteCurrent = useCallback(
+    (topupAmount: number, paymentType: string) => {
+      const quote = currentQuote.current
+      return (
+        quote?.topupAmount === topupAmount &&
+        quote.paymentType === paymentType &&
+        quote.amount > 0
+      )
+    },
+    []
+  )
 
   // Calculate payment amount
   const calculatePaymentAmount = useCallback(
     async (topupAmount: number, paymentType: string) => {
+      const requestId = ++quoteRequestId.current
+      currentQuote.current = null
+      setAmount(0)
+      setCalculating(true)
       try {
-        setCalculating(true)
         const calculatedAmount = await requestPaymentAmount(
           topupAmount,
           paymentType
         )
+        if (requestId !== quoteRequestId.current) return 0
+        currentQuote.current = {
+          topupAmount,
+          paymentType,
+          amount: calculatedAmount,
+        }
         setAmount(calculatedAmount)
         return calculatedAmount
-      } catch {
+      } catch (error) {
+        if (requestId !== quoteRequestId.current) return 0
         setAmount(0)
+        handleServerError(
+          error,
+          i18next.t('Failed to calculate payment amount')
+        )
         return 0
       } finally {
-        setCalculating(false)
+        if (requestId === quoteRequestId.current) setCalculating(false)
       }
     },
     []
@@ -115,6 +173,26 @@ export function usePayment() {
 
         const isStripe = isStripePayment(paymentType)
         const amount = Math.floor(topupAmount)
+
+        if (isOfficialAlipayPayment(paymentType)) {
+          const response = await requestOfficialAlipayPayment({ amount })
+          if (!isOfficialAlipayRedirect(response)) {
+            handleServerError(response, undefined, {
+              title: getPaymentErrorMessage(
+                response,
+                i18next.t('Payment request failed')
+              ),
+            })
+            return false
+          }
+          submitPaymentForm(response.url, response.data)
+          toast.info(
+            i18next.t(
+              'Payment pending. Balance and subscriptions update only after server confirmation.'
+            )
+          )
+          return true
+        }
 
         const response = isStripe
           ? await requestStripePayment({
@@ -150,7 +228,12 @@ export function usePayment() {
 
         return false
       } catch (error) {
-        handleServerError(error, i18next.t('Payment request failed'))
+        handleServerError(error, undefined, {
+          title: getPaymentErrorMessage(
+            error,
+            i18next.t('Payment request failed')
+          ),
+        })
         return false
       } finally {
         setProcessing(false)
@@ -164,6 +247,8 @@ export function usePayment() {
     calculating,
     processing,
     calculatePaymentAmount,
+    invalidatePaymentQuote,
+    isPaymentQuoteCurrent,
     processPayment,
     setAmount,
   }

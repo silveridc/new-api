@@ -17,8 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState, useRef } from 'react';
 import { Button, Col, Form, Row, Spin } from '@douyinfe/semi-ui';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   API,
   removeTrailingSlash,
@@ -26,32 +28,53 @@ import {
   showSuccess,
   verifyJSON,
 } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
 
-export default function SettingsGeneralPayment(props) {
+const defaultInputs = {
+  ServerAddress: '',
+  CustomCallbackAddress: '',
+  TopupGroupRatio: '',
+  PayMethods: '',
+  AmountOptions: '',
+  AmountDiscount: '',
+};
+type SettingsGeneralPaymentFormValues = {
+  [
+    Key in keyof typeof defaultInputs
+  ]: (typeof defaultInputs)[Key] extends boolean
+    ? boolean | string
+    : (typeof defaultInputs)[Key] extends number
+      ? number | string
+      : string;
+};
+
+export default function SettingsGeneralPayment(props: SettingsPageProps) {
   const { t } = useTranslation();
   const sectionTitle = props.hideSectionTitle ? undefined : t('通用设置');
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    ServerAddress: '',
-    CustomCallbackAddress: '',
-    TopupGroupRatio: '',
-    PayMethods: '',
-    AmountOptions: '',
-    AmountDiscount: '',
-  });
-  const [originInputs, setOriginInputs] = useState({});
-  const formApiRef = useRef(null);
+  const [inputs, setInputs] =
+    useState<SettingsGeneralPaymentFormValues>(defaultInputs);
+  const [originInputs, setOriginInputs] = useState<
+    Partial<SettingsGeneralPaymentFormValues>
+  >({});
+  const formApiRef = useRef<FormApi<SettingsGeneralPaymentFormValues> | null>(
+    null,
+  );
 
   useEffect(() => {
     if (props.options && formApiRef.current) {
       const currentInputs = {
-        ServerAddress: props.options.ServerAddress || '',
-        CustomCallbackAddress: props.options.CustomCallbackAddress || '',
-        TopupGroupRatio: props.options.TopupGroupRatio || '',
-        PayMethods: props.options.PayMethods || '',
-        AmountOptions: props.options.AmountOptions || '',
-        AmountDiscount: props.options.AmountDiscount || '',
+        ServerAddress: String(props.options.ServerAddress || ''),
+        CustomCallbackAddress: String(
+          props.options.CustomCallbackAddress || '',
+        ),
+        TopupGroupRatio: String(props.options.TopupGroupRatio || ''),
+        PayMethods: String(props.options.PayMethods || ''),
+        AmountOptions: String(props.options.AmountOptions || ''),
+        AmountDiscount: String(props.options.AmountDiscount || ''),
       };
       setInputs(currentInputs);
       setOriginInputs({ ...currentInputs });
@@ -59,7 +82,7 @@ export default function SettingsGeneralPayment(props) {
     }
   }, [props.options]);
 
-  const handleFormChange = (values) => {
+  const handleFormChange = (values: SettingsGeneralPaymentFormValues) => {
     setInputs(values);
   };
 
@@ -134,7 +157,7 @@ export default function SettingsGeneralPayment(props) {
 
       const results = await Promise.all(
         options.map((option) =>
-          API.put('/api/option/', {
+          API.put<SettingsMutationResponse>('/api/option/', {
             key: option.key,
             value: option.value,
           }),
@@ -145,13 +168,13 @@ export default function SettingsGeneralPayment(props) {
       if (errorResults.length === 0) {
         showSuccess(t('更新成功'));
         setOriginInputs({ ...inputs });
-        props.refresh && props.refresh();
+        void (props.refresh && props.refresh());
       } else {
         errorResults.forEach((res) => {
           showError(res.data.message);
         });
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('更新失败'));
     }
     setLoading(false);
@@ -159,7 +182,7 @@ export default function SettingsGeneralPayment(props) {
 
   return (
     <Spin spinning={loading}>
-      <Form
+      <Form<SettingsGeneralPaymentFormValues>
         initValues={inputs}
         onValueChange={handleFormChange}
         getFormApi={(api) => (formApiRef.current = api)}
@@ -238,7 +261,12 @@ export default function SettingsGeneralPayment(props) {
               />
             </Col>
           </Row>
-          <Button onClick={submitGeneralSettings} style={{ marginTop: 16 }}>
+          <Button
+            onClick={() => {
+              void submitGeneralSettings();
+            }}
+            style={{ marginTop: 16 }}
+          >
             {t('保存通用设置')}
           </Button>
         </Form.Section>

@@ -98,7 +98,7 @@ export function AmountOptionsVisualEditor({
         </p>
 
         {amounts.length === 0 ? (
-          <div className='text-muted-foreground rounded-lg border border-dashed p-6 text-center text-sm'>
+          <div className='text-muted-foreground rounded-xl border border-solid p-6 text-center text-sm'>
             {t(
               'No amount options configured. Add amounts below to get started.'
             )}

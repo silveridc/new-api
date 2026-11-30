@@ -25,6 +25,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/lib/api'
 
 import { SettingsPageProvider } from '../../components/settings-page-context'
+import { OfficialAlipaySettingsSection } from '../alipay-official-settings-section'
 import { PaymentSettingsSection } from '../payment-settings-section'
 
 type PaymentProps = ComponentProps<typeof PaymentSettingsSection>
@@ -96,6 +97,21 @@ function PaymentFixture(props: { values: PaymentValues }) {
 }
 
 async function openEpayTab(values: Partial<PaymentValues> = {}) {
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        enabled: false,
+        sandbox: false,
+        product: 'page',
+        app_id: '',
+        seller_id: '',
+        alipay_public_key: '',
+        merchant_private_key_configured: false,
+        exchange_rate: '7.3',
+      },
+    },
+  })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -110,6 +126,187 @@ async function openEpayTab(values: Partial<PaymentValues> = {}) {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+describe('Official Alipay configuration', () => {
+  it('reconciles with a fresh proof and no body even while new payment configuration is disabled', async () => {
+    const config = {
+      enabled: false,
+      sandbox: false,
+      product: 'page',
+      app_id: 'app',
+      seller_id: 'seller',
+      alipay_public_key: 'public-key',
+      exchange_rate: '7.3',
+      merchant_private_key_configured: true,
+    }
+    vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+      data: {
+        success: true,
+        data:
+          url === '/api/verify/methods'
+            ? {
+                scope: 'payment.alipay.configure',
+                methods: [{ method: 'password', available: true }],
+                oauth_providers: [],
+                password_encryption_enabled: false,
+              }
+            : config,
+      },
+    }))
+    let proofNumber = 0
+    const post = vi.spyOn(api, 'post').mockImplementation(async (url) => ({
+      data: {
+        success: true,
+        data:
+          url === '/api/verify'
+            ? {
+                proof_token: `proof-${++proofNumber}`,
+                scope: 'payment.alipay.configure',
+                method: 'password',
+                expires_at: 9999999999,
+              }
+            : { checked: 3, completed: 1, closed: 1, pending: 1, failed: 0 },
+      },
+    }))
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <OfficialAlipaySettingsSection disabled />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    const reconcile = await screen.findByRole('button', {
+      name: 'Reconcile pending official Alipay payments',
+    })
+    await waitFor(() => expect(reconcile).toBeEnabled())
+    for (const proof of ['proof-1', 'proof-2']) {
+      await user.click(reconcile)
+      await user.type(
+        await screen.findByLabelText('Password', { selector: 'input' }),
+        'current-password'
+      )
+      await user.click(screen.getByRole('button', { name: 'Verify' }))
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          '/api/option/alipay-official/reconcile',
+          undefined,
+          expect.objectContaining({
+            headers: { 'X-Security-Proof': proof },
+            singleUseAuthorization: true,
+            skipErrorHandler: true,
+          })
+        )
+      )
+      await waitFor(() => expect(reconcile).toBeEnabled())
+    }
+    expect(screen.getByRole('status')).toHaveTextContent('Completed: 1')
+  })
+  it('keeps the saved key hidden, verifies before a private-key-only update, and clears the new key after saving', async () => {
+    const config = {
+      enabled: false,
+      sandbox: false,
+      product: 'page',
+      app_id: 'app',
+      seller_id: 'seller',
+      alipay_public_key: 'public-key',
+      exchange_rate: '7.3',
+      merchant_private_key_configured: true,
+    }
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url === '/api/verify/methods') {
+        return {
+          data: {
+            success: true,
+            data: {
+              scope: 'payment.alipay.configure',
+              methods: [{ method: 'password', available: true }],
+              oauth_providers: [],
+              password_encryption_enabled: false,
+            },
+          },
+        }
+      }
+      return {
+        data: {
+          success: true,
+          data: { ...config, merchant_private_key: 'must-never-be-shown' },
+        },
+      }
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          proof_token: 'configure-proof',
+          scope: 'payment.alipay.configure',
+          method: 'password',
+          expires_at: 9999999999,
+        },
+      },
+    })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <OfficialAlipaySettingsSection disabled={false} />
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    const key = await screen.findByRole('textbox', {
+      name: 'New merchant private key',
+    })
+    expect(key).toHaveValue('')
+    expect(screen.queryByText('must-never-be-shown')).not.toBeInTheDocument()
+    await user.type(key, 'new-private-key')
+    await user.click(
+      screen.getByRole('button', { name: 'Save official Alipay settings' })
+    )
+    expect(put).not.toHaveBeenCalled()
+    await user.type(
+      await screen.findByLabelText('Password', { selector: 'input' }),
+      'current-password'
+    )
+    await user.click(screen.getByRole('button', { name: 'Verify' }))
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(
+        '/api/option/alipay-official',
+        { ...config, merchant_private_key: 'new-private-key' },
+        expect.objectContaining({
+          headers: { 'X-Security-Proof': 'configure-proof' },
+          singleUseAuthorization: true,
+          skipErrorHandler: true,
+        })
+      )
+    )
+    expect(post).toHaveBeenCalledWith(
+      '/api/verify',
+      expect.objectContaining({
+        scope: 'payment.alipay.configure',
+        context: {},
+      }),
+      expect.anything()
+    )
+    await waitFor(() => expect(key).toHaveValue(''))
+    expect(
+      client
+        .getMutationCache()
+        .getAll()
+        .every((mutation) => mutation.state.variables === undefined)
+    ).toBe(true)
+  })
+})
 
 describe('Epay signature type', () => {
   it('shows only the MD5 secret by default and only the RSA keys after choosing RSA', async () => {

@@ -69,6 +69,7 @@ import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { safeNumberFieldProps } from '../utils/numeric-field'
+import { OfficialAlipaySettingsSection } from './alipay-official-settings-section'
 import { AmountDiscountVisualEditor } from './amount-discount-visual-editor'
 import { AmountOptionsVisualEditor } from './amount-options-visual-editor'
 import { CreemProductsVisualEditor } from './creem-products-visual-editor'
@@ -1050,7 +1051,7 @@ export function PaymentSettingsSection({
                       </FormControl>
                       <FormDescription>
                         {t(
-                          'Configured as PayMethods JSON. The type value decides which payment flow is used: stripe for Stripe, waffo_pancake for Waffo Pancake, and other values are sent to Epay as the type parameter.'
+                          'Configured as PayMethods JSON. Official Alipay is configured separately and added automatically when ready. stripe uses Stripe, waffo_pancake uses Waffo Pancake, and other values are sent to Epay.'
                         )}
                       </FormDescription>
                       <FormMessage />
@@ -1764,6 +1765,9 @@ export function PaymentSettingsSection({
           </Tabs>
         </SettingsForm>
       </Form>
+      <div className='mt-6'>
+        <OfficialAlipaySettingsSection disabled={!complianceConfirmed} />
+      </div>
     </SettingsSection>
   )
 }

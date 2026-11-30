@@ -16,72 +16,111 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import React, { useEffect, useState, useRef } from 'react';
 import {
   Banner,
   Button,
-  Form,
-  Row,
   Col,
-  Typography,
-  Spin,
-  Table,
-  Modal,
+  Form,
   Input,
   InputNumber,
+  Modal,
+  Row,
   Select,
+  Spin,
+  Table,
+  Typography,
 } from '@douyinfe/semi-ui';
-const { Text } = Typography;
-import { API, showError, showSuccess } from '../../../helpers';
-import { useTranslation } from 'react-i18next';
+import type { FormApi } from '@douyinfe/semi-ui/lib/es/form';
+import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table/interface';
 import { BookOpen, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { API, showError, showSuccess } from '../../../helpers';
+import { isObject } from '../../../services/dto';
+import type {
+  SettingsMutationResponse,
+  SettingsPageProps,
+} from '../../../types/settings-pages';
+import type { CreemProduct } from '../../../types/settings-payments';
 
-export default function SettingsPaymentGatewayCreem(props) {
+interface StoredCreemProduct extends Omit<CreemProduct, 'currency'> {
+  currency?: string;
+}
+
+const { Text } = Typography;
+
+const defaultInputs = {
+  CreemApiKey: '',
+  CreemWebhookSecret: '',
+  CreemProducts: '[]',
+  CreemTestMode: false,
+};
+type SettingsPaymentGatewayCreemFormValues = {
+  [
+    Key in keyof typeof defaultInputs
+  ]: (typeof defaultInputs)[Key] extends boolean
+    ? boolean | string
+    : (typeof defaultInputs)[Key] extends number
+      ? number | string
+      : string;
+};
+
+export default function SettingsPaymentGatewayCreem(props: SettingsPageProps) {
   const { t } = useTranslation();
   const sectionTitle = props.hideSectionTitle ? undefined : t('Creem 设置');
   const [loading, setLoading] = useState(false);
-  const [inputs, setInputs] = useState({
-    CreemApiKey: '',
-    CreemWebhookSecret: '',
-    CreemProducts: '[]',
-    CreemTestMode: false,
-  });
-  const [originInputs, setOriginInputs] = useState({});
-  const [products, setProducts] = useState([]);
+  const [inputs, setInputs] =
+    useState<SettingsPaymentGatewayCreemFormValues>(defaultInputs);
+  const [products, setProducts] = useState<StoredCreemProduct[]>([]);
   const [showProductModal, setShowProductModal] = useState(false);
-  const [editingProduct, setEditingProduct] = useState(null);
-  const [productForm, setProductForm] = useState({
+  const [editingProduct, setEditingProduct] =
+    useState<StoredCreemProduct | null>(null);
+  const [productForm, setProductForm] = useState<StoredCreemProduct>({
     name: '',
     productId: '',
     price: 0,
     quota: 0,
     currency: 'USD',
   });
-  const formApiRef = useRef(null);
+  const formApiRef =
+    useRef<FormApi<SettingsPaymentGatewayCreemFormValues> | null>(null);
 
   useEffect(() => {
     if (props.options && formApiRef.current) {
       const currentInputs = {
-        CreemApiKey: props.options.CreemApiKey || '',
-        CreemWebhookSecret: props.options.CreemWebhookSecret || '',
-        CreemProducts: props.options.CreemProducts || '[]',
+        CreemApiKey: String(props.options.CreemApiKey || ''),
+        CreemWebhookSecret: String(props.options.CreemWebhookSecret || ''),
+        CreemProducts: String(props.options.CreemProducts || '[]'),
         CreemTestMode: props.options.CreemTestMode === 'true',
       };
       setInputs(currentInputs);
-      setOriginInputs({ ...currentInputs });
       formApiRef.current.setValues(currentInputs);
 
       // Parse products
       try {
-        const parsedProducts = JSON.parse(currentInputs.CreemProducts);
-        setProducts(parsedProducts);
-      } catch (e) {
+        const parsedProducts: unknown = JSON.parse(currentInputs.CreemProducts);
+        if (Array.isArray(parsedProducts))
+          setProducts(
+            parsedProducts.filter(
+              (product): product is StoredCreemProduct =>
+                isObject(product) &&
+                typeof product.name === 'string' &&
+                typeof product.productId === 'string' &&
+                (typeof product.price === 'number' ||
+                  typeof product.price === 'string') &&
+                (typeof product.quota === 'number' ||
+                  typeof product.quota === 'string') &&
+                (product.currency === undefined ||
+                  typeof product.currency === 'string'),
+            ),
+          );
+      } catch (_e) {
         setProducts([]);
       }
     }
   }, [props.options]);
 
-  const handleFormChange = (values) => {
+  const handleFormChange = (values: SettingsPaymentGatewayCreemFormValues) => {
     setInputs(values);
   };
 
@@ -112,7 +151,7 @@ export default function SettingsPaymentGatewayCreem(props) {
 
       // 发送请求
       const requestQueue = options.map((opt) =>
-        API.put('/api/option/', {
+        API.put<SettingsMutationResponse>('/api/option/', {
           key: opt.key,
           value: opt.value,
         }),
@@ -129,16 +168,15 @@ export default function SettingsPaymentGatewayCreem(props) {
       } else {
         showSuccess(t('更新成功'));
         // 更新本地存储的原始值
-        setOriginInputs({ ...inputs });
-        props.refresh?.();
+        void props.refresh?.();
       }
-    } catch (error) {
+    } catch (_error) {
       showError(t('更新失败'));
     }
     setLoading(false);
   };
 
-  const openProductModal = (product = null) => {
+  const openProductModal = (product: StoredCreemProduct | null = null) => {
     if (product) {
       setEditingProduct(product);
       setProductForm({ ...product });
@@ -171,15 +209,15 @@ export default function SettingsPaymentGatewayCreem(props) {
     if (
       !productForm.name ||
       !productForm.productId ||
-      productForm.price <= 0 ||
-      productForm.quota <= 0 ||
+      Number(productForm.price) <= 0 ||
+      Number(productForm.quota) <= 0 ||
       !productForm.currency
     ) {
       showError(t('请填写完整的产品信息'));
       return;
     }
 
-    let newProducts = [...products];
+    const newProducts = [...products];
     if (editingProduct) {
       // 编辑现有产品
       const index = newProducts.findIndex(
@@ -201,12 +239,12 @@ export default function SettingsPaymentGatewayCreem(props) {
     closeProductModal();
   };
 
-  const deleteProduct = (productId) => {
+  const deleteProduct = (productId: string) => {
     const newProducts = products.filter((p) => p.productId !== productId);
     setProducts(newProducts);
   };
 
-  const columns = [
+  const columns: ColumnProps<StoredCreemProduct>[] = [
     {
       title: t('产品名称'),
       dataIndex: 'name',
@@ -221,7 +259,7 @@ export default function SettingsPaymentGatewayCreem(props) {
       title: t('展示价格'),
       dataIndex: 'price',
       key: 'price',
-      render: (price, record) =>
+      render: (price: number | string, record) =>
         `${record.currency === 'EUR' ? '€' : '$'}${price}`,
     },
     {
@@ -232,7 +270,7 @@ export default function SettingsPaymentGatewayCreem(props) {
     {
       title: t('操作'),
       key: 'action',
-      render: (_, record) => (
+      render: (_: unknown, record) => (
         <div className='flex gap-2'>
           <Button
             type='tertiary'
@@ -255,7 +293,7 @@ export default function SettingsPaymentGatewayCreem(props) {
 
   return (
     <Spin spinning={loading}>
-      <Form
+      <Form<SettingsPaymentGatewayCreemFormValues>
         initValues={inputs}
         onValueChange={handleFormChange}
         getFormApi={(api) => (formApiRef.current = api)}
@@ -329,7 +367,12 @@ export default function SettingsPaymentGatewayCreem(props) {
             />
           </div>
 
-          <Button onClick={submitCreemSetting} style={{ marginTop: 16 }}>
+          <Button
+            onClick={() => {
+              void submitCreemSetting();
+            }}
+            style={{ marginTop: 16 }}
+          >
             {t('更新 Creem 设置')}
           </Button>
         </Form.Section>
@@ -380,7 +423,7 @@ export default function SettingsPaymentGatewayCreem(props) {
             <Select
               value={productForm.currency}
               onChange={(value) =>
-                setProductForm({ ...productForm, currency: value })
+                setProductForm({ ...productForm, currency: String(value) })
               }
               size='large'
               className='w-full'

@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import i18next from 'i18next'
+
 import { getServerMessage } from '@/lib/server-error-message'
 
 import {
@@ -44,6 +46,105 @@ export function getPaymentErrorTranslation(
     return undefined
   }
   return getServerMessage(body)
+}
+
+export function getPaymentErrorMessage(
+  response: unknown,
+  fallback: string
+): string {
+  if (response && typeof response === 'object' && 'response' in response) {
+    const source = response.response as { data?: unknown } | undefined
+    if (source?.data) return getPaymentErrorMessage(source.data, fallback)
+  }
+  const translated = getPaymentErrorTranslation(response)
+  if (translated) return translated
+  if (response && typeof response === 'object') {
+    const body = response as Record<string, unknown>
+    if (typeof body.data === 'string' && body.data.trim()) {
+      return i18next.t(body.data)
+    }
+    if (
+      typeof body.message === 'string' &&
+      body.message !== 'error' &&
+      body.message !== 'success'
+    ) {
+      return i18next.t(body.message)
+    }
+  }
+  return fallback
+}
+
+export function isOfficialAlipayPayment(paymentType: string): boolean {
+  return paymentType === PAYMENT_TYPES.ALIPAY_OFFICIAL
+}
+
+export function isOfficialAlipayReady(topupInfo: TopupInfo | null): boolean {
+  const rate = Number(topupInfo?.alipay_official_exchange_rate)
+  return (
+    topupInfo?.enable_alipay_official_topup === true &&
+    topupInfo.payment_compliance_confirmed !== false &&
+    Number.isFinite(rate) &&
+    rate > 0 &&
+    topupInfo.pay_methods?.some((method) =>
+      isOfficialAlipayPayment(method.type)
+    ) === true
+  )
+}
+
+export function getEpayMethods(
+  payMethods: PaymentMethod[] = []
+): PaymentMethod[] {
+  return payMethods.filter(
+    (method) =>
+      method?.type &&
+      !['stripe', 'creem', PAYMENT_TYPES.ALIPAY_OFFICIAL].includes(method.type)
+  )
+}
+
+/** Official checkout must never submit signed fields to a configurable gateway. */
+export function isOfficialAlipayGateway(url: unknown): url is string {
+  return (
+    url === 'https://openapi.alipay.com/gateway.do' ||
+    url === 'https://openapi-sandbox.dl.alipaydev.com/gateway.do'
+  )
+}
+
+export function isOfficialAlipayRedirect(response: unknown): response is {
+  message: 'success'
+  url: string
+  data: Record<string, string>
+} {
+  if (!response || typeof response !== 'object') return false
+  const body = response as Record<string, unknown>
+  return (
+    body.message === 'success' &&
+    isOfficialAlipayGateway(body.url) &&
+    !!body.data &&
+    typeof body.data === 'object' &&
+    !Array.isArray(body.data) &&
+    Object.keys(body.data).length > 0 &&
+    Object.values(body.data).every((value) => typeof value === 'string')
+  )
+}
+
+/** Display estimate only; the server creates and settles the authoritative amount. */
+export function getOfficialAlipayCnyAmount(
+  usd: number,
+  rate: string | undefined
+): string | null {
+  const exchangeRate = Number(rate)
+  const amount = usd * exchangeRate
+  if (
+    !Number.isFinite(usd) ||
+    usd <= 0 ||
+    !Number.isFinite(exchangeRate) ||
+    exchangeRate <= 0 ||
+    !Number.isFinite(amount)
+  ) {
+    return null
+  }
+  const rounded = Math.round(Number((amount * 100).toPrecision(15))) / 100
+  return Number.isFinite(rounded) ? rounded.toFixed(2) : null
 }
 
 /**
@@ -147,7 +248,11 @@ export function getDefaultPaymentType(topupInfo: TopupInfo | null): string {
 
   // Return first available payment method or default
   if (topupInfo.pay_methods?.length > 0) {
-    return topupInfo.pay_methods[0].type
+    const method = topupInfo.pay_methods.find(
+      (item) =>
+        !isOfficialAlipayPayment(item.type) || isOfficialAlipayReady(topupInfo)
+    )
+    if (method) return method.type
   }
 
   if (topupInfo.enable_stripe_topup) {
@@ -173,23 +278,27 @@ export function getMinTopupAmount(topupInfo: TopupInfo | null): number {
     return DEFAULT_MIN_TOPUP
   }
 
-  if (topupInfo.enable_online_topup) {
-    return topupInfo.min_topup
+  const minimums: number[] = []
+  if (topupInfo.enable_online_topup || isOfficialAlipayReady(topupInfo)) {
+    minimums.push(Number(topupInfo.min_topup))
   }
-
   if (topupInfo.enable_stripe_topup) {
-    return topupInfo.stripe_min_topup
+    minimums.push(Number(topupInfo.stripe_min_topup))
   }
-
   if (topupInfo.enable_waffo_topup) {
-    return topupInfo.waffo_min_topup || DEFAULT_MIN_TOPUP
+    minimums.push(Number(topupInfo.waffo_min_topup ?? DEFAULT_MIN_TOPUP))
   }
-
   if (topupInfo.enable_waffo_pancake_topup) {
-    return topupInfo.waffo_pancake_min_topup || DEFAULT_MIN_TOPUP
+    minimums.push(
+      Number(topupInfo.waffo_pancake_min_topup ?? DEFAULT_MIN_TOPUP)
+    )
   }
-
-  return DEFAULT_MIN_TOPUP
+  const validMinimums = minimums.filter(
+    (value) => Number.isFinite(value) && value > 0
+  )
+  return validMinimums.length > 0
+    ? Math.min(...validMinimums)
+    : DEFAULT_MIN_TOPUP
 }
 
 /**
