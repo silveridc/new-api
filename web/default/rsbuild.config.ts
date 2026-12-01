@@ -66,6 +66,11 @@ export default defineConfig(({ envMode }) => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
+        // v6 exports SVG variants, but not the directory used by dynamic contexts.
+        '@lobehub/icons/es': path.resolve(
+          __dirname,
+          'node_modules/@lobehub/icons/es'
+        ),
       },
     },
     html: {

@@ -215,6 +215,9 @@ async function mount(view: 'table' | 'card' = 'card', enabled = true) {
     </QueryClientProvider>
   )
   await screen.findByRole('button', { name: 'Drag mode' })
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled()
+  )
   if (enabled) {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Drag mode' })).toBeEnabled()

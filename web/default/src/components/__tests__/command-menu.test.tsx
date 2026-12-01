@@ -28,6 +28,7 @@ import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 
 import { SearchProvider } from '@/context/search-provider'
+import type { AdminPermissionMatrix } from '@/lib/admin-permissions'
 import { ROLE } from '@/lib/roles'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
@@ -73,8 +74,17 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-async function searchEntriesFor(role: number, sidebarModulesAdmin = '') {
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'alice', role })
+async function searchEntriesFor(
+  role: number,
+  sidebarModulesAdmin = '',
+  adminPermissions: AdminPermissionMatrix = {}
+) {
+  useAuthStore.getState().auth.setUser({
+    id: 1,
+    username: 'alice',
+    role,
+    permissions: { admin_permissions: adminPermissions },
+  })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -115,13 +125,27 @@ test('regular users only find their own console pages in search', async () => {
   }
 })
 
-test('admins find admin pages in search but not super admin pages', async () => {
-  const entries = await searchEntriesFor(ROLE.ADMIN)
+test('admins with read grants find admin pages in search but not super admin pages', async () => {
+  const entries = await searchEntriesFor(ROLE.ADMIN, '', {
+    channel: { read: true },
+    model: { read: true },
+    user: { read: true },
+    redemption: { read: true },
+  })
 
   expect(entries).toEqual(expect.arrayContaining(adminEntries))
   for (const entry of superAdminEntries) {
     expect(entries).not.toContain(entry)
   }
+})
+
+test('admins without read grants cannot find management pages in search', async () => {
+  const entries = await searchEntriesFor(ROLE.ADMIN)
+
+  for (const entry of [...adminEntries, ...superAdminEntries]) {
+    expect(entries).not.toContain(entry)
+  }
+  expect(entries).toContain('Profile')
 })
 
 test('super admins find Request processing right after Plugins', async () => {
