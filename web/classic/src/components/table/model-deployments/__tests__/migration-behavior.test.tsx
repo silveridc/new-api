@@ -95,7 +95,9 @@ describe('Classic deployment migration compatibility', () => {
     fireEvent.click(location);
     fireEvent.click(await screen.findByText('Test region', { exact: true }));
     await screen.findByText('1.0000 USDC');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'confirm' }));
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: i18n.t('创建') }),
+    );
 
     await waitFor(() =>
       expect(transport.post).toHaveBeenCalledWith(

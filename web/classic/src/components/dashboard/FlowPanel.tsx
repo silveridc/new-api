@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -100,7 +100,6 @@ function buildSankeySpec(
       },
     ],
     categoryField: 'name',
-    nameKey: 'name',
     sourceField: 'source',
     targetField: 'target',
     valueField: 'value',

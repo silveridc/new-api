@@ -664,6 +664,7 @@ export const useDashboardCharts = (
         data: [{ id: 'userRankData', values: userRankValues }],
         title: {
           ...prev.title,
+          subtextType: 'text',
           subtext: `${t('总计')}：${renderQuota(totalUserQuota, 2)}`,
         },
       }));
@@ -680,6 +681,7 @@ export const useDashboardCharts = (
         data: [{ id: 'userTrendData', values: userTrendValues }],
         title: {
           ...prev.title,
+          subtextType: 'text',
           subtext: `${t('总计')}：${renderQuota(totalUserQuota, 2)}`,
         },
       }));

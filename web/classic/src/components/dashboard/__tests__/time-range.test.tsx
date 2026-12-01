@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import '@douyinfe/semi-ui/react19-adapter';
 import {
   act,
@@ -100,7 +100,7 @@ void i18n.init({
   lng: 'zh-CN',
   fallbackLng: 'zh-CN',
   resources: { 'zh-CN': { translation: {} } },
-  initImmediate: false,
+  initAsync: false,
 });
 
 const START = 1767225617; // 2026-01-01T00:00:17Z
@@ -229,9 +229,7 @@ function renderDashboard(role = 100, canReadLogs = role >= 10) {
   });
   render(
     <I18nextProvider i18n={i18n}>
-      <MemoryRouter
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
+      <MemoryRouter>
         <RangeDashboard user={user} />
       </MemoryRouter>
     </I18nextProvider>,

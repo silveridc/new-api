@@ -84,11 +84,14 @@ describe('Token key format', () => {
       await screen.findByPlaceholderText('请输入名称'),
       'hex-key',
     );
-    await user.click(screen.getByText('Letters and digits'));
+    const charset = screen.getByRole('combobox', {
+      name: 'Random character set',
+    });
+    await user.click(charset);
     await user.click(await screen.findByText('Hexadecimal (0-9, a-f)'));
     expect(transport.post).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(screen.queryByText('Letters and digits')).not.toBeInTheDocument(),
+      expect(charset).toHaveTextContent('Hexadecimal (0-9, a-f)'),
     );
     await user.click(screen.getByRole('button', { name: /提交/ }));
     await waitFor(() => expect(transport.post).toHaveBeenCalled());

@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
 import { Card, Tag, Timeline, Empty } from '@douyinfe/semi-ui';
 import { Bell } from 'lucide-react';
 import { marked } from 'marked';
@@ -103,7 +102,7 @@ const AnnouncementsPanel = ({
             {announcementData.map((item, idx) => {
               const htmlExtra =
                 typeof item.extra === 'string' && item.extra
-                  ? marked.parse(item.extra)
+                  ? marked.parse(item.extra, { async: false })
                   : '';
               return (
                 <Timeline.Item
@@ -122,7 +121,9 @@ const AnnouncementsPanel = ({
                   <div>
                     <div
                       dangerouslySetInnerHTML={{
-                        __html: marked.parse(item.content || ''),
+                        __html: marked.parse(item.content || '', {
+                          async: false,
+                        }),
                       }}
                     />
                   </div>

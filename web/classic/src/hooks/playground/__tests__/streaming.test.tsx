@@ -119,7 +119,7 @@ beforeEach(async () => {
     lng: 'en',
     fallbackLng: 'en',
     resources: { en: { translation: {} } },
-    initImmediate: false,
+    initAsync: false,
   });
 });
 

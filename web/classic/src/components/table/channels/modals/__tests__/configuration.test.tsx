@@ -311,7 +311,7 @@ describe('channel editor migration contracts', () => {
     );
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(
-      await within(dialog).findByRole('button', { name: 'confirm' }),
+      await within(dialog).findByRole('button', { name: i18n.t('保存') }),
     );
     expect(onSave).toHaveBeenCalledOnce();
     const saved: unknown = JSON.parse(onSave.mock.calls[0][0]);
@@ -352,7 +352,7 @@ describe('channel editor migration contracts', () => {
     );
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(
-      await within(dialog).findByRole('button', { name: 'confirm' }),
+      await within(dialog).findByRole('button', { name: i18n.t('保存') }),
     );
     expect(onSave).toHaveBeenCalledOnce();
     const saved: unknown = JSON.parse(onSave.mock.calls[0][0]);
@@ -616,6 +616,6 @@ describe('channel editor migration contracts', () => {
     expect(
       within(dialog).queryByText('获取剩余额度失败'),
     ).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await userEvent.click(within(dialog).getByText('关闭'));
   });
 });

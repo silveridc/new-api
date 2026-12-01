@@ -135,7 +135,7 @@ function setUserRole(role: number): void {
 
 beforeEach(async () => {
   // Match the entrypoint's official Semi React 19 adapter bootstrap.
-  vi.mocked(window.matchMedia).mockImplementation((query) => ({
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -257,7 +257,7 @@ describe('SystemInfo instance and task controls', () => {
     expect(await screen.findByText('task-history')).toBeVisible();
     const get = vi.mocked(API.get);
 
-    fireEvent.click(screen.getByRole('listitem', { name: 'Page 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
     await waitFor(() =>
       expect(get).toHaveBeenCalledWith('/api/system-task/list', {
         params: { limit: 10, scope: 'history', offset: 10 },
@@ -295,7 +295,7 @@ describe('SystemInfo instance and task controls', () => {
     expect(API.delete).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Stale node');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'confirm' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '确定' }));
 
     await waitFor(() =>
       expect(API.delete).toHaveBeenCalledWith(

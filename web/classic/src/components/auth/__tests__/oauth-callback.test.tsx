@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { StrictMode } from 'react';
+import { StrictMode } from 'react';
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import {
@@ -115,9 +115,7 @@ function renderCallback() {
     <StrictMode>
       <I18nextProvider i18n={i18n}>
         <UserContext.Provider value={[{ user: bundle.user }, vi.fn()]}>
-          <BrowserRouter
-            future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-          >
+          <BrowserRouter>
             <Routes>
               <Route
                 path='/oauth/github'

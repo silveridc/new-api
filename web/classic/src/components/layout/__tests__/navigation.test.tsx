@@ -44,6 +44,11 @@ import { UserContext } from '../../../context/User';
 // external script; it is not part of root navigation or the callback contract.
 vi.mock('react-telegram-login', () => ({ default: () => null }));
 vi.mock('react-telegram-login/src', () => ({ default: () => null }));
+// Chart rendering requires a real canvas and is unrelated to navigation.
+vi.mock('@visactor/react-vchart', () => ({ VChart: () => null }));
+vi.mock('@visactor/vchart-semi-theme', () => ({
+  initVChartSemiTheme: vi.fn(),
+}));
 
 const i18n = createInstance();
 beforeAll(async () => {

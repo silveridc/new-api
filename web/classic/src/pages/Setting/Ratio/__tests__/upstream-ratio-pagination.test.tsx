@@ -84,7 +84,7 @@ test('fetched upstream differences keep Semi default page sizes and changing to 
     name: /Upstream fixture/,
   });
   fireEvent.click(within(channelRow).getByRole('checkbox'));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: i18n.t('确认') }));
   await screen.findByText('fixture-model-01');
   expect(screen.queryByText('fixture-model-11')).not.toBeInTheDocument();
 

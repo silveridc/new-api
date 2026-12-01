@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Banner, Button, Col, Form, Row, Space, Card } from '@douyinfe/semi-ui';
 import { API, showError, showSuccess, timestamp2string } from '../../helpers';
 import { useTranslation } from 'react-i18next';
@@ -88,7 +88,9 @@ const OtherSetting = () => {
   });
   const handleInputChange = (
     value: string,
-    e: ChangeEvent<HTMLInputElement> | MouseEvent<HTMLTextAreaElement>,
+    e:
+      | ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+      | MouseEvent<HTMLDivElement>,
   ) => {
     const name = e.currentTarget.id;
     setInputs((inputs) => ({ ...inputs, [name]: value }));

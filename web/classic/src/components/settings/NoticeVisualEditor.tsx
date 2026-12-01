@@ -73,7 +73,10 @@ export default function NoticeVisualEditor({
 }: NoticeVisualEditorProps) {
   const { t } = useTranslation();
   const [initialHtml] = useState(() =>
-    DOMPurify.sanitize(marked.parse(source), noticeHtmlPolicy),
+    DOMPurify.sanitize(
+      marked.parse(source, { async: false }),
+      noticeHtmlPolicy,
+    ),
   );
   const originalDoc = useRef<
     NonNullable<ReturnType<typeof useEditor>>['state']['doc'] | null

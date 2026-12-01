@@ -102,7 +102,7 @@ const NoticeModal = ({
       const { success, message, data } = readApiBody(res.data);
       if (success && typeof data === 'string') {
         if (data !== '') {
-          const htmlNotice = marked.parse(data);
+          const htmlNotice = marked.parse(data, { async: false });
           setNoticeContent(htmlNotice);
         } else {
           setNoticeContent('');
@@ -183,8 +183,12 @@ const NoticeModal = ({
       <div className='max-h-[55vh] overflow-y-auto pr-2 card-content-scroll'>
         <Timeline mode='left'>
           {processedAnnouncements.map((item, idx) => {
-            const htmlContent = marked.parse(item.content || '');
-            const htmlExtra = item.extra ? marked.parse(item.extra) : '';
+            const htmlContent = marked.parse(item.content || '', {
+              async: false,
+            });
+            const htmlExtra = item.extra
+              ? marked.parse(item.extra, { async: false })
+              : '';
             const timelineType: TimelineItemProps['type'] =
               item.type === 'ongoing' ||
               item.type === 'success' ||

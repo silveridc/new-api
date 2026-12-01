@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import {
   Button,
   Typography,
@@ -91,7 +91,7 @@ const Home = () => {
     if (success && typeof data === 'string') {
       let content = data;
       if (!data.startsWith('https://')) {
-        content = marked.parse(data);
+        content = marked.parse(data, { async: false });
       }
       setHomePageContent(content);
       localStorage.setItem('home_page_content', content);

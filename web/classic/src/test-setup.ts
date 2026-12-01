@@ -51,7 +51,7 @@ function installMatchMedia(): void {
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     writable: true,
-    value: vi.fn<(query: string) => MediaQueryList>((query) => {
+    value: (query: string): MediaQueryList => {
       const events = new EventTarget();
       return {
         matches: false,
@@ -63,7 +63,27 @@ function installMatchMedia(): void {
         removeEventListener: events.removeEventListener.bind(events),
         dispatchEvent: events.dispatchEvent.bind(events),
       };
-    }),
+    },
+  });
+}
+
+// Semi's image preview observes mounted images. jsdom does not implement
+// viewport intersection, so supply only the missing browser boundary.
+function installIntersectionObserver(): void {
+  Object.defineProperty(globalThis, 'IntersectionObserver', {
+    configurable: true,
+    writable: true,
+    value: class implements IntersectionObserver {
+      readonly root = null;
+      readonly rootMargin = '0px';
+      readonly thresholds = [0];
+      observe(_target: Element): void {}
+      unobserve(_target: Element): void {}
+      disconnect(): void {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    },
   });
 }
 
@@ -103,9 +123,11 @@ function installCanvasProbe(): void {
 // Some shared helpers read media queries during module evaluation. Reinstall
 // before each case too: restoreMocks restores vi.fn implementations.
 installMatchMedia();
+installIntersectionObserver();
 installCanvasProbe();
 beforeEach(() => {
   installMatchMedia();
+  installIntersectionObserver();
   installCanvasProbe();
 });
 

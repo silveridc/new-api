@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
 import {
   act,
   fireEvent,
@@ -96,6 +95,7 @@ const choose = async (combobox: HTMLElement, label: string) => {
   const listbox = await screen.findByRole('listbox');
   const option = await within(listbox).findByText(label, { exact: true });
   fireEvent.click(option);
+  await waitFor(() => expect(combobox).toHaveTextContent(label));
 };
 
 const modal = (model: EditingModel = storedModel, visible = true) => (
@@ -179,6 +179,7 @@ describe('Classic 模型请求限制', () => {
 
   it('新建时拒绝空白名单，修剪关键词并只阻止所选协议', async () => {
     render(modal({ model_name: 'new-model' }));
+    await waitFor(() => expect(submit()).toBeEnabled());
     expect(keywords()).toBeDisabled();
     await choose(mode(), i18n.t('白名单'));
     fireEvent.change(keywords(), { target: { value: '  \n  ' } });
