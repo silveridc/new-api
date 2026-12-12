@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/gin-gonic/gin"
@@ -81,27 +80,6 @@ func TestRegistryIndexesSharedEndpointCandidatesForDistinctLegacyProviders(t *te
 	assert.Empty(t, registry.RoutingErrors())
 }
 
-func TestSupportsRegisteredHostProtocols(t *testing.T) {
-	assert.True(t, SupportsHostProtocol("openai_responses"))
-	assert.True(t, SupportsHostProtocol("openai_video"))
-	assert.True(t, SupportsHostProtocol(ProtocolOpenAIImage))
-	assert.False(t, SupportsHostProtocol("plugin_owned_wire"))
-}
-
-func TestLookupHostProtocolOperationExcludesRetrieveWithoutModelField(t *testing.T) {
-	_, _, ok := LookupHostProtocolOperation(http.MethodGet, "/v1/responses/:response_id")
-	assert.False(t, ok)
-	_, _, ok = LookupHostProtocolOperation(http.MethodPost, "/v1/responses")
-	assert.True(t, ok)
-	for _, path := range []string{"/v1/images/generations", "/v1/images/edits"} {
-		protocol, operation, found := LookupHostProtocolOperation(http.MethodPost, path)
-		require.True(t, found, path)
-		assert.Equal(t, ProtocolOpenAIImage, protocol)
-		assert.Equal(t, "model", operation.ModelField)
-		assert.Empty(t, operation.Modes, "the synchronous image protocol has no request modes")
-	}
-}
-
 // The OpenAI Images protocol is claimed in bare-string form, binds both image
 // endpoints for every declared model, and requires the render hook that shapes
 // the synchronous response.
@@ -134,30 +112,6 @@ func TestOpenAIImageProtocolClaimBindsBothEndpointsAndRequiresRender(t *testing.
 	require.ErrorContains(t, err, `missing hook "render"`)
 	_, err = CompilePlugin(routingTestPluginSource("image-modes", 17, `["image-a"]`, `protocols: [{name: "openai_image", supports: ["sync"]}],`, exports), Options{})
 	require.ErrorContains(t, err, "does not define modes")
-}
-
-func TestFileReferenceRoundTripAddressesRepeatedFieldFiles(t *testing.T) {
-	assert.Equal(t, "request_file:image[]", FileReference("image[]", 0))
-	assert.Equal(t, "request_file:image[]#2", FileReference("image[]", 2))
-	for _, tc := range []struct {
-		ref   string
-		field string
-		index int
-		ok    bool
-	}{
-		{"request_file:input_reference", "input_reference", 0, true},
-		{"request_file:image[]#1", "image[]", 1, true},
-		{"request_file:image[]#01", "", 0, false},
-		{"request_file:image[]#-1", "", 0, false},
-		{"request_file:#1", "", 0, false},
-		{"request_file:", "", 0, false},
-		{"image", "", 0, false},
-	} {
-		field, index, ok := ParseFileReference(tc.ref)
-		assert.Equal(t, tc.ok, ok, tc.ref)
-		assert.Equal(t, tc.field, field, tc.ref)
-		assert.Equal(t, tc.index, index, tc.ref)
-	}
 }
 
 func TestPerProtocolModelsNarrowEndpointBindings(t *testing.T) {
@@ -252,246 +206,6 @@ func TestPerProtocolModelsAcceptSharedPluginClaims(t *testing.T) {
 			assert.Same(t, first, generation.PluginsByModel("shared-model")[0])
 		})
 	}
-}
-
-func TestProtocolClaimDecodeAndValidation(t *testing.T) {
-	tests := []struct {
-		name          string
-		models        string
-		metaFields    string
-		exports       string
-		errContains   string
-		wantProtocols []ProtocolClaim
-	}{
-		{
-			name:       "string and object entries mix",
-			models:     `["gpt-5.5", "gpt-5.6"]`,
-			metaFields: `protocols: [{name: "openai_responses", supports: ["stream", "sync", "background"]}, {name: "openai_video", models: ["gpt-5.5"]}],`,
-			exports: `export const protocols = {
-				openai_responses: {
-					decodeRequest: function(ctx) { return ctx; },
-					renderEvents: function() { return {events: [], state: null, done: false}; },
-					renderFinal: function(ctx, task) { return task; }
-				},
-				openai_video: {
-					decodeRequest: function(ctx) { return ctx; },
-					render: function(ctx, task) { return task; }
-				}
-			};
-			export function listArtifacts() { return []; }
-			export function buildContentRequest() { return {}; }`,
-			wantProtocols: []ProtocolClaim{
-				{Name: "openai_responses", Supports: []string{"stream", "sync", "background"}, objectForm: true},
-				{Name: "openai_video", Models: []string{"gpt-5.5"}, objectForm: true},
-			},
-		},
-		{
-			name:          "absent protocols is fine",
-			models:        `["gpt-5.5"]`,
-			wantProtocols: []ProtocolClaim{},
-		},
-		{
-			name:        "object with unknown field",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `protocols: [{name: "openai_responses", models: ["gpt-5.5"], extra: true}],`,
-			errContains: `unknown field "extra"`,
-		},
-		{
-			name:        "model outside meta models",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `protocols: [{name: "openai_responses", models: ["gpt-9.9"], supports: ["stream", "sync", "background"]}],`,
-			errContains: "is not declared in plugin meta models",
-		},
-		{
-			name:        "duplicate models in claim",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `protocols: [{name: "openai_responses", models: ["gpt-5.5", "gpt-5.5"], supports: ["stream", "sync", "background"]}],`,
-			errContains: "models must be unique",
-		},
-		{
-			name:        "blank model in claim",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `protocols: [{name: "openai_responses", models: [" "], supports: ["stream", "sync", "background"]}],`,
-			errContains: "non-empty canonical names",
-		},
-		{
-			name:        "empty models rejected",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `protocols: [{name: "openai_responses", models: []}],`,
-			errContains: "models must contain at least one model",
-		},
-		{
-			name:        "explicit null protocols",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `protocols: null,`,
-			errContains: "must be an array",
-		},
-	}
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			exports := testCase.exports
-			if exports == "" && testCase.errContains != "" {
-				exports = routingProtocolExport("openai_responses")
-			}
-			plugin, err := CompilePlugin(
-				routingTestPluginSource("claim-decode", 0, testCase.models, testCase.metaFields, exports),
-				Options{},
-			)
-			if testCase.errContains != "" {
-				require.ErrorContains(t, err, testCase.errContains)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, testCase.wantProtocols, plugin.Meta.Protocols)
-		})
-	}
-}
-
-func TestRouteModelsDecodeAndValidation(t *testing.T) {
-	routeExports := `export const native = {
-		decodeJob: function(ctx) { return {kind: "submit", model: "gpt-5.5", requestBody: ctx.body.value}; },
-		jobCreated: function(ctx, task) { return task; },
-		jobStatus: function(ctx, task) { return task; }
-	};`
-	tests := []struct {
-		name        string
-		models      string
-		metaFields  string
-		errContains string
-	}{
-		{
-			name:       "submit route with models",
-			models:     `["gpt-5.5", "gpt-5.6"]`,
-			metaFields: `routes: [{method: "POST", path: "/v1/batch", type: "submit", models: ["gpt-5.5"], decode: "decodeJob", render: "jobCreated"}],`,
-		},
-		{
-			name:        "query route rejects models",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `routes: [{method: "GET", path: "/v1/batch/:task_id", type: "query", models: ["gpt-5.5"], render: "jobStatus"}],`,
-			errContains: "must not declare models",
-		},
-		{
-			name:        "model outside meta models",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `routes: [{method: "POST", path: "/v1/batch", type: "submit", models: ["gpt-9.9"], decode: "decodeJob", render: "jobCreated"}],`,
-			errContains: "is not declared in plugin meta models",
-		},
-		{
-			name:        "duplicate models",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `routes: [{method: "POST", path: "/v1/batch", type: "submit", models: ["gpt-5.5", "gpt-5.5"], decode: "decodeJob", render: "jobCreated"}],`,
-			errContains: "models must be unique",
-		},
-		{
-			name:        "blank model entry",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `routes: [{method: "POST", path: "/v1/batch", type: "submit", models: [" "], decode: "decodeJob", render: "jobCreated"}],`,
-			errContains: "non-empty canonical names",
-		},
-		{
-			name:        "empty models rejected",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `routes: [{method: "POST", path: "/v1/batch", type: "submit", models: [], decode: "decodeJob", render: "jobCreated"}],`,
-			errContains: "models must contain at least one model",
-		},
-		{
-			name:        "query route empty models rejected",
-			models:      `["gpt-5.5"]`,
-			metaFields:  `routes: [{method: "GET", path: "/v1/batch/:task_id", type: "query", models: [], render: "jobStatus"}],`,
-			errContains: "models must contain at least one model",
-		},
-	}
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			plugin, err := CompilePlugin(
-				routingTestPluginSource("route-models", 0, testCase.models, testCase.metaFields, routeExports),
-				Options{},
-			)
-			if testCase.errContains != "" {
-				require.ErrorContains(t, err, testCase.errContains)
-				return
-			}
-			require.NoError(t, err)
-			require.Len(t, plugin.Meta.Routes, 1)
-			assert.Equal(t, []string{"gpt-5.5"}, plugin.Meta.Routes[0].Models)
-		})
-	}
-}
-
-func TestRouteRetainResultDecodeAndValidation(t *testing.T) {
-	routeExports := `export const native = {
-		decodeJob: function(ctx) { return {kind: "submit", model: "gpt-5.5", requestBody: ctx.body.value}; },
-		jobCreated: function(ctx, task) { return task; },
-		jobStatus: function(ctx, task) { return task; }
-	};`
-	falseValue := false
-	tests := []struct {
-		name        string
-		metaFields  string
-		want        *bool
-		errContains string
-	}{
-		{
-			name:       "undeclared route retains",
-			metaFields: `routes: [{method: "POST", path: "/v1/batch", type: "submit", decode: "decodeJob", render: "jobCreated"}],`,
-		},
-		{
-			name:       "submit route declines retention",
-			metaFields: `routes: [{method: "POST", path: "/v1/batch", type: "submit", decode: "decodeJob", render: "jobCreated", retainResult: false}],`,
-			want:       &falseValue,
-		},
-		{
-			name:        "query route rejects retainResult",
-			metaFields:  `routes: [{method: "GET", path: "/v1/batch/:task_id", type: "query", render: "jobStatus", retainResult: true}],`,
-			errContains: "must not declare retainResult",
-		},
-		{
-			name:        "non-boolean value",
-			metaFields:  `routes: [{method: "POST", path: "/v1/batch", type: "submit", decode: "decodeJob", render: "jobCreated", retainResult: "no"}],`,
-			errContains: "retainResult must be a boolean",
-		},
-	}
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			plugin, err := CompilePlugin(
-				routingTestPluginSource("route-retain", 0, `["gpt-5.5"]`, testCase.metaFields, routeExports),
-				Options{},
-			)
-			if testCase.errContains != "" {
-				require.ErrorContains(t, err, testCase.errContains)
-				return
-			}
-			require.NoError(t, err)
-			require.Len(t, plugin.Meta.Routes, 1)
-			assert.Equal(t, testCase.want, plugin.Meta.Routes[0].RetainResult)
-		})
-	}
-}
-
-func TestRouteRequestContextKeepsFormAndMultipartValuesAcrossDecoderWrites(t *testing.T) {
-	plugin, err := CompilePlugin(routingTestPluginSource("route-request-writes", 0, `["gpt-5.5"]`, "", `
-export function decodeJob(ctx) {
-	const seen = {
-		prompt: ctx.body.fields.prompt[0],
-		filename: ctx.body.files[0].filename,
-		params: Object.keys(ctx.params).length,
-		query: Object.keys(ctx.query).length
-	};
-	ctx.body.fields.prompt[0] = "mutated";
-	ctx.body.files[0].filename = "mutated.png";
-	return seen;
-}`), Options{})
-	require.NoError(t, err)
-	fields := map[string][]string{"prompt": {"original"}}
-	files := []map[string]any{{"ref": "request_file:image", "filename": "safe.png"}}
-	request := RouteRequestContext{Body: map[string]any{"kind": "multipart", "fields": fields, "files": files}}
-	for range 2 {
-		seen, err := plugin.Engine.Call(context.Background(), "decodeJob", request.JSValue())
-		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"prompt": "original", "filename": "safe.png", "params": int64(0), "query": int64(0)}, seen)
-	}
-	assert.Equal(t, "original", fields["prompt"][0])
-	assert.Equal(t, "safe.png", files[0]["filename"])
 }
 
 func TestRegistryNoOpMutationsKeepCurrentGeneration(t *testing.T) {
@@ -1205,12 +919,6 @@ func TestRoutingGenerationServesDeclaredRoutesAndKeyCopies(t *testing.T) {
 	alphaOnly := NewRegistry()
 	require.NoError(t, alphaOnly.ReplaceOverrides([]*LoadedPlugin{alpha}))
 	require.NoError(t, PreflightRoutingConflict(alphaOnly.Generation(), beta), "a shared route shape is not a conflict")
-}
-
-func TestResolveRouteActionPrefersResolvedAction(t *testing.T) {
-	route := Route{Action: "manifest-action"}
-	assert.Equal(t, "hook-action", ResolveRouteAction(route, "hook-action"))
-	assert.Equal(t, "manifest-action", ResolveRouteAction(route, ""))
 }
 
 func mustCompileRoutingPlugin(t *testing.T, key string, channelType int, models, metaFields, exports string) *LoadedPlugin {
