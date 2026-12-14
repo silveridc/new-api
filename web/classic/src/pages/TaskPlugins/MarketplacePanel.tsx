@@ -15,7 +15,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
 import type { MarketplaceSource } from '../../services/taskPlugins';
 import type {
@@ -348,6 +348,7 @@ const MarketplacePanel = ({ installed, onChanged }: MarketplacePanelProps) => {
         </Typography.Text>
         <div className='flex gap-2'>
           <Button
+            size='small'
             icon={<RefreshCw size={14} />}
             loading={indexLoading}
             disabled={!selectedSource}
@@ -358,6 +359,7 @@ const MarketplacePanel = ({ installed, onChanged }: MarketplacePanelProps) => {
             {t('刷新')}
           </Button>
           <Button
+            size='small'
             icon={<Settings2 size={14} />}
             onClick={() => setSourcesOpen(true)}
           >
@@ -368,6 +370,7 @@ const MarketplacePanel = ({ installed, onChanged }: MarketplacePanelProps) => {
 
       {sources.length > 1 ? (
         <Select
+          size='small'
           style={{ width: 280 }}
           value={selectedSource?.index_url}
           onChange={(value) => {

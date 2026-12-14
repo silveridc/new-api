@@ -15,7 +15,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Banner,
@@ -153,6 +153,7 @@ const TaskPluginsPanel = () => {
             <div className='flex items-center gap-2'>
               <Spin spinning={enabledLoading || mutatingEnabled} size='small' />
               <Switch
+                size='small'
                 checked={enabled}
                 disabled={enabledLoading || mutatingEnabled}
                 onChange={(checked) => {
@@ -180,6 +181,7 @@ const TaskPluginsPanel = () => {
                 }
               >
                 <Button
+                  size='small'
                   theme='borderless'
                   type='tertiary'
                   icon={<CircleHelp size={14} />}
@@ -188,6 +190,7 @@ const TaskPluginsPanel = () => {
               </Tooltip>
               {tab === 'installed' ? (
                 <Button
+                  size='small'
                   theme='solid'
                   type='primary'
                   icon={<Upload size={14} />}

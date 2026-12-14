@@ -394,11 +394,7 @@ const AddEditSubscriptionModal = ({
                     </Col>
 
                     <Col span={12}>
-                      <Form.Switch
-                        field='enabled'
-                        label={t('启用状态')}
-                        size='large'
-                      />
+                      <Form.Switch field='enabled' label={t('启用状态')} />
                     </Col>
                   </Row>
                 </Card>

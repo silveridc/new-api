@@ -630,15 +630,10 @@ const EditModelModal = (props: EditModelModalProps) => {
                       extraText={t(
                         '关闭后，此模型将不会被“同步官方”自动覆盖或创建',
                       )}
-                      size='large'
                     />
                   </Col>
                   <Col span={24}>
-                    <Form.Switch
-                      field='status'
-                      label={t('状态')}
-                      size='large'
-                    />
+                    <Form.Switch field='status' label={t('状态')} />
                   </Col>
                 </Row>
               </Card>

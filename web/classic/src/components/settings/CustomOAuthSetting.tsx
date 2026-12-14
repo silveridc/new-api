@@ -741,7 +741,6 @@ const CustomOAuthSetting = ({ serverAddress }: { serverAddress?: string }) => {
                 <Text type='secondary'>{t('启用供应商')}</Text>
                 <Switch
                   checked={!!formValues.enabled}
-                  size='large'
                   onChange={(checked) =>
                     mergeFormValues({ enabled: !!checked })
                   }

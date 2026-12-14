@@ -15,7 +15,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table';
 import type { TagProps } from '@douyinfe/semi-ui/lib/es/tag';
@@ -251,6 +251,7 @@ const PluginsTable = ({
         render: (_enabled: unknown, record?: InstalledTaskPlugin) =>
           record ? (
             <Switch
+              size='small'
               checked={record.enabled}
               loading={busy}
               aria-label={t('启用插件 {{key}}', { key: record.meta?.key })}
@@ -283,6 +284,7 @@ const PluginsTable = ({
           record ? (
             <div className='flex flex-wrap gap-1'>
               <Button
+                size='small'
                 theme='borderless'
                 type='tertiary'
                 icon={<Eye size={14} />}
@@ -291,6 +293,7 @@ const PluginsTable = ({
                 {t('详情')}
               </Button>
               <Button
+                size='small'
                 theme='borderless'
                 type='tertiary'
                 icon={<History size={14} />}
@@ -299,6 +302,7 @@ const PluginsTable = ({
                 {t('版本')}
               </Button>
               <Button
+                size='small'
                 theme='borderless'
                 type='tertiary'
                 icon={<Play size={14} />}
@@ -307,6 +311,7 @@ const PluginsTable = ({
                 {t('试运行')}
               </Button>
               <Button
+                size='small'
                 theme='borderless'
                 type='tertiary'
                 icon={<Upload size={14} />}
@@ -315,6 +320,7 @@ const PluginsTable = ({
                 {t('上传新版本')}
               </Button>
               <Button
+                size='small'
                 theme='borderless'
                 type='danger'
                 icon={<Trash2 size={14} />}
