@@ -92,7 +92,7 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		}
 	}
 	// egress reads the body as it is sent, after the channel finalized it.
-	if apiErr = requestplugin.Egress(c, info, jsonData); apiErr != nil {
+	if jsonData, apiErr = prepareTextEgress(c, info, convertedRequest, jsonData); apiErr != nil {
 		return nil, nil, nil, apiErr
 	}
 

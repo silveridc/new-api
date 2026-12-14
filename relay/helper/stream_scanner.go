@@ -122,6 +122,13 @@ type StreamScannerOption func(*streamScannerConfig)
 
 type streamScannerConfig struct {
 	isFirstResponse func(data string) bool
+	buffered        bool
+}
+
+// WithBufferedStream keeps the downstream response uncommitted until the
+// caller has validated and assembled a complete JSON response.
+func WithBufferedStream() StreamScannerOption {
+	return func(cfg *streamScannerConfig) { cfg.buffered = true }
 }
 
 // WithFirstResponsePredicate delays info.SetFirstResponseTime until a
@@ -158,6 +165,9 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	ctx, cancel := context.WithCancel(context.Background())
 
 	streamingTimeout := time.Duration(constant.StreamingTimeout) * time.Second
+	if streamingTimeout <= 0 {
+		streamingTimeout = 5 * time.Minute
+	}
 
 	var (
 		stopChan    = make(chan bool, 3) // 增加缓冲区避免阻塞
@@ -177,7 +187,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	}
 
 	generalSettings := operation_setting.GetGeneralSetting()
-	pingEnabled := generalSettings.PingIntervalEnabled && !info.DisablePing
+	pingEnabled := !cfg.buffered && generalSettings.PingIntervalEnabled && !info.DisablePing
 	pingInterval := time.Duration(generalSettings.PingIntervalSeconds) * time.Second
 	if pingInterval <= 0 {
 		pingInterval = DefaultPingInterval
@@ -213,8 +223,10 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	defer cleanup()
 
 	scanner.Split(bufio.ScanLines)
-	copyCodexSSEHeaders(c, resp)
-	SetEventStreamHeaders(c)
+	if !cfg.buffered {
+		copyCodexSSEHeaders(c, resp)
+		SetEventStreamHeaders(c)
+	}
 
 	ctx = context.WithValue(ctx, "stop_chan", stopChan)
 
@@ -307,6 +319,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			wg.Done()
 		}()
 
+		remaining := getScannerBufferSize()
 		for scanner.Scan() {
 			// 检查是否需要停止
 			select {
@@ -318,6 +331,13 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			}
 
 			ticker.Reset(streamingTimeout)
+			if cfg.buffered {
+				remaining -= len(scanner.Bytes()) + 1
+				if remaining < 0 {
+					info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, errors.New("buffered response exceeds stream limit"))
+					return
+				}
+			}
 			data := scanner.Text()
 			logger.LogDebug(c, "stream scanner data: %s", data)
 

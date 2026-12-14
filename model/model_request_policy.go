@@ -17,13 +17,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// ModelRequestPolicy restricts the client's request, before channel protocol
+// ModelRequestPolicy is resolved before channel selection and protocol
 // conversion. An absent policy inherits any matching metadata rule; an explicit
 // empty object clears a policy on that record.
 type ModelRequestPolicy struct {
 	UserAgentMode     string   `json:"user_agent_mode,omitempty"`
 	UserAgentKeywords []string `json:"user_agent_keywords,omitempty"`
 	BlockedProtocols  []string `json:"blocked_protocols,omitempty"`
+	PseudoNonStream   bool     `json:"pseudo_non_stream,omitempty"`
 }
 
 func (policy ModelRequestPolicy) Value() (driver.Value, error) {
@@ -163,16 +164,28 @@ func loadModelRequestPolicies(force bool) (*modelRequestPolicySnapshot, error) {
 	return fresh, nil
 }
 
+type ModelRequestDecision struct {
+	Denial          string
+	PseudoNonStream bool
+}
+
 // CheckModelRequestPolicy returns "user_agent" or "protocol" on denial.
+func CheckModelRequestPolicy(modelName, userAgent, protocol string) (string, error) {
+	decision, err := EvaluateModelRequestPolicy(modelName, userAgent, protocol)
+	return decision.Denial, err
+}
+
+// EvaluateModelRequestPolicy uses one snapshot for access and relay settings.
 // Public model names and their existing routing-normalized forms must all pass,
 // so adding a reasoning modifier cannot bypass the base model's policy.
-func CheckModelRequestPolicy(modelName, userAgent, protocol string) (string, error) {
+func EvaluateModelRequestPolicy(modelName, userAgent, protocol string) (ModelRequestDecision, error) {
+	var decision ModelRequestDecision
 	if modelName == "" {
-		return "", nil
+		return decision, nil
 	}
 	snapshot, err := loadModelRequestPolicies(false)
 	if err != nil {
-		return "", err
+		return decision, err
 	}
 	names := []string{modelName}
 	for _, name := range []string{reasoning.BaseModelName(modelName), ratio_setting.RoutingMatchModelName(modelName)} {
@@ -188,8 +201,9 @@ func CheckModelRequestPolicy(modelName, userAgent, protocol string) (string, err
 			continue
 		}
 		policy := record.RequestPolicy
+		decision.PseudoNonStream = decision.PseudoNonStream || policy.PseudoNonStream
 		if protocol != "" && slices.Contains(policy.BlockedProtocols, protocol) {
-			return "protocol", nil
+			return ModelRequestDecision{Denial: "protocol"}, nil
 		}
 		if policy.UserAgentMode == "" || policy.UserAgentMode == "off" {
 			continue
@@ -198,8 +212,8 @@ func CheckModelRequestPolicy(modelName, userAgent, protocol string) (string, err
 			return strings.Contains(userAgent, strings.ToLower(keyword))
 		})
 		if policy.UserAgentMode == "allowlist" && !matched || policy.UserAgentMode == "denylist" && matched {
-			return "user_agent", nil
+			return ModelRequestDecision{Denial: "user_agent"}, nil
 		}
 	}
-	return "", nil
+	return decision, nil
 }

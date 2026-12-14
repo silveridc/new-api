@@ -34,6 +34,8 @@ import (
 func modelManagementDB(t *testing.T, kind, dsn string) *gorm.DB {
 	t.Helper()
 	database, isolatedDSN := newAuditTestDatabase(t, kind, dsn)
+	// InitDB reads and seeds options even when this node does not run migrations.
+	require.NoError(t, database.AutoMigrate(&model.Option{}))
 	previousDB, previousLogDB := model.DB, model.LOG_DB
 	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
 	previousMaster, previousSQLite := common.IsMasterNode, common.SQLitePath
@@ -69,7 +71,7 @@ func modelManagementDB(t *testing.T, kind, dsn string) *gorm.DB {
 	require.NoError(t, model.InitDB())
 	database = model.DB
 	model.LOG_DB = database
-	require.NoError(t, database.AutoMigrate(&model.Model{}, &model.Vendor{}, &model.Channel{}, &model.Ability{}, &model.Option{}, &model.User{}, &model.AuditLog{}))
+	require.NoError(t, database.AutoMigrate(&model.Model{}, &model.Vendor{}, &model.Channel{}, &model.Ability{}, &model.User{}, &model.AuditLog{}, &model.SystemTask{}))
 	for _, value := range restoreRatios {
 		require.NoError(t, value.restore("{}"))
 	}
@@ -175,6 +177,12 @@ func TestModelRequestPolicyDatabaseMatrix(t *testing.T) {
 func testModelRequestPolicyCRUD(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	const name = "policy-crud"
+	modelRevision := func() int64 {
+		t.Helper()
+		revisions, err := model.GetLatestSyncRevisions()
+		require.NoError(t, err)
+		return revisions[model.SyncTopicModels]
+	}
 	request := func(handler gin.HandlerFunc, method, path string, body any, wantSuccess bool) model.Model {
 		t.Helper()
 		var result struct {
@@ -193,12 +201,13 @@ func testModelRequestPolicyCRUD(t *testing.T, db *gorm.DB) {
 		return row
 	}
 
-	want := &model.ModelRequestPolicy{UserAgentMode: "denylist", UserAgentKeywords: []string{"client-X"}, BlockedProtocols: []string{"messages"}}
+	want := &model.ModelRequestPolicy{UserAgentMode: "denylist", UserAgentKeywords: []string{"client-X"}, BlockedProtocols: []string{"messages"}, PseudoNonStream: true}
 	created := request(CreateModelMeta, http.MethodPost, "/api/models/", map[string]any{
 		"model_name": name, "status": 1, "sync_official": 1,
-		"request_policy": map[string]any{"user_agent_mode": "denylist", "user_agent_keywords": []string{"  client-X  "}, "blocked_protocols": []string{"messages"}},
+		"request_policy": map[string]any{"user_agent_mode": "denylist", "user_agent_keywords": []string{"  client-X  "}, "blocked_protocols": []string{"messages"}, "pseudo_non_stream": true},
 	}, true)
 	require.Positive(t, created.Id)
+	require.Positive(t, modelRevision(), "creating a model policy must enqueue a sync task")
 	// The fresh schema's second migration must keep a policy saved after the first.
 	require.NoError(t, db.AutoMigrate(&model.Model{}))
 	assert.Equal(t, want, load(created.Id).RequestPolicy)
@@ -239,9 +248,15 @@ func testModelRequestPolicyCRUD(t *testing.T, db *gorm.DB) {
 	reason, err := model.CheckModelRequestPolicy(name, "client-x/1.0", "completions")
 	require.NoError(t, err)
 	assert.Equal(t, "user_agent", reason)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	require.Nil(t, service.CheckModelRequestPolicy(c, name))
+	assert.True(t, common.GetContextKeyBool(c, constant.ContextKeyPseudoNonStream))
 
+	beforeClear := modelRevision()
 	update["request_policy"] = map[string]any{}
 	request(UpdateModelMeta, http.MethodPut, "/api/models/", update, true)
+	require.Greater(t, modelRevision(), beforeClear, "clearing a model policy must enqueue a new sync task")
 	cleared := load(created.Id)
 	require.NotNil(t, cleared.RequestPolicy)
 	assert.Empty(t, cleared.RequestPolicy.BlockedProtocols)
@@ -249,6 +264,8 @@ func testModelRequestPolicyCRUD(t *testing.T, db *gorm.DB) {
 	reason, err = model.CheckModelRequestPolicy(name, "client-x/1.0", "messages")
 	require.NoError(t, err)
 	assert.Empty(t, reason, "an explicit empty policy clears the restrictions immediately")
+	require.Nil(t, service.CheckModelRequestPolicy(c, name))
+	assert.False(t, common.GetContextKeyBool(c, constant.ContextKeyPseudoNonStream))
 }
 
 func testModelRequestPolicyMatching(t *testing.T, db *gorm.DB) {

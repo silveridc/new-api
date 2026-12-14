@@ -74,6 +74,8 @@ type ChannelMeta struct {
 	UpstreamModelName    string
 	IsModelMapped        bool
 	SupportStreamOptions bool // 是否支持流式选项
+	// BufferedStreamFormat is per attempt. IsStream still describes the client.
+	BufferedStreamFormat types.RelayFormat
 }
 
 type TokenCountMeta struct {

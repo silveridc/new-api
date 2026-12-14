@@ -390,6 +390,10 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	if err != nil {
 		return nil, fmt.Errorf("setup request header failed: %w", err)
 	}
+	if info.ChannelMeta != nil && info.BufferedStreamFormat != "" {
+		req = req.WithContext(c.Request.Context())
+		req.Header.Set("Accept", "text/event-stream")
+	}
 	// 在 SetupRequestHeader 之后应用 Header Override，确保用户设置优先级最高
 	// 这样可以覆盖默认的 Authorization header 设置
 	if err = ApplyHeaderOverride(info, c, req); err != nil {
