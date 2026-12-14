@@ -116,7 +116,7 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 // the channel quota gate for this model. It runs after settlement so a failed
 // charge never consumes the operator's upstream budget.
 func recordChannelQuotaUsage(relayInfo *relaycommon.RelayInfo, actualQuota int) {
-	if relayInfo == nil || actualQuota <= 0 || relayInfo.ChannelId <= 0 {
+	if !relayInfo.HasChannelMeta() || actualQuota <= 0 || relayInfo.ChannelId <= 0 {
 		return
 	}
 	modelName := relayInfo.OriginModelName
@@ -126,8 +126,9 @@ func recordChannelQuotaUsage(relayInfo *relaycommon.RelayInfo, actualQuota int) 
 	if modelName == "" {
 		return
 	}
+	channelID := relayInfo.ChannelId
 	amount := float64(actualQuota) / common.QuotaPerUnit
 	gopool.Go(func() {
-		model.AccumulateChannelQuotaUsage(relayInfo.ChannelId, modelName, amount)
+		model.AccumulateChannelQuotaUsage(channelID, modelName, amount)
 	})
 }
