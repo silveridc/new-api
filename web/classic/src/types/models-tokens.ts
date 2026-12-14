@@ -56,12 +56,14 @@ export interface ModelRequestPolicy {
   user_agent_mode?: UserAgentMode;
   user_agent_keywords?: string[];
   blocked_protocols?: BlockedProtocol[];
+  pseudo_non_stream?: boolean;
 }
 
 export interface ModelRequestPolicyFormValues {
   request_policy_mode: RequestPolicyMode;
   request_policy_keywords: string;
   request_policy_blocked_protocols: BlockedProtocol[];
+  request_policy_pseudo_non_stream: boolean;
 }
 
 /** Management metadata (/api/models/), not the public pricing catalog. */

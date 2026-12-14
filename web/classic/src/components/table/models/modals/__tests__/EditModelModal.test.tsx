@@ -80,6 +80,7 @@ const storedModel: ModelMetadataDTO = {
     user_agent_mode: 'denylist',
     user_agent_keywords: ['Desktop'],
     blocked_protocols: ['messages'],
+    pseudo_non_stream: true,
   },
 };
 
@@ -88,6 +89,8 @@ const keywords = () =>
   screen.getByRole('textbox', { name: 'User-Agent keywords (one per line)' });
 const mode = () =>
   screen.getByRole('combobox', { name: 'User-Agent matching mode' });
+const pseudoNonStream = () =>
+  screen.getByRole('switch', { name: 'Pseudo non-streaming' });
 const submit = () => screen.getByRole('button', { name: i18n.t('提交') });
 const choose = async (combobox: HTMLElement, label: string) => {
   fireEvent.click(combobox);
@@ -139,6 +142,9 @@ describe('Classic 模型请求限制', () => {
   it('仅修改目录字段时回填限制但不替换已保存的策略', async () => {
     render(modal());
     await waitFor(() => expect(keywords()).toHaveValue('Desktop'));
+    expect(pseudoNonStream()).toBeChecked();
+    fireEvent.click(pseudoNonStream());
+    fireEvent.click(pseudoNonStream());
     expect(
       screen.getByRole('combobox', { name: 'Blocked request protocols' }),
     ).toHaveTextContent('Messages');
@@ -160,12 +166,30 @@ describe('Classic 模型请求限制', () => {
     expect(payload).not.toHaveProperty('request_policy');
   });
 
+  it('仅关闭伪非流时保留原有 UA 和协议限制', async () => {
+    render(modal());
+    await waitFor(() => expect(submit()).toBeEnabled());
+    fireEvent.click(pseudoNonStream());
+    expect(pseudoNonStream()).not.toBeChecked();
+    fireEvent.click(submit());
+    await waitFor(() => expect(API.put).toHaveBeenCalledOnce());
+    expect(vi.mocked(calls.put).mock.calls[0][1]).toHaveProperty(
+      'request_policy',
+      {
+        user_agent_mode: 'denylist',
+        user_agent_keywords: ['Desktop'],
+        blocked_protocols: ['messages'],
+      },
+    );
+  });
+
   it('清除旧策略时显式提交空对象', async () => {
     render(modal());
     await waitFor(() => expect(submit()).toBeEnabled());
     fireEvent.click(
       screen.getByRole('button', { name: 'Clear model request limits' }),
     );
+    expect(pseudoNonStream()).not.toBeChecked();
     expect(keywords()).toBeDisabled();
     fireEvent.click(submit());
 
@@ -181,6 +205,8 @@ describe('Classic 模型请求限制', () => {
     render(modal({ model_name: 'new-model' }));
     await waitFor(() => expect(submit()).toBeEnabled());
     expect(keywords()).toBeDisabled();
+    expect(pseudoNonStream()).not.toBeChecked();
+    fireEvent.click(pseudoNonStream());
     await choose(mode(), i18n.t('白名单'));
     fireEvent.change(keywords(), { target: { value: '  \n  ' } });
     fireEvent.click(submit());
@@ -210,10 +236,12 @@ describe('Classic 模型请求限制', () => {
       user_agent_mode: 'allowlist',
       user_agent_keywords: ['Desktop', 'Mobile'],
       blocked_protocols: ['messages'],
+      pseudo_non_stream: true,
     });
     expect(payload).not.toHaveProperty('request_policy_mode');
     expect(payload).not.toHaveProperty('request_policy_keywords');
     expect(payload).not.toHaveProperty('request_policy_blocked_protocols');
+    expect(payload).not.toHaveProperty('request_policy_pseudo_non_stream');
   });
 
   it('切换模型后重置旧策略，并忽略迟到的模型响应', async () => {
@@ -239,6 +267,7 @@ describe('Classic 模型请求限制', () => {
     });
     expect(keywords()).toBeDisabled();
     expect(keywords()).toHaveValue('');
+    expect(pseudoNonStream()).not.toBeChecked();
     fireEvent.click(submit());
     await waitFor(() => expect(API.put).toHaveBeenCalledOnce());
     expect(vi.mocked(calls.put).mock.calls[0][1]).toHaveProperty('id', 43);

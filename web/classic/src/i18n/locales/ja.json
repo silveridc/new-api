@@ -3011,6 +3011,8 @@
     "视频Remix": "動画リミックス",
     "视频无法在当前浏览器中播放，这可能是由于：": "The video cannot be played in this browser, possibly because:",
     "禁止的请求协议": "ブロックするリクエストプロトコル",
+    "Pseudo non-streaming": "疑似非ストリーミング",
+    "For non-streaming HTTP requests to Chat Completions, Responses, or Claude Messages, the gateway requests a stream from the upstream provider and returns a single JSON response once complete. Client streaming requests and raw passthrough are unaffected.": "Chat Completions、Responses、Claude Messages への非ストリーミング HTTP リクエストにのみ適用されます。ゲートウェイは上流にストリーミング応答を要求し、受信完了後にまとめて JSON を返します。クライアントのストリーミングリクエストとパススルーモードには影響しません。",
     "禁用": "無効にする",
     "禁用 store 透传": "ストアパススルーを無効にする",
     "禁用2FA失败": "2要素認証の無効化に失敗しました",

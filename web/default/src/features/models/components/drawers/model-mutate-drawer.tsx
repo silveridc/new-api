@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -137,10 +137,15 @@ export function ModelMutateDrawer(props: {
     enabled: props.open,
   })
   const vendors = vendorsQuery.data?.data?.items ?? []
-  const selectedVendor = vendors.find(
-    (vendor) => vendor.id === form.watch('vendor_id')
-  )
-  const userAgentPolicyMode = form.watch('request_policy.user_agent_mode')
+  const [vendorId, userAgentPolicyMode, clearRequestPolicy] = useWatch({
+    control: form.control,
+    name: [
+      'vendor_id',
+      'request_policy.user_agent_mode',
+      'clear_request_policy',
+    ],
+  })
+  const selectedVendor = vendors.find((vendor) => vendor.id === vendorId)
   const userAgentPolicyDescriptions = {
     off: t('Do not restrict requests by User-Agent.'),
     allowlist: t(
@@ -167,25 +172,26 @@ export function ModelMutateDrawer(props: {
   })
   const savedModel = modelQuery.data ?? currentRow
 
-  useEffect(() => {
-    if (!props.open) return
+  const [previous, setPrevious] = useState(props)
+  if (
+    previous.open !== props.open ||
+    previous.initialSection !== props.initialSection ||
+    previous.currentRow?.id !== props.currentRow?.id ||
+    previous.currentRow?.model_name !== props.currentRow?.model_name
+  ) {
+    setPrevious(props)
+    if (!props.open) setCreatedModel(null)
     setSection(props.initialSection ?? 'metadata')
     setPricingVisited(props.initialSection === 'pricing')
     setPricingName('')
     setPricingDirty(false)
     setPendingPricingName(null)
     setCloseConfirm(false)
-  }, [
-    props.open,
-    props.initialSection,
-    props.currentRow?.id,
-    props.currentRow?.model_name,
-  ])
+  }
 
   useEffect(() => {
     if (!props.open) {
       form.reset(MODEL_FORM_DEFAULT_VALUES)
-      setCreatedModel(null)
       loadedKey.current = ''
       return
     }
@@ -375,8 +381,7 @@ export function ModelMutateDrawer(props: {
                             <FormDescription>
                               {t('The unique identifier for this model')}
                               {isEditing &&
-                                form.watch('model_name') !==
-                                  currentRow?.model_name && (
+                                field.value !== currentRow?.model_name && (
                                   <span className='text-warning mt-1 block'>
                                     {t(
                                       'Renaming metadata does not rename channel models or move pricing. Existing prices stay with the original model name.'
@@ -627,7 +632,7 @@ export function ModelMutateDrawer(props: {
                             <FormLabel>{t('User-Agent keywords')}</FormLabel>
                             <FormControl>
                               <TagInput
-                                key={`${currentRow?.id ?? 'new'}-${props.open}-${userAgentPolicyMode}-${form.watch('clear_request_policy')}`}
+                                key={`${currentRow?.id ?? 'new'}-${props.open}-${userAgentPolicyMode}-${clearRequestPolicy}`}
                                 value={field.value ?? []}
                                 onChange={(keywords) => {
                                   field.onChange(keywords)
@@ -680,6 +685,37 @@ export function ModelMutateDrawer(props: {
                               )}
                             </FormDescription>
                             <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name='request_policy.pseudo_non_stream'
+                        render={({ field }) => (
+                          <FormItem className={sideDrawerSwitchItemClassName()}>
+                            <div className='flex flex-col gap-0.5'>
+                              <FormLabel className='text-base'>
+                                {t('Pseudo non-streaming')}
+                              </FormLabel>
+                              <FormDescription>
+                                {t(
+                                  'For non-streaming HTTP requests to Chat Completions, Responses, or Claude Messages, the gateway requests a stream from the upstream provider and returns a single JSON response once complete. Client streaming requests and raw passthrough are unaffected.'
+                                )}
+                              </FormDescription>
+                            </div>
+                            <FormControl>
+                              <Switch
+                                checked={field.value}
+                                disabled={isSubmitting}
+                                onCheckedChange={(checked) => {
+                                  field.onChange(checked)
+                                  form.setValue('clear_request_policy', false, {
+                                    shouldDirty: true,
+                                  })
+                                }}
+                              />
+                            </FormControl>
                           </FormItem>
                         )}
                       />

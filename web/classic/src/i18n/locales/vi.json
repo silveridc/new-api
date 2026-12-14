@@ -3243,6 +3243,8 @@
     "视频Remix": "Remix video",
     "视频无法在当前浏览器中播放，这可能是由于：": "The video cannot be played in this browser, possibly because:",
     "禁止的请求协议": "Giao thức yêu cầu bị chặn",
+    "Pseudo non-streaming": "Giả lập phản hồi không truyền luồng",
+    "For non-streaming HTTP requests to Chat Completions, Responses, or Claude Messages, the gateway requests a stream from the upstream provider and returns a single JSON response once complete. Client streaming requests and raw passthrough are unaffected.": "Chỉ áp dụng cho yêu cầu HTTP không truyền luồng đến Chat Completions, Responses và Claude Messages. Cổng yêu cầu nhà cung cấp trả về một luồng và gửi một phản hồi JSON duy nhất cho máy khách sau khi nhận đủ dữ liệu. Không ảnh hưởng đến yêu cầu truyền luồng của máy khách hoặc chế độ chuyển tiếp nguyên trạng.",
     "禁用": "Vô hiệu hóa",
     "禁用 Passkey": "Vô hiệu hóa Passkey",
     "禁用 store 透传": "Vô hiệu hóa truyền qua store",

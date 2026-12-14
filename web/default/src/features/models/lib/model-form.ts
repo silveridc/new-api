@@ -46,6 +46,7 @@ const modelRequestPolicySchema = z
       error: MODEL_REQUEST_POLICY_VALIDATION_ERRORS[0],
     }),
     user_agent_keywords: z.array(z.string()),
+    pseudo_non_stream: z.boolean().default(false),
     blocked_protocols: z.array(
       z.enum(['completions', 'messages', 'responses'], {
         error: MODEL_REQUEST_POLICY_VALIDATION_ERRORS[3],
@@ -82,6 +83,7 @@ export type ModelRequestPolicyFormValues = {
   user_agent_mode: UserAgentPolicyMode
   user_agent_keywords: string[]
   blocked_protocols: BlockedRequestProtocol[]
+  pseudo_non_stream: boolean
 }
 
 export const MODEL_REQUEST_POLICY_DEFAULT_VALUES: ModelRequestPolicyFormValues =
@@ -89,6 +91,7 @@ export const MODEL_REQUEST_POLICY_DEFAULT_VALUES: ModelRequestPolicyFormValues =
     user_agent_mode: 'off',
     user_agent_keywords: [],
     blocked_protocols: [],
+    pseudo_non_stream: false,
   }
 
 export const modelFormSchema = z.object({
@@ -190,6 +193,7 @@ export function transformModelToFormDefaults(model: Model): ModelFormValues {
               protocol === 'responses'
           )
         : [],
+      pseudo_non_stream: requestPolicy.pseudo_non_stream === true,
     },
     clear_request_policy: false,
   }
@@ -224,6 +228,9 @@ export function transformFormDataToModelPayload(
               .map((keyword) => keyword.trim())
               .filter(Boolean),
             blocked_protocols: formData.request_policy.blocked_protocols,
+            ...(formData.request_policy.pseudo_non_stream && {
+              pseudo_non_stream: true,
+            }),
           } satisfies ModelRequestPolicy),
     }),
   }

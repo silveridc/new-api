@@ -32,6 +32,7 @@ describe('模型请求策略序列化', () => {
       request_policy_mode: 'off',
       request_policy_keywords: '',
       request_policy_blocked_protocols: [],
+      request_policy_pseudo_non_stream: false,
     };
     expect(getModelRequestPolicyFormValues()).toEqual(defaults);
     expect(getModelRequestPolicyFormValues(null)).toEqual(defaults);
@@ -44,11 +45,13 @@ describe('模型请求策略序列化', () => {
         user_agent_mode: 'denylist',
         user_agent_keywords: ['Desktop', 'Mobile'],
         blocked_protocols: ['messages'],
+        pseudo_non_stream: true,
       }),
     ).toEqual({
       request_policy_mode: 'denylist',
       request_policy_keywords: 'Desktop\nMobile',
       request_policy_blocked_protocols: ['messages'],
+      request_policy_pseudo_non_stream: true,
     });
     expect(
       buildModelRequestPolicy('denylist', ' Desktop \n\n Mobile ', [

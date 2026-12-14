@@ -310,6 +310,7 @@ describe('model request policy', () => {
         user_agent_mode: 'off',
         user_agent_keywords: [],
         blocked_protocols: [],
+        pseudo_non_stream: false,
       })
       expect(transformFormDataToModelPayload(values)).not.toHaveProperty(
         'request_policy'
@@ -424,6 +425,11 @@ describe('model request policy', () => {
     )
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('Model Name *'), 'restricted-model')
+    const pseudoNonStream = screen.getByRole('switch', {
+      name: 'Pseudo non-streaming',
+    })
+    expect(pseudoNonStream).not.toBeChecked()
+    await user.click(pseudoNonStream)
     await user.click(screen.getByRole('combobox', { name: 'User-Agent mode' }))
     await user.click(screen.getByRole('option', { name: 'Denylist' }))
     await user.click(screen.getByRole('button', { name: 'Save metadata' }))
@@ -448,6 +454,7 @@ describe('model request policy', () => {
             user_agent_mode: 'denylist',
             user_agent_keywords: ['bot'],
             blocked_protocols: [],
+            pseudo_non_stream: true,
           },
         }),
         { skipBusinessError: true, skipErrorHandler: true }
@@ -461,6 +468,7 @@ describe('model request policy', () => {
       user_agent_mode: 'allowlist',
       user_agent_keywords: ['custom-agent'],
       blocked_protocols: ['completions', 'messages', 'responses'],
+      pseudo_non_stream: true,
     }
     vi.spyOn(api, 'get').mockImplementation(async (url) => {
       if (url === '/api/models/7') {
@@ -490,6 +498,12 @@ describe('model request policy', () => {
       name: 'User-Agent mode',
     })
     await waitFor(() => expect(mode).toHaveTextContent('Allowlist'))
+    const pseudoNonStream = screen.getByRole('switch', {
+      name: 'Pseudo non-streaming',
+    })
+    expect(pseudoNonStream).toBeChecked()
+    await user.click(pseudoNonStream)
+    await user.click(pseudoNonStream)
     for (const protocol of ['Chat Completions', 'Messages', 'Responses']) {
       expect(screen.getByText(protocol, { selector: 'span' })).toBeVisible()
     }
@@ -506,6 +520,7 @@ describe('model request policy', () => {
       screen.getByRole('button', { name: 'Clear request policy' })
     )
     expect(mode).toHaveTextContent('Off')
+    expect(pseudoNonStream).not.toBeChecked()
     expect(screen.getByLabelText('User-Agent keywords')).toBeDisabled()
     expect(
       screen.queryByRole('button', { name: 'Remove custom-agent' })
@@ -515,8 +530,71 @@ describe('model request policy', () => {
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save metadata' }))
     await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
-    expect(put.mock.calls[1][1]).toMatchObject({ request_policy: {} })
+    expect(put.mock.calls[1][1]).toHaveProperty('request_policy', {})
     expect(patch).not.toHaveBeenCalled()
+    client.clear()
+  })
+
+  it('keeps UA and protocol limits when disabling pseudo non-streaming', async () => {
+    const limits: ModelRequestPolicy = {
+      user_agent_mode: 'denylist',
+      user_agent_keywords: ['bot'],
+      blocked_protocols: ['responses'],
+    }
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      const data =
+        url === '/api/models/7'
+          ? { ...model, request_policy: { ...limits, pseudo_non_stream: true } }
+          : { items: [] }
+      return { data: { success: true, data } }
+    })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const client = renderModelActions(model, 10)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    const toggle = await screen.findByRole('switch', {
+      name: 'Pseudo non-streaming',
+      checked: true,
+    })
+    await user.click(toggle)
+    expect(toggle).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+    await waitFor(() => expect(put).toHaveBeenCalledOnce())
+    expect(put.mock.calls[0][1]).toHaveProperty('request_policy', limits)
+    client.clear()
+  })
+
+  it('saves pseudo non-streaming alone when enabled after clearing limits', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      const data =
+        url === '/api/models/7'
+          ? { ...model, request_policy: { blocked_protocols: ['responses'] } }
+          : { items: [] }
+      return { data: { success: true, data } }
+    })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const client = renderModelActions(model, 10)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await screen.findByText('Responses', { selector: 'span' })
+    await user.click(
+      screen.getByRole('button', { name: 'Clear request policy' })
+    )
+    await user.click(
+      screen.getByRole('switch', { name: 'Pseudo non-streaming' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Save metadata' }))
+    await waitFor(() => expect(put).toHaveBeenCalledOnce())
+    expect(put.mock.calls[0][1]).toHaveProperty('request_policy', {
+      user_agent_mode: 'off',
+      user_agent_keywords: [],
+      blocked_protocols: [],
+      pseudo_non_stream: true,
+    })
     client.clear()
   })
 

@@ -52,6 +52,7 @@ export function getModelRequestPolicyFormValues(
             typeof protocol === 'string' && BLOCKED_PROTOCOLS.has(protocol),
         )
       : [],
+    request_policy_pseudo_non_stream: policy.pseudo_non_stream === true,
   };
 }
 
@@ -66,6 +67,7 @@ export function buildModelRequestPolicy(
   mode: RequestPolicyMode,
   keywordText: string,
   blockedProtocols?: BlockedProtocol[],
+  pseudoNonStream = false,
 ) {
   const policy: ModelRequestPolicy = {};
   if (mode === 'allowlist' || mode === 'denylist') {
@@ -74,6 +76,9 @@ export function buildModelRequestPolicy(
   }
   if (blockedProtocols?.length) {
     policy.blocked_protocols = blockedProtocols;
+  }
+  if (pseudoNonStream) {
+    policy.pseudo_non_stream = true;
   }
   return policy;
 }

@@ -41,6 +41,7 @@ export interface ModelRequestPolicy {
   user_agent_mode?: UserAgentPolicyMode
   user_agent_keywords?: string[]
   blocked_protocols?: BlockedRequestProtocol[]
+  pseudo_non_stream?: boolean
 }
 
 export interface Model {

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import JSONEditor from '../../../common/ui/JSONEditor';
 import {
   Banner,
@@ -207,6 +207,7 @@ const EditModelModal = (props: EditModelModalProps) => {
             policyValues.request_policy_mode,
             policyValues.request_policy_keywords,
             policyValues.request_policy_blocked_protocols,
+            policyValues.request_policy_pseudo_non_stream,
           ),
         );
         formApi?.setValues({
@@ -243,10 +244,15 @@ const EditModelModal = (props: EditModelModalProps) => {
       'request_policy_blocked_protocols',
       defaults.request_policy_blocked_protocols,
     );
+    formApi?.setValue(
+      'request_policy_pseudo_non_stream',
+      defaults.request_policy_pseudo_non_stream,
+    );
     for (const field of [
       'request_policy_mode',
       'request_policy_keywords',
       'request_policy_blocked_protocols',
+      'request_policy_pseudo_non_stream',
     ] as const)
       formApi?.setError(field, undefined);
     clearPolicyRef.current = true;
@@ -259,12 +265,14 @@ const EditModelModal = (props: EditModelModalProps) => {
       request_policy_mode: mode,
       request_policy_keywords: keywordText,
       request_policy_blocked_protocols: blockedProtocols,
+      request_policy_pseudo_non_stream: pseudoNonStream,
       ...modelValues
     } = values;
     const requestPolicy = buildModelRequestPolicy(
       mode,
       keywordText,
       blockedProtocols,
+      pseudoNonStream,
     );
     const updatePolicy =
       clearPolicyRef.current ||
@@ -694,6 +702,14 @@ const EditModelModal = (props: EditModelModalProps) => {
                   showClear
                   style={{ width: '100%' }}
                   extraText={t('仅拒绝选中的入口协议，其他协议不受此项限制。')}
+                />
+                <Form.Switch
+                  field='request_policy_pseudo_non_stream'
+                  label={t('Pseudo non-streaming')}
+                  aria-label={t('Pseudo non-streaming')}
+                  extraText={t(
+                    'For non-streaming HTTP requests to Chat Completions, Responses, or Claude Messages, the gateway requests a stream from the upstream provider and returns a single JSON response once complete. Client streaming requests and raw passthrough are unaffected.',
+                  )}
                 />
                 <Button
                   htmlType='button'

@@ -3446,6 +3446,8 @@
     "视频Remix": "Video remix",
     "视频无法在当前浏览器中播放，这可能是由于：": "The video cannot be played in this browser, possibly because:",
     "禁止的请求协议": "Blocked request protocols",
+    "Pseudo non-streaming": "Pseudo non-streaming",
+    "For non-streaming HTTP requests to Chat Completions, Responses, or Claude Messages, the gateway requests a stream from the upstream provider and returns a single JSON response once complete. Client streaming requests and raw passthrough are unaffected.": "For non-streaming HTTP requests to Chat Completions, Responses, or Claude Messages, the gateway requests a stream from the upstream provider and returns a single JSON response once complete. Client streaming requests and raw passthrough are unaffected.",
     "禁用": "Disable",
     "禁用 store 透传": "Disable store Pass-through",
     "禁用2FA失败": "Failed to disable Two-Factor Authentication",

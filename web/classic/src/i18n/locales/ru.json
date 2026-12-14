@@ -3062,6 +3062,8 @@
     "视频Remix": "Видео ремикс",
     "视频无法在当前浏览器中播放，这可能是由于：": "Видео нельзя воспроизвести в этом браузере, возможные причины:",
     "禁止的请求协议": "Заблокированные протоколы запросов",
+    "Pseudo non-streaming": "Имитация непотокового ответа",
+    "For non-streaming HTTP requests to Chat Completions, Responses, or Claude Messages, the gateway requests a stream from the upstream provider and returns a single JSON response once complete. Client streaming requests and raw passthrough are unaffected.": "Только для непотоковых HTTP-запросов к Chat Completions, Responses и Claude Messages. Шлюз запрашивает поток у провайдера и после его полного получения возвращает клиенту один ответ в формате JSON. Потоковые запросы клиента и режим прямой передачи без изменений не затрагиваются.",
     "禁用": "Отключить",
     "禁用 store 透传": "Отключить сквозную передачу store",
     "禁用2FA失败": "Ошибка отключения 2FA",

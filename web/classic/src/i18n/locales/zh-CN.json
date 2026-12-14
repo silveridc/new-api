@@ -3094,6 +3094,8 @@
     "视频Remix": "视频 Remix",
     "视频无法在当前浏览器中播放，这可能是由于：": "视频无法在当前浏览器中播放，这可能是由于：",
     "禁止的请求协议": "禁止的请求协议",
+    "Pseudo non-streaming": "伪非流",
+    "For non-streaming HTTP requests to Chat Completions, Responses, or Claude Messages, the gateway requests a stream from the upstream provider and returns a single JSON response once complete. Client streaming requests and raw passthrough are unaffected.": "仅适用于 Chat Completions、Responses 和 Claude Messages 的 HTTP 非流式请求。网关向上游请求流式响应，收齐后一次性向客户端返回 JSON。不影响客户端流式请求，原样透传模式下不生效。",
     "禁用": "禁用",
     "禁用 store 透传": "禁用 store 透传",
     "禁用2FA失败": "禁用2FA失败",
