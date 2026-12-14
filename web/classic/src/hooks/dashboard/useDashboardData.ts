@@ -27,8 +27,6 @@ import type {
   DashboardQuotaRow,
   DashboardUserQuotaRow,
   DashboardUptimeGroup,
-  DashboardPieDatum,
-  DashboardLineDatum,
   DashboardTrendData,
   DashboardInputs,
 } from '../../types/dashboard-hooks';
@@ -84,12 +82,6 @@ export const useDashboardData = (
   const [consumeQuota, setConsumeQuota] = useState(0);
   const [consumeTokens, setConsumeTokens] = useState(0);
   const [times, setTimes] = useState(0);
-  const [pieData, setPieData] = useState<DashboardPieDatum[]>([
-    { type: 'null', value: '0' },
-  ]);
-  const [lineData, setLineData] = useState<DashboardLineDatum[]>([]);
-  const [modelColors, setModelColors] = useState<Record<string, string>>({});
-
   // ========== 图表状态 ==========
   const [activeChartTab, setActiveChartTab] = useState('1');
 
@@ -272,7 +264,7 @@ export const useDashboardData = (
       const res = await API.get<ApiResponse<DashboardUserQuotaRow[]>>(url, {
         disableDuplicate: true,
       });
-      if (appliedQueryRef.current !== query) return [];
+      if (appliedQueryRef.current !== query) return;
       const { success, message, data } = res.data;
       if (success) {
         return data || [];
@@ -281,6 +273,7 @@ export const useDashboardData = (
         return [];
       }
     } catch (err) {
+      if (appliedQueryRef.current !== query) return;
       console.error(
         err instanceof Error ? err.message : 'Dashboard request failed',
       );
@@ -354,12 +347,6 @@ export const useDashboardData = (
     setConsumeTokens,
     times,
     setTimes,
-    pieData,
-    setPieData,
-    lineData,
-    setLineData,
-    modelColors,
-    setModelColors,
 
     // 图表状态
     activeChartTab,

@@ -17,33 +17,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
 import { Card, Tabs, TabPane } from '@douyinfe/semi-ui';
 import { PieChart } from 'lucide-react';
-import { VChart } from '@visactor/react-vchart';
+import LazyDashboardChart from './LazyDashboardChart';
 import FlowPanel from './FlowPanel';
 import ModelLatencyPanel from './ModelLatencyPanel';
 import type { ComponentProps } from 'react';
 import type { TFunction } from 'i18next';
-import type { ISpec } from '@visactor/vchart';
-import type {
-  DashboardChartConfig,
-  DashboardQuery,
-} from '../../types/dashboard-hooks';
+import type { DashboardOption } from '../../hooks/dashboard/chart-options';
+import type { DashboardQuery } from '../../types/dashboard-hooks';
 
 interface ChartsPanelProps {
   activeChartTab: string;
   setActiveChartTab: (tab: string) => void;
-  spec_line?: ISpec;
-  spec_model_line?: ISpec;
-  spec_pie?: ISpec;
-  spec_rank_bar?: ISpec;
-  spec_user_rank?: ISpec;
-  spec_user_trend?: ISpec;
+  chart?: DashboardOption;
   isAdminUser: boolean;
   appliedQuery?: DashboardQuery;
   CARD_PROPS: ComponentProps<typeof Card>;
-  CHART_CONFIG: DashboardChartConfig;
   FLEX_CENTER_GAP2?: string;
   hasApiInfoPanel?: boolean;
   t: TFunction;
@@ -52,16 +42,10 @@ interface ChartsPanelProps {
 const ChartsPanel = ({
   activeChartTab,
   setActiveChartTab,
-  spec_line,
-  spec_model_line,
-  spec_pie,
-  spec_rank_bar,
-  spec_user_rank,
-  spec_user_trend,
+  chart,
   isAdminUser,
   appliedQuery,
   CARD_PROPS,
-  CHART_CONFIG,
   FLEX_CENTER_GAP2,
   hasApiInfoPanel,
   t,
@@ -69,7 +53,7 @@ const ChartsPanel = ({
   return (
     <Card
       {...CARD_PROPS}
-      className={`!rounded-2xl ${hasApiInfoPanel ? 'lg:col-span-3' : ''}`}
+      className={`!rounded-2xl min-w-0 ${hasApiInfoPanel ? 'lg:col-span-3' : ''}`}
       title={
         <div className='flex flex-col lg:flex-row lg:items-center lg:justify-between w-full gap-3'>
           <div className={FLEX_CENTER_GAP2}>
@@ -111,23 +95,12 @@ const ChartsPanel = ({
         </div>
       ) : (
         <div className='h-96 p-2'>
-          {activeChartTab === '1' && (
-            <VChart spec={spec_line} options={CHART_CONFIG} />
-          )}
-          {activeChartTab === '2' && (
-            <VChart spec={spec_model_line} options={CHART_CONFIG} />
-          )}
-          {activeChartTab === '3' && (
-            <VChart spec={spec_pie} options={CHART_CONFIG} />
-          )}
-          {activeChartTab === '4' && (
-            <VChart spec={spec_rank_bar} options={CHART_CONFIG} />
-          )}
-          {activeChartTab === '5' && isAdminUser && (
-            <VChart spec={spec_user_rank} options={CHART_CONFIG} />
-          )}
-          {activeChartTab === '6' && isAdminUser && (
-            <VChart spec={spec_user_trend} options={CHART_CONFIG} />
+          {chart && (
+            <LazyDashboardChart
+              key={activeChartTab}
+              option={chart.option}
+              label={chart.label}
+            />
           )}
           {activeChartTab === '8' && (
             <ModelLatencyPanel

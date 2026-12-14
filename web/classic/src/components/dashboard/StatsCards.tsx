@@ -17,32 +17,44 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import { memo } from 'react';
 import { Card, Avatar, Skeleton, Tag } from '@douyinfe/semi-ui';
-import { VChart } from '@visactor/react-vchart';
+import LazyDashboardChart from './LazyDashboardChart';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { ComponentProps } from 'react';
-import type {
-  DashboardStatGroup,
-  DashboardChartConfig,
-} from '../../types/dashboard-hooks';
-import type { getTrendSpec as buildTrendSpec } from '../../helpers/dashboard';
+import type { DashboardStatGroup } from '../../types/dashboard-hooks';
+import type { EChartsOption } from 'echarts';
+
+const Trend = memo(function Trend(props: { data: number[]; color: string }) {
+  const option: EChartsOption = {
+    animation: false,
+    grid: { top: 2, bottom: 2, left: 1, right: 1 },
+    xAxis: { type: 'category', show: false, boundaryGap: false },
+    yAxis: { type: 'value', show: false },
+    series: [
+      {
+        type: 'line',
+        silent: true,
+        showSymbol: false,
+        data: props.data,
+        lineStyle: { width: 2, color: props.color },
+      },
+    ],
+  };
+  return <LazyDashboardChart option={option} />;
+});
 
 interface StatsCardsProps {
   groupedStatsData: DashboardStatGroup[];
   loading: boolean;
-  getTrendSpec: typeof buildTrendSpec;
   CARD_PROPS: ComponentProps<typeof Card>;
-  CHART_CONFIG: DashboardChartConfig;
 }
 
 const StatsCards = ({
   groupedStatsData,
   loading,
-  getTrendSpec,
   CARD_PROPS,
-  CHART_CONFIG,
 }: StatsCardsProps) => {
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -100,7 +112,7 @@ const StatsCards = ({
                       size='large'
                       onClick={(e) => {
                         e.stopPropagation();
-                        navigate('/console/topup');
+                        void navigate('/console/topup');
                       }}
                     >
                       {t('充值')}
@@ -109,10 +121,7 @@ const StatsCards = ({
                     (loading ||
                       (item.trendData && item.trendData.length > 0)) && (
                       <div className='w-24 h-10'>
-                        <VChart
-                          spec={getTrendSpec(item.trendData, item.trendColor)}
-                          options={CHART_CONFIG}
-                        />
+                        <Trend data={item.trendData} color={item.trendColor} />
                       </div>
                     )
                   )}

@@ -28,13 +28,11 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import { IconRefresh } from '@douyinfe/semi-icons';
-import { VChart } from '@visactor/react-vchart';
-import { initVChartSemiTheme } from '@visactor/vchart-semi-theme';
+import LazyDashboardChart from './LazyDashboardChart';
 import { isRoot, renderQuota, showError } from '../../helpers';
 import {
   buildFlowGraph,
   FLOW_STAGES,
-  FLOW_STAGE_COLORS,
   FLOW_STAGE_LABELS,
   getFlowData,
   MIN_FLOW_STAGES,
@@ -45,7 +43,7 @@ import type {
   FlowQuotaData,
   FlowStage,
 } from '../../services/flow';
-import type { ISankeyChartSpec } from '@visactor/vchart';
+import type { EChartsOption } from 'echarts';
 import type { TFunction } from 'i18next';
 import type { DashboardChartPanelProps } from '../../types/dashboard-hooks';
 
@@ -53,122 +51,70 @@ const { Text } = Typography;
 
 const CHART_HEIGHT = 420;
 
-/**
- * VChart sankey 的 datum 会把原始数据嵌套在 datum.datum（数组，按层级），
- * 样式回调需经此包装读取自定义字段。
- */
-function datumSource(value: unknown): Record<string, unknown> {
-  const datum = value !== null && typeof value === 'object' ? { ...value } : {};
-  const nested: unknown = Reflect.get(datum, 'datum');
-  if (Array.isArray(nested)) {
-    const depth = Number(Reflect.get(datum, 'depth')) || 0;
-    const source: unknown = nested[depth] || nested[0] || datum;
-    return source !== null && typeof source === 'object' ? { ...source } : {};
-  }
-  const source = nested || datum;
-  return source !== null && typeof source === 'object' ? { ...source } : {};
-}
-
-/** 桑基图 spec；values 由 buildFlowGraph 产出。 */
-function buildSankeySpec(
+function buildSankeyOption(
   flow: FlowGraph,
   t: TFunction,
-): ISankeyChartSpec | null {
+): EChartsOption | null {
   if (!flow.nodes.length || !flow.links.length) return null;
   const isQuota = flow.metric === 'quota';
+  const names = new Map(flow.nodes.map((node) => [node.key, node.name]));
+  const metric = isQuota ? t('消费') : t('调用次数');
   return {
-    type: 'sankey',
-    data: [
+    animationDuration: 350,
+    tooltip: {
+      trigger: 'item',
+      confine: true,
+      renderMode: 'richText',
+      formatter(params) {
+        const point = Array.isArray(params) ? params[0] : params;
+        const link = flow.links[point.dataIndex];
+        const title =
+          point.dataType === 'edge' && link
+            ? names.get(link.source) + ' → ' + names.get(link.target)
+            : names.get(point.name);
+        const value = Number(point.value);
+        return (
+          title +
+          '\n' +
+          metric +
+          '：' +
+          (isQuota ? renderQuota(value, 6) : value)
+        );
+      },
+    },
+    series: [
       {
-        id: 'flow',
-        values: [
-          {
-            nodes: flow.nodes.map((node) => ({
-              key: node.key,
-              name: node.name,
-              kind: node.kind,
-              value: node.value,
-              color: FLOW_STAGE_COLORS[node.kind],
-            })),
-            links: flow.links.map((link) => ({
-              source: link.source,
-              target: link.target,
-              value: link.value,
-            })),
+        type: 'sankey',
+        left: 6,
+        right: 6,
+        top: 12,
+        bottom: 12,
+        draggable: false,
+        nodeGap: 14,
+        nodeWidth: 16,
+        emphasis: { focus: 'adjacency', lineStyle: { opacity: 0.82 } },
+        lineStyle: { opacity: 0.28 },
+        label: {
+          fontSize: 11,
+          fontWeight: 600,
+          overflow: 'truncate',
+          width: 112,
+          formatter: (point) => names.get(point.name) ?? point.name,
+        },
+        data: flow.nodes.map((node) => ({
+          name: node.key,
+          value: node.value,
+          label: {
+            position: node.kind === flow.stages.at(-1) ? 'left' : 'right',
           },
-        ],
+          itemStyle: { color: node.color, opacity: 0.92 },
+        })),
+        links: flow.links.map((link) => ({
+          ...link,
+          lineStyle: { color: link.linkColor },
+        })),
       },
     ],
-    categoryField: 'name',
-    sourceField: 'source',
-    targetField: 'target',
-    valueField: 'value',
-    nodeKey: 'key',
-    direction: 'horizontal',
-    nodeAlign: 'justify',
-    nodeGap: 14,
-    nodeWidth: 16,
-    minLinkHeight: 2,
-    minNodeHeight: 8,
-    emphasis: {
-      enable: true,
-      trigger: 'hover',
-      effect: 'related',
-    },
-    legends: { visible: false },
-    label: {
-      visible: true,
-      position: 'outside',
-      limit: 220,
-      interactive: false,
-      style: { fontSize: 11, fontWeight: 600 },
-    },
-    title: { visible: false },
-    tooltip: {
-      mark: {
-        title: {
-          value: (datum: { name?: string } | undefined) => datum?.name ?? '',
-        },
-        content: [
-          {
-            key: isQuota ? t('消费') : t('调用次数'),
-            value: (datum: { value?: number } | undefined) =>
-              isQuota
-                ? String(renderQuota(Number(datum?.value) || 0, 6))
-                : String(Number(datum?.value) || 0),
-          },
-        ],
-      },
-    },
-    node: {
-      interactive: true,
-      state: {
-        selected: { fillOpacity: 1, stroke: '#1e293b', lineWidth: 1 },
-        blur: { fillOpacity: 0.14 },
-      },
-      style: {
-        // VChart sankey 的 datum 把原始数据嵌套在 datum.datum[depth]，需包装读取
-        fill: (datum: unknown) => {
-          const color = datumSource(datum).color;
-          return typeof color === 'string' && color ? color : '#475569';
-        },
-        fillOpacity: 0.92,
-      },
-    },
-    link: {
-      state: {
-        selected: { fillOpacity: 0.82 },
-        blur: { fillOpacity: 0.035 },
-      },
-      style: {
-        fill: (datum: unknown) => {
-          const color = datumSource(datum).linkColor;
-          return typeof color === 'string' && color ? color : '#94a3b8';
-        },
-        fillOpacity: 0.28,
-      },
-    },
-    animationAppear: { duration: 600 },
   };
 }
 
@@ -191,11 +137,6 @@ const FlowPanel = ({
   const [hiddenStages, setHiddenStages] = useState<FlowStage[]>([]);
   const [rows, setRows] = useState<FlowQuotaData[]>([]);
   const [loading, setLoading] = useState(false);
-
-  // 初始化 Semi 主题（本组件不经 dashboard 的 useDashboardCharts）
-  useEffect(() => {
-    initVChartSemiTheme({ isWatchingThemeSwitch: true });
-  }, []);
 
   const allStages = FLOW_STAGES[flowRole];
   const stages = useMemo(
@@ -252,7 +193,7 @@ const FlowPanel = ({
     });
   };
 
-  const spec = useMemo(() => buildSankeySpec(flow, t), [flow, t]);
+  const option = useMemo(() => buildSankeyOption(flow, t), [flow, t]);
 
   return (
     <Card
@@ -320,9 +261,11 @@ const FlowPanel = ({
           })}
         </Text>
       </div>
-      <div style={{ height: CHART_HEIGHT }}>
-        {spec ? (
-          <VChart spec={spec} options={{ mode: 'desktop-browser' }} />
+      <div className='overflow-x-auto' style={{ height: CHART_HEIGHT }}>
+        {option ? (
+          <div className='h-full' style={{ minWidth: stages.length * 160 }}>
+            <LazyDashboardChart option={option} label={t('流量分析')} />
+          </div>
         ) : (
           <div
             style={{

@@ -67,28 +67,7 @@ const { originalResizeObserver, originalRangeRect } = vi.hoisted(() => {
   return { originalResizeObserver, originalRangeRect };
 });
 
-vi.mock('@visactor/react-vchart', () => ({
-  // Only replace the canvas renderer; real dashboard components build the data.
-  VChart: (props: {
-    spec?: {
-      type?: string;
-      data?: {
-        values?: { nodes?: { key: string; name: string; value: number }[] }[];
-      }[];
-    };
-  }) => (
-    <div role='img' aria-label={props.spec?.type || 'chart'}>
-      {props.spec?.data?.[0]?.values?.[0]?.nodes?.map((node) => (
-        <span key={node.key}>
-          {node.name}: {node.value}
-        </span>
-      ))}
-    </div>
-  ),
-}));
-vi.mock('@visactor/vchart-semi-theme', () => ({
-  initVChartSemiTheme: vi.fn(),
-}));
+import { getInstanceByDom } from 'echarts/core';
 
 import { API } from '../../../helpers/api';
 import { applyAuthBundle, clearAuth } from '../../../helpers/authSession';
@@ -208,7 +187,6 @@ function RangeDashboard(props: {
         appliedQuery={data.appliedQuery}
         isAdminUser={data.isAdminUser}
         CARD_PROPS={{}}
-        CHART_CONFIG={{}}
         t={data.t}
       />
     </>
@@ -256,6 +234,9 @@ const response = (data: unknown): RequestReply => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(960);
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(420);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('localStorage', window.localStorage);
   vi.stubGlobal('sessionStorage', window.sessionStorage);
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -323,7 +304,7 @@ describe('dashboard applied time range', () => {
   it('uses personal analytics for an administrator without log read permission', async () => {
     renderDashboard(10, false);
     fireEvent.click(screen.getByRole('tab', { name: '流量分析' }));
-    await screen.findByRole('img', { name: 'sankey' });
+    await screen.findByRole('img', { name: '流量分析' });
     await waitFor(() => expect(callsTo('/api/data/flow/self')).toHaveLength(1));
     expect(callsTo('/api/data/flow')).toHaveLength(0);
     expect(
@@ -419,7 +400,7 @@ describe('dashboard applied time range', () => {
   it('applies edited dates on page refresh and reloads both panels when the applied range is unchanged', async () => {
     renderDashboard();
     fireEvent.click(screen.getByRole('tab', { name: '流量分析' }));
-    await screen.findByRole('img', { name: 'sankey' });
+    await screen.findByRole('img', { name: '流量分析' });
     editRange();
     fireEvent.click(screen.getByRole('button', { name: 'Page refresh' }));
     await waitFor(() =>
@@ -504,7 +485,7 @@ describe('dashboard applied time range', () => {
   });
 
   it.each([
-    ['流量分析', '/api/data/flow', [flowRow], 'sankey'],
+    ['流量分析', '/api/data/flow', [flowRow], '流量分析'],
     [
       '模型耗时',
       '/api/data/perf-metrics/summary',
@@ -559,15 +540,24 @@ describe('dashboard applied time range', () => {
   it('preserves stage filtering and count metric when a new global range is applied', async () => {
     renderDashboard();
     fireEvent.click(screen.getByRole('tab', { name: '流量分析' }));
-    const chart = await screen.findByRole('img', { name: 'sankey' });
-    expect(within(chart).getByText('node-a: 1000')).toBeVisible();
+    const chart = await screen.findByRole('img', { name: '流量分析' });
+    const expectNode = (name: string, value: number) => {
+      const series = getInstanceByDom(chart)?.getOption().series;
+      const nodes = Array.isArray(series)
+        ? (series[0] as { data: unknown[] }).data
+        : [];
+      expect(nodes).toContainEqual(expect.objectContaining({ name, value }));
+    };
+    expect(within(chart).getByText('node-a')).toBeVisible();
+    expectNode('node:node-a', 1000);
     fireEvent.click(screen.getByText('节点', { exact: true }));
-    expect(within(chart).queryByText('node-a: 1000')).not.toBeInTheDocument();
+    expect(within(chart).queryByText('node-a')).not.toBeInTheDocument();
     const metricSelect = screen.getByRole('combobox', { name: 'selected' });
     fireEvent.click(metricSelect);
     expect(metricSelect).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(await screen.findByText('按调用次数', { exact: true }));
-    expect(within(chart).getByText('model-a: 2')).toBeVisible();
+    expect(within(chart).getByText('model-a')).toBeVisible();
+    expectNode('model:model-a', 2);
     editRange();
     fireEvent.click(screen.getByRole('button', { name: 'Query' }));
     await waitFor(() =>
@@ -579,8 +569,9 @@ describe('dashboard applied time range', () => {
         },
       }),
     );
-    expect(within(chart).getByText('model-a: 2')).toBeVisible();
-    expect(within(chart).queryByText(/node-a:/)).not.toBeInTheDocument();
+    expect(within(chart).getByText('model-a')).toBeVisible();
+    expectNode('model:model-a', 2);
+    expect(within(chart).queryByText('node-a')).not.toBeInTheDocument();
   });
 
   it('keeps model latency, success rate, TPS and descending model order after querying a new range', async () => {
@@ -732,7 +723,7 @@ describe('dashboard applied time range', () => {
     });
     expect(screen.getByText('当前时间范围内暂无调用数据')).toBeVisible();
     expect(
-      screen.queryByRole('img', { name: 'sankey' }),
+      screen.queryByRole('img', { name: '流量分析' }),
     ).not.toBeInTheDocument();
   });
 });
