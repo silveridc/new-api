@@ -2716,7 +2716,7 @@ const EditChannelModal = (props: Props) => {
             const chatToResponsesField = (
               <Form.Switch
                 field='auto_convert_chat_to_responses'
-                label={t('自动转换 Completions → Responses')}
+                label={t('Responses → Chat Completions / Claude Messages')}
                 checkedText={t('开')}
                 uncheckedText={t('关')}
                 onChange={(value) =>
@@ -2726,7 +2726,7 @@ const EditChannelModal = (props: Props) => {
                   )
                 }
                 extraText={t(
-                  '开启后，该渠道收到的 Chat Completions 与 Claude Messages 请求会自动转换为 Responses 请求发往上游（适用于仅支持 Responses 的上游）',
+                  'Use /v1/responses upstream for Chat Completions (/v1/chat/completions) and Claude Messages (/v1/messages), and convert replies back to the original client format. Requires global and channel request body passthrough to be disabled.',
                 )}
               />
             );

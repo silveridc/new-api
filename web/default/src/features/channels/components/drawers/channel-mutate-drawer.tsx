@@ -2197,10 +2197,12 @@ export function ChannelMutateDrawer({
       render={({ field }) => (
         <FormItem className='flex items-center justify-between px-4 py-3'>
           <div className='space-y-0.5'>
-            <FormLabel>{t('Auto-convert Completions to Responses')}</FormLabel>
+            <FormLabel>
+              {t('Responses → Chat Completions / Claude Messages')}
+            </FormLabel>
             <FormDescription>
               {t(
-                'Convert Chat Completions and Claude Messages requests for this channel to Responses requests upstream. Enable it for upstreams that only serve Responses.'
+                'Use /v1/responses upstream for Chat Completions (/v1/chat/completions) and Claude Messages (/v1/messages), and convert replies back to the original client format. Requires global and channel request body passthrough to be disabled.'
               )}
             </FormDescription>
           </div>

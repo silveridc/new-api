@@ -122,9 +122,9 @@ export function ChannelQuickOptions(props: ChannelQuickOptionsProps) {
   ) {
     options.push({
       key: 'chat-to-responses',
-      label: t('Auto-convert Completions to Responses'),
+      label: t('Responses → Chat Completions / Claude Messages'),
       description: t(
-        'Convert Chat Completions and Claude Messages requests for this channel to Responses requests upstream. Enable it for upstreams that only serve Responses.'
+        'Use /v1/responses upstream for Chat Completions (/v1/chat/completions) and Claude Messages (/v1/messages), and convert replies back to the original client format. Requires global and channel request body passthrough to be disabled.'
       ),
       checked: autoConvert === true,
       onCheckedChange: (value) =>

@@ -1311,7 +1311,7 @@ test('quick options and detailed settings share changes across tabs and save the
     screen.getByRole('switch', { name: 'Allow service_tier passthrough' })
   ).toBeVisible()
   const autoConvert = screen.getByRole('switch', {
-    name: 'Auto-convert Completions to Responses',
+    name: 'Responses → Chat Completions / Claude Messages',
   })
   expect(autoConvert).not.toBeChecked()
   await user.click(autoConvert)
@@ -1388,8 +1388,17 @@ test.each([
     await screen.findByDisplayValue('Existing channel')
     const quick = within(screen.getByRole('group', { name: 'Quick options' }))
     const toggle = quick.getByRole('switch', {
-      name: 'Auto-convert Completions to Responses',
+      name: 'Responses → Chat Completions / Claude Messages',
     })
+    if (layout === 'inline') {
+      expect(
+        screen.getByTitle(/Use \/v1\/responses upstream for Chat Completions/)
+      ).toBeVisible()
+    } else {
+      expect(toggle).toHaveAccessibleDescription(
+        /Chat Completions.*Claude Messages.*Requires global and channel request body passthrough to be disabled/
+      )
+    }
     expect(toggle).not.toBeChecked()
     await user.click(toggle)
     expect(toggle).toBeChecked()
@@ -1409,20 +1418,22 @@ test.each([
     expect(
       within(screen.getByRole('group', { name: 'Quick options' })).getByRole(
         'switch',
-        { name: 'Auto-convert Completions to Responses' }
+        { name: 'Responses → Chat Completions / Claude Messages' }
       )
     ).toBeChecked()
     await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
     const detailed = within(
       screen.getByRole('group', { name: 'Request processing' })
-    ).getByRole('switch', { name: 'Auto-convert Completions to Responses' })
+    ).getByRole('switch', {
+      name: 'Responses → Chat Completions / Claude Messages',
+    })
     expect(detailed).toBeChecked()
     await user.click(detailed)
     await user.click(screen.getByRole('tab', { name: /Connection & Models/ }))
     expect(
       within(screen.getByRole('group', { name: 'Quick options' })).getByRole(
         'switch',
-        { name: 'Auto-convert Completions to Responses' }
+        { name: 'Responses → Chat Completions / Claude Messages' }
       )
     ).not.toBeChecked()
     await user.click(screen.getByRole('button', { name: 'Update Channel' }))
@@ -2396,7 +2407,7 @@ test.each([1, 59, 60])(
       'Detect model updates',
       'Responses WebSocket',
       ...(type === 59 || type === 60
-        ? ['Auto-convert Completions to Responses']
+        ? ['Responses → Chat Completions / Claude Messages']
         : []),
     ]) {
       const toggle = quick.getByRole('switch', { name })

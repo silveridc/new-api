@@ -242,6 +242,8 @@ export const NEW_API_CHANNEL_TYPE = 60;
 // Channel types that support upstream model list fetching in UI.
 export const MODEL_FETCHABLE_CHANNEL_TYPES = new Set([
   1, 64, 4, 14, 34, 17, 26, 27, 24, 47, 25, 20, 23, 31, 40, 42, 48, 43,
+  // New API-compatible gateways use the same /v1/models endpoint.
+  59, 60,
 ]);
 
 export const MODEL_TABLE_PAGE_SIZE = 10;

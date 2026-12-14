@@ -395,27 +395,38 @@ func TestFetchModelsUsesSharedChannelFetchBehavior(t *testing.T) {
 	require.JSONEq(t, `{"success":true,"message":"","data":["claude-sonnet"]}`, recorder.Body.String())
 }
 
-func TestFetchNewAPIModelsUsesOpenAIContract(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/v1/models", r.URL.Path)
-		assert.Equal(t, "Bearer new-api-key", r.Header.Get("Authorization"))
-		w.Header().Set("Content-Type", "application/json")
-		_, err := w.Write([]byte(`{"data":[{"id":"gpt-5"},{"id":" gpt-5-mini "}]}`))
-		assert.NoError(t, err)
-	}))
-	t.Cleanup(server.Close)
+func TestFetchModelsUsesOpenAIContractForGatewayChannels(t *testing.T) {
+	for _, testCase := range []struct {
+		name        string
+		channelType int
+		apiKey      string
+	}{
+		{name: "New API", channelType: constant.ChannelTypeNewAPI, apiKey: "new-api-key"},
+		{name: "Sub2API", channelType: constant.ChannelTypeSub2API, apiKey: "sub2api-key"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/v1/models", r.URL.Path)
+				assert.Equal(t, "Bearer "+testCase.apiKey, r.Header.Get("Authorization"))
+				w.Header().Set("Content-Type", "application/json")
+				_, err := w.Write([]byte(`{"data":[{"id":"gpt-5"},{"id":" gpt-5-mini "}]}`))
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(server.Close)
 
-	baseURL := server.URL
-	channel := &model.Channel{
-		Type:    constant.ChannelTypeNewAPI,
-		Key:     "new-api-key",
-		BaseURL: &baseURL,
+			baseURL := server.URL
+			channel := &model.Channel{
+				Type:    testCase.channelType,
+				Key:     testCase.apiKey,
+				BaseURL: &baseURL,
+			}
+
+			models, err := fetchChannelUpstreamModelIDs(channel)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{"gpt-5", "gpt-5-mini"}, models)
+		})
 	}
-
-	models, err := fetchChannelUpstreamModelIDs(channel)
-
-	require.NoError(t, err)
-	require.Equal(t, []string{"gpt-5", "gpt-5-mini"}, models)
 }
 
 func TestNormalizeModelNames(t *testing.T) {

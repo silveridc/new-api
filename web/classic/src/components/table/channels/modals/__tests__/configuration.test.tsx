@@ -17,7 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { act, render, screen, within, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createInstance } from 'i18next';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -84,6 +91,21 @@ function renderChannelEditor(user: Profile | undefined, visible = true) {
         <EditChannelModal
           visible={visible}
           editingChannel={{ id: 12 }}
+          refresh={() => {}}
+          handleClose={() => {}}
+        />
+      </UserContext.Provider>
+    </I18nextProvider>
+  );
+}
+
+function renderNewChannelEditor(user: Profile | undefined) {
+  return (
+    <I18nextProvider i18n={i18n}>
+      <UserContext.Provider value={[{ user }, vi.fn()]}>
+        <EditChannelModal
+          visible
+          editingChannel={{}}
           refresh={() => {}}
           handleClose={() => {}}
         />
@@ -159,6 +181,81 @@ beforeEach(() => {
       ...storedChannel,
       future_wire_field: { enabled: false, zero: 0, missing: null },
     }),
+  );
+});
+
+describe('gateway channel upstream model discovery', () => {
+  it.each([
+    { type: 59, label: 'Sub2API' },
+    { type: 60, label: 'New API' },
+  ])('$label fetches models from a saved channel', async ({ type }) => {
+    const originalGet = transport.get.getMockImplementation();
+    if (!originalGet) throw new Error('Missing transport');
+    transport.get.mockImplementation((config) => {
+      if (config.url === '/api/channel/12') {
+        return Promise.resolve(success({ ...storedChannel, type }));
+      }
+      if (config.url === '/api/channel/fetch_models/12') {
+        return Promise.resolve(success(['upstream-model']));
+      }
+      return originalGet(config);
+    });
+
+    render(renderChannelEditor({ id: 1, role: 10 }));
+    await screen.findByDisplayValue('typed-channel');
+    await userEvent.click(screen.getByRole('button', { name: '获取模型列表' }));
+
+    await waitFor(() =>
+      expect(calls.get).toHaveBeenCalledWith('/api/channel/fetch_models/12', {
+        skipErrorHandler: true,
+      }),
+    );
+    expect(await screen.findByText('选择模型')).toBeVisible();
+    await userEvent.click(await screen.findByText('其他 (1)'));
+    expect(
+      await screen.findByRole('checkbox', { name: 'upstream-model' }),
+    ).toBeVisible();
+  });
+
+  it.each([
+    { type: 59, label: 'Sub2API' },
+    { type: 60, label: 'New API' },
+  ])(
+    '$label fetches models before the channel is saved',
+    async ({ type, label }) => {
+      transport.post.mockResolvedValue(success(['upstream-model']));
+      const user = userEvent.setup();
+
+      render(renderNewChannelEditor({ id: 1, role: 10 }));
+      const channelType = screen.getByRole('combobox', { name: '类型' });
+      await user.click(channelType);
+      await user.click(
+        await screen.findByText(label, { exact: true, selector: 'div' }),
+      );
+      fireEvent.change(screen.getByLabelText('密钥'), {
+        target: { value: 'upstream-key' },
+      });
+      fireEvent.change(screen.getByLabelText('API地址'), {
+        target: { value: 'https://upstream.example' },
+      });
+
+      await user.click(screen.getByRole('button', { name: '获取模型列表' }));
+
+      expect(await screen.findByText('选择模型')).toBeVisible();
+      await user.click(await screen.findByText('其他 (1)'));
+      expect(
+        await screen.findByRole('checkbox', { name: 'upstream-model' }),
+      ).toBeVisible();
+      expect(calls.post).toHaveBeenCalledWith(
+        '/api/channel/fetch_models',
+        {
+          base_url: 'https://upstream.example',
+          type,
+          key: 'upstream-key',
+        },
+        { skipErrorHandler: true },
+      );
+    },
   );
 });
 
@@ -257,8 +354,13 @@ describe('channel editor migration contracts', () => {
       const view = render(renderChannelEditor({ id: 1, role: 10 }));
       await screen.findByDisplayValue('typed-channel');
       const toggle = screen.getByRole('switch', {
-        name: '自动转换 Completions → Responses',
+        name: 'Responses → Chat Completions / Claude Messages',
       });
+      expect(
+        screen.getByText(
+          /Use \/v1\/responses upstream for Chat Completions.*Claude Messages.*Requires global and channel request body passthrough to be disabled/,
+        ),
+      ).toBeVisible();
       expect(toggle).not.toBeChecked();
       await userEvent.click(toggle);
       expect(toggle).toBeChecked();
@@ -276,7 +378,7 @@ describe('channel editor migration contracts', () => {
       render(renderChannelEditor({ id: 1, role: 10 }));
       await screen.findByDisplayValue('typed-channel');
       const reloaded = screen.getByRole('switch', {
-        name: '自动转换 Completions → Responses',
+        name: 'Responses → Chat Completions / Claude Messages',
       });
       expect(reloaded).toBeChecked();
       await userEvent.click(reloaded);
