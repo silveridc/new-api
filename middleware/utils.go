@@ -37,7 +37,13 @@ func abortWithOpenAiMessage(c *gin.Context, statusCode int, message string, code
 	// 就拒绝的请求，过去只写服务端日志，用户与管理员在「错误日志」页看不到。
 	recordPreRelayRejection(c, statusCode, message, codeStr)
 	c.Abort()
-	logger.LogError(c.Request.Context(), common.LogText("user %d | %s", userId, message))
+	logMessage := common.LogText("user %d | %s", userId, message)
+	// Client rejections remain visible locally without becoming Sentry issues.
+	if statusCode >= http.StatusBadRequest && statusCode < http.StatusInternalServerError {
+		logger.LogWarn(c.Request.Context(), logMessage)
+	} else {
+		logger.LogError(c.Request.Context(), logMessage)
+	}
 }
 
 // recordPreRelayRejection 把一次中间件拒绝落成 relay 错误日志。仅在
@@ -72,5 +78,9 @@ func abortWithMidjourneyMessage(c *gin.Context, statusCode int, code int, descri
 		"code":        code,
 	})
 	c.Abort()
-	logger.LogError(c.Request.Context(), description)
+	if statusCode >= http.StatusBadRequest && statusCode < http.StatusInternalServerError {
+		logger.LogWarn(c.Request.Context(), description)
+	} else {
+		logger.LogError(c.Request.Context(), description)
+	}
 }

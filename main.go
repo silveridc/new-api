@@ -358,16 +358,18 @@ func main() {
 
 // zhaoyj add: sentry
 func initSentry() error {
-	dsn := os.Getenv("SENTRY_DSN")
+	dsn, configured := os.LookupEnv("SENTRY_DSN")
+	if !configured {
+		dsn = "http://f0b4c0a13c5e212101a29aac545cdba9@sentry.silveridc.internal/9"
+	}
+	sentryEnabled = false
 	if dsn == "" {
-		common.SysLog("SENTRY_DSN not set, skipping Sentry initialization")
-		sentryEnabled = false
+		common.SysLog("SENTRY_DSN explicitly empty, skipping Sentry initialization")
 		return nil
 	}
-	sentryEnabled = true
 	// 追踪交给 OpenTelemetry（见 pkg/tracing）；sentry-go 只负责错误/panic 上报，
 	// 因此关闭其自带的 transaction 追踪，避免与 OTel 重复上报 HTTP trace。
-	return sentry.Init(sentry.ClientOptions{
+	err := sentry.Init(sentry.ClientOptions{
 		Dsn:            dsn,
 		Release:        "new-api@" + common.Version,
 		EnableTracing:  false,
@@ -378,6 +380,8 @@ func initSentry() error {
 		// registers its recovery.
 		BeforeSend: common.PrepareSentryEvent,
 	})
+	sentryEnabled = err == nil
+	return err
 }
 
 func InjectUmamiAnalytics() {
@@ -439,7 +443,7 @@ func InitResources() error {
 	common.InitEnv()
 
 	// zhaoyj add: Sentry 必须在 InitEnv 读取 .env 之后、数据库初始化之前，
-	// 这样数据库初始化失败（FatalLog）也能上报。空 SENTRY_DSN 保持禁用。
+	// 这样数据库初始化失败（FatalLog）也能上报。未设置 DSN 时使用内置值，显式设空禁用。
 	// defer 只登记“是否启用”，真正的 flush 在 main 退出时执行。
 	if err := initSentry(); err != nil {
 		common.SysError(fmt.Sprintf("Sentry initialization failed: %v", err))

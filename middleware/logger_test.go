@@ -10,10 +10,75 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/getsentry/sentry-go"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRequestRejectionReportsOnlyServerFailuresToSentry(t *testing.T) {
+	previousMode, previousErrorWriter := gin.Mode(), gin.DefaultErrorWriter
+	gin.SetMode(gin.TestMode)
+	t.Cleanup(func() {
+		gin.SetMode(previousMode)
+		gin.DefaultErrorWriter = previousErrorWriter
+	})
+	for _, protocol := range []string{"openai", "midjourney"} {
+		for _, tc := range []struct {
+			status  int
+			message string
+		}{
+			{http.StatusBadRequest, "Invalid request"},
+			{http.StatusUnauthorized, "Invalid token"},
+			{http.StatusForbidden, "Access denied"},
+			{http.StatusRequestEntityTooLarge, "Request body too large"},
+			{http.StatusTooManyRequests, "Rate limit exceeded"},
+			{http.StatusInternalServerError, "Database unavailable"},
+			{http.StatusBadGateway, "Upstream unavailable"},
+		} {
+			t.Run(protocol+"/"+http.StatusText(tc.status), func(t *testing.T) {
+				var output bytes.Buffer
+				gin.DefaultErrorWriter = &output
+				var events []*sentry.Event
+				client, err := sentry.NewClient(sentry.ClientOptions{
+					Dsn: "http://public@127.0.0.1/1",
+					BeforeSend: func(event *sentry.Event, hint *sentry.EventHint) *sentry.Event {
+						events = append(events, common.PrepareSentryEvent(event, hint))
+						return nil // Inspect captured events without sending telemetry.
+					},
+				})
+				require.NoError(t, err)
+				t.Cleanup(client.Close)
+				response := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(response)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+				c.Request = c.Request.WithContext(sentry.SetHubOnContext(c.Request.Context(), sentry.NewHub(client, sentry.NewScope())))
+				c.Set(common.RequestIdKey, "rejection-request")
+				c.Set("id", 0)
+				if protocol == "openai" {
+					abortWithOpenAiMessage(c, tc.status, tc.message)
+					assert.JSONEq(t, `{"error":{"message":"`+tc.message+` (request id: rejection-request)","type":"new_api_error","code":""}}`, response.Body.String())
+				} else {
+					abortWithMidjourneyMessage(c, tc.status, 1, tc.message)
+					assert.JSONEq(t, `{"description":"`+tc.message+`","type":"new_api_error","code":1}`, response.Body.String())
+				}
+				assert.Equal(t, tc.status, response.Code)
+				assert.True(t, c.IsAborted())
+				assert.Contains(t, output.String(), tc.message)
+				if tc.status < http.StatusInternalServerError {
+					assert.Contains(t, output.String(), "[WARN]")
+					assert.Empty(t, events, "expected client rejections must not create Sentry issues")
+				} else {
+					assert.Contains(t, output.String(), "[ERR]")
+					require.Len(t, events, 1)
+					assert.Equal(t, sentry.LevelError, events[0].Level)
+					assert.Equal(t, "log_error", events[0].Tags["source"])
+					assert.Contains(t, events[0].Message, tc.message)
+				}
+			})
+		}
+	}
+}
 
 func TestSetUpLoggerMasksQueryCredentials(t *testing.T) {
 	previousMode, previousWriter := gin.Mode(), gin.DefaultWriter
