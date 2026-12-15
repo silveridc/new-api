@@ -12,7 +12,7 @@
     "@lobehub/icons": "^6.21.0",
     "@lobehub/ui": "^6.27.0",
     "@sentry/react": "^10.78.0",
-    "@tiptap/core": "~3.35.1",
+    "@tiptap/core": "~3.30.5",
     "@tiptap/pm": "~3.35.1",
     "@tiptap/react": "~3.35.1",
     "@tiptap/starter-kit": "~3.35.1",
