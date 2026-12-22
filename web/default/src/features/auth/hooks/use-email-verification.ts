@@ -68,7 +68,11 @@ export function useEmailVerification(options: UseEmailVerificationOptions) {
       )
       if (res?.success) {
         startCountdown()
-        toast.success(i18next.t('If this email is available for registration, we will send a verification code.'))
+        toast.success(
+          i18next.t(
+            'If this email is available for registration, we will send a verification code.'
+          )
+        )
         return true
       }
       handleServerError(

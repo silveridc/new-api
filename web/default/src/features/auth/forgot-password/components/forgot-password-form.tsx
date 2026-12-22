@@ -82,8 +82,7 @@ export function ForgotPasswordForm({
     defaultValues: { email: '' },
   })
   const captchaReady =
-    turnstileReady &&
-    (!isRecaptchaEnabled || Boolean(recaptchaToken))
+    turnstileReady && (!isRecaptchaEnabled || Boolean(recaptchaToken))
 
   async function onSubmit(data: z.infer<typeof forgotPasswordFormSchema>) {
     if (isLoading || isActive) return
@@ -106,7 +105,9 @@ export function ForgotPasswordForm({
       if (res?.success) {
         form.reset()
         startCountdown()
-        toast.success(t('If this email is registered, we will send a password reset link.'))
+        toast.success(
+          t('If this email is registered, we will send a password reset link.')
+        )
       } else {
         handleServerError(
           createServerError(res, t('Failed to send reset email'))

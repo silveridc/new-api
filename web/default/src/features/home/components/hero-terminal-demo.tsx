@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { Children, useState, useEffect, useRef, type ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -343,10 +343,8 @@ function RequestBlock(props: { demo: ApiDemoConfig; transitioning: boolean }) {
         <CodeLine indent={2}>
           <Flag>-d</Flag> <StringText>&apos;{'{'}</StringText>
         </CodeLine>
-        {demo.request.map((line) => (
-          <CodeLine key={line} indent={4}>
-            {renderJsonLine(line)}
-          </CodeLine>
+        {Children.map(demo.request, (line) => (
+          <CodeLine indent={4}>{renderJsonLine(line)}</CodeLine>
         ))}
         <CodeLine indent={2}>
           <StringText>{'}'}&apos;</StringText>
@@ -373,8 +371,8 @@ function ResponseBlock(props: { demo: ApiDemoConfig; transitioning: boolean }) {
           transitioning ? 'opacity-0' : 'opacity-100'
         )}
       >
-        {demo.response.map((line) => (
-          <CodeLine key={line}>{renderResponseLine(line, demo)}</CodeLine>
+        {Children.map(demo.response, (line) => (
+          <CodeLine>{renderResponseLine(line, demo)}</CodeLine>
         ))}
       </div>
     </div>

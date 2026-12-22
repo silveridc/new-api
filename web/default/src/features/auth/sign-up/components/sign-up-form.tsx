@@ -26,11 +26,11 @@ import type { z } from 'zod'
 
 import { Dialog } from '@/components/dialog'
 import { PasswordInput } from '@/components/password-input'
-import { Recaptcha } from '@/components/recaptcha'
 import {
   PasswordConfirmationStatus,
   PasswordStrength,
 } from '@/components/password-strength'
+import { Recaptcha } from '@/components/recaptcha'
 import { Turnstile } from '@/components/turnstile'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -142,8 +142,7 @@ export function SignUpForm({
     true
   const hasWeChatLogin = Boolean(status?.wechat_login)
   const captchaReady =
-    turnstileReady &&
-    (!isRecaptchaEnabled || Boolean(recaptchaToken))
+    turnstileReady && (!isRecaptchaEnabled || Boolean(recaptchaToken))
 
   const wechatQrCodeUrl = useMemo(() => {
     return (
@@ -175,7 +174,14 @@ export function SignUpForm({
   }, [])
 
   async function onSubmit(data: z.infer<typeof registerFormSchema>) {
-    if (!registrationEnabled || !passwordRegisterEnabled || isSendingCode || isLoading) return
+    if (
+      !registrationEnabled ||
+      !passwordRegisterEnabled ||
+      isSendingCode ||
+      isLoading
+    ) {
+      return
+    }
     if (requiresLegalConsent && !agreedToLegal) {
       toast.error(legalConsentErrorMessage)
       return
@@ -230,7 +236,14 @@ export function SignUpForm({
   }
 
   async function handleSendVerificationCode() {
-    if (!registrationEnabled || !passwordRegisterEnabled || isLoading || isSendingCode) return
+    if (
+      !registrationEnabled ||
+      !passwordRegisterEnabled ||
+      isLoading ||
+      isSendingCode
+    ) {
+      return
+    }
     await sendCode(emailValue || '')
   }
 
@@ -432,14 +445,15 @@ export function SignUpForm({
             />
           </div>
         )}
-
       </>
     )
   } else {
     passwordFields = (
       <Alert>
         <AlertDescription>
-          {t('Password registration has been disabled by administrator, please use third-party account verification')}
+          {t(
+            'Password registration has been disabled by administrator, please use third-party account verification'
+          )}
         </AlertDescription>
       </Alert>
     )
@@ -461,19 +475,21 @@ export function SignUpForm({
         />
 
         {/* Submit Button */}
-        {passwordRegisterEnabled && <Button
-          type='submit'
-          className='mt-2 w-full justify-center gap-2'
-          disabled={
-            isLoading ||
-            isSendingCode ||
-            (requiresLegalConsent && !agreedToLegal) ||
-            !captchaReady
-          }
-        >
-          {isLoading ? <Loader2 className='h-4 w-4 animate-spin' /> : null}
-          {t('Create account')}
-        </Button>}
+        {passwordRegisterEnabled && (
+          <Button
+            type='submit'
+            className='mt-2 w-full justify-center gap-2'
+            disabled={
+              isLoading ||
+              isSendingCode ||
+              (requiresLegalConsent && !agreedToLegal) ||
+              !captchaReady
+            }
+          >
+            {isLoading ? <Loader2 className='h-4 w-4 animate-spin' /> : null}
+            {t('Create account')}
+          </Button>
+        )}
 
         {oauthRegisterEnabled && (
           <OAuthProviders

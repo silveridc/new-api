@@ -29,7 +29,12 @@ import { SettingsSwitchField } from '@/features/system-settings/components/setti
 import { ChannelHealthSource } from '@/features/system-settings/request-policies/related-policy-link'
 import { cn } from '@/lib/utils'
 
-import { CHANNEL_TYPE_NEW_API, CHANNEL_TYPE_SUB2API, CHANNEL_TYPE_TASK_PLUGIN, MODEL_FETCHABLE_TYPES } from '../constants'
+import {
+  CHANNEL_TYPE_NEW_API,
+  CHANNEL_TYPE_SUB2API,
+  CHANNEL_TYPE_TASK_PLUGIN,
+  MODEL_FETCHABLE_TYPES,
+} from '../constants'
 import type { ChannelFormValues } from '../lib/channel-form'
 import {
   getHeaderPassthroughState,
@@ -121,13 +126,19 @@ export function ChannelQuickOptions(props: ChannelQuickOptionsProps) {
     )
 
   const options: QuickOption[] = []
-  if (props.channelType === CHANNEL_TYPE_NEW_API || props.channelType === CHANNEL_TYPE_SUB2API) {
+  if (
+    props.channelType === CHANNEL_TYPE_NEW_API ||
+    props.channelType === CHANNEL_TYPE_SUB2API
+  ) {
     options.push({
       key: 'chat-to-responses',
       label: t('Responses → Chat Completions / Claude Messages'),
-      description: t('Use /v1/responses upstream for Chat Completions (/v1/chat/completions) and Claude Messages (/v1/messages), and convert replies back to the original client format. Requires global and channel request body passthrough to be disabled.'),
+      description: t(
+        'Use /v1/responses upstream for Chat Completions (/v1/chat/completions) and Claude Messages (/v1/messages), and convert replies back to the original client format. Requires global and channel request body passthrough to be disabled.'
+      ),
       checked: autoConvert === true,
-      onCheckedChange: (value) => setOption('auto_convert_chat_to_responses', value),
+      onCheckedChange: (value) =>
+        setOption('auto_convert_chat_to_responses', value),
       disabled: sensitiveDisabled,
     })
   }

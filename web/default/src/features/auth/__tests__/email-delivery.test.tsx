@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright (C) 2023-2026 QuantumNous
 
 This program is free software: you can redistribute it and/or modify
@@ -32,8 +32,8 @@ import { api } from '@/lib/api'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
 import { ForgotPassword } from '../forgot-password'
-import { SignUp } from '../sign-up'
 import { UserAuthForm } from '../sign-in/components/user-auth-form'
+import { SignUp } from '../sign-up'
 import type { SystemStatus } from '../types'
 
 async function renderAuthPage(page: typeof SignUp, status: SystemStatus) {
@@ -54,11 +54,242 @@ async function renderAuthPage(page: typeof SignUp, status: SystemStatus) {
 }
 
 function PasswordSignIn() {
-  return <><h2>Sign in</h2><UserAuthForm /></>
+  return (
+    <>
+      <h2>Sign in</h2>
+      <UserAuthForm />
+    </>
+  )
 }
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  localStorage.clear()
+  sessionStorage.clear()
+})
+
+type CaptchaOptions = {
+  callback: (token: string) => void
+  'expired-callback': () => void
+  'error-callback': () => void
+}
+
+function installCaptchas() {
+  const turnstile = vi.fn<
+    (_element: HTMLElement, options: CaptchaOptions) => string
+  >(() => 'widget')
+  const recaptcha = vi.fn<
+    (_element: HTMLElement, options: CaptchaOptions) => number
+  >(() => 1)
+  vi.stubGlobal('turnstile', { render: turnstile, remove: vi.fn() })
+  vi.stubGlobal('grecaptcha', { render: recaptcha, reset: vi.fn() })
+  return { turnstile, recaptcha }
+}
+
+const captchaStatus: SystemStatus = {
+  turnstile_check: true,
+  turnstile_site_key: 'test-turnstile-site',
+  recaptcha_check: true,
+  recaptcha_site_key: 'test-recaptcha-site',
+}
+
+it.each([
+  { page: SignUp, name: 'Send code', path: '/api/verification' },
+  {
+    page: ForgotPassword,
+    name: 'Send reset email',
+    path: '/api/reset_password',
+  },
+])(
+  'consumes both captchas for $path on network failure and waits for fresh verification',
+  async ({ page, name, path }) => {
+    const user = userEvent.setup()
+    const get = vi
+      .spyOn(api, 'get')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ data: { success: true } })
+    const widgets = installCaptchas()
+    await renderAuthPage(page, { ...captchaStatus, email_verification: true })
+    await user.type(
+      screen.getByRole('textbox', { name: /email/i }),
+      'user@example.org'
+    )
+    const send = screen.getByRole('button', { name })
+    act(() => widgets.turnstile.mock.calls[0][1].callback('turnstile-first'))
+    expect(send).toBeDisabled()
+    act(() => widgets.recaptcha.mock.calls[0][1].callback('recaptcha-expired'))
+    expect(send).toBeEnabled()
+    act(() => widgets.recaptcha.mock.calls[0][1]['expired-callback']())
+    expect(send).toBeDisabled()
+    act(() => widgets.recaptcha.mock.calls[0][1].callback('recaptcha-first'))
+    await user.click(send)
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledExactlyOnceWith(path, {
+        params: {
+          email: 'user@example.org',
+          turnstile: 'turnstile-first',
+          recaptcha: 'recaptcha-first',
+        },
+      })
+    )
+    await screen.findByText('offline')
+    expect(send).toBeDisabled()
+    act(() => widgets.turnstile.mock.calls[1][1].callback('turnstile-second'))
+    expect(send).toBeDisabled()
+    act(() => widgets.recaptcha.mock.calls[1][1].callback('recaptcha-second'))
+    await user.click(send)
+    expect(await screen.findByRole('button', { name: /Resend/ })).toBeDisabled()
+    expect(get).toHaveBeenLastCalledWith(path, {
+      params: {
+        email: 'user@example.org',
+        turnstile: 'turnstile-second',
+        recaptcha: 'recaptcha-second',
+      },
+    })
+  }
+)
+
+it('keeps legal consent and both captcha tokens required when registering', async () => {
+  const user = userEvent.setup()
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: false } })
+  const widgets = installCaptchas()
+  await renderAuthPage(SignUp, {
+    ...captchaStatus,
+    user_agreement_enabled: true,
+    privacy_policy_enabled: true,
+  })
+  await user.type(screen.getByRole('textbox', { name: 'Username' }), 'new-user')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'Valid-password-42'
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'Valid-password-42'
+  )
+  act(() => {
+    widgets.turnstile.mock.calls[0][1].callback('registration-turnstile')
+    widgets.recaptcha.mock.calls[0][1].callback('registration-recaptcha')
+  })
+  const submit = screen.getByRole('button', { name: 'Create account' })
+  expect(submit).toBeDisabled()
+  const form = submit.closest('form')
+  expect(form).not.toBeNull()
+  fireEvent.submit(form as HTMLFormElement)
+  await screen.findByText('Please agree to the legal terms first')
+  expect(post).not.toHaveBeenCalled()
+  await user.click(
+    screen.getByRole('checkbox', { name: /I have read and agree/ })
+  )
+  await user.click(submit)
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/user/register',
+      expect.objectContaining({
+        username: 'new-user',
+        turnstile: 'registration-turnstile',
+        recaptcha: 'registration-recaptcha',
+      }),
+      {
+        params: {
+          turnstile: 'registration-turnstile',
+          recaptcha: 'registration-recaptcha',
+        },
+      }
+    )
+  )
+  expect(submit).toBeDisabled()
+})
+
+it('requires fresh captcha tokens after a rejected password sign-in and preserves the legal gate', async () => {
+  const user = userEvent.setup()
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: false } })
+  const widgets = installCaptchas()
+  await renderAuthPage(PasswordSignIn, {
+    ...captchaStatus,
+    user_agreement_enabled: true,
+  })
+  await user.type(
+    screen.getByRole('textbox', { name: 'Username or Email' }),
+    'existing-user'
+  )
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'Existing-password-42'
+  )
+  act(() => {
+    widgets.turnstile.mock.calls[0][1].callback('login-first')
+    widgets.recaptcha.mock.calls[0][1].callback('recaptcha-first')
+  })
+  const submit = screen.getByRole('button', { name: 'Sign in' })
+  await user.click(submit)
+  await screen.findByText('Please agree to the legal terms first')
+  expect(post).not.toHaveBeenCalled()
+  await user.click(
+    screen.getByRole('checkbox', { name: /I have read and agree/ })
+  )
+  await user.click(submit)
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/user/login?turnstile=login-first&recaptcha=recaptcha-first',
+      expect.objectContaining({ username: 'existing-user' }),
+      { skipAuthRefresh: true }
+    )
+  )
+  await screen.findByText('Login failed')
+  await user.click(submit)
+  expect(post).toHaveBeenCalledTimes(1)
+  act(() => {
+    widgets.turnstile.mock.calls[1][1].callback('login-second')
+    widgets.recaptcha.mock.calls[1][1].callback('recaptcha-second')
+  })
+  await user.click(submit)
+  await waitFor(() =>
+    expect(post).toHaveBeenLastCalledWith(
+      '/api/user/login?turnstile=login-second&recaptcha=recaptcha-second',
+      expect.objectContaining({ username: 'existing-user' }),
+      { skipAuthRefresh: true }
+    )
+  )
+})
+
+it('blocks native form submission when password registration is disabled after the form was filled', async () => {
+  const user = userEvent.setup()
+  const post = vi.spyOn(api, 'post')
+  const client = await renderAuthPage(SignUp, {
+    register_enabled: true,
+    password_register_enabled: true,
+  })
+  await user.type(screen.getByRole('textbox', { name: 'Username' }), 'new-user')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'Valid-password-42'
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'Valid-password-42'
+  )
+  const form = screen
+    .getByRole('button', { name: 'Create account' })
+    .closest('form')
+  act(() => {
+    client.setQueryData(STATUS_QUERY_KEY, {
+      register_enabled: true,
+      password_register_enabled: false,
+    })
+  })
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('button', { name: 'Create account' })
+    ).not.toBeInTheDocument()
+  )
+  fireEvent.submit(form as HTMLFormElement)
+  await act(async () => {})
+  expect(post).not.toHaveBeenCalled()
 })
 
 it('hides registration and email delivery when registration is closed', async () => {
@@ -219,7 +450,11 @@ it.each([
     await user.click(send)
     await waitFor(() =>
       expect(get).toHaveBeenCalledWith(path, {
-        params: { email: 'user@example.org', turnstile: 'first', recaptcha: '' },
+        params: {
+          email: 'user@example.org',
+          turnstile: 'first',
+          recaptcha: '',
+        },
       })
     )
     expect(await screen.findByRole('button', { name })).toBeDisabled()
@@ -228,7 +463,11 @@ it.each([
     await user.click(send)
     await waitFor(() =>
       expect(get).toHaveBeenLastCalledWith(path, {
-        params: { email: 'user@example.org', turnstile: 'second', recaptcha: '' },
+        params: {
+          email: 'user@example.org',
+          turnstile: 'second',
+          recaptcha: '',
+        },
       })
     )
   }

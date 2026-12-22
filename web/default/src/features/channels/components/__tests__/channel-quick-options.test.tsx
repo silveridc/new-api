@@ -417,6 +417,46 @@ test('task plugin channels hide both passthrough switches', () => {
   ).toBeInTheDocument()
 })
 
+test.each(['stacked', 'inline'] as const)(
+  'conversion and empty-failure waiver remain independent in %s layout',
+  async (layout) => {
+    const user = userEvent.setup()
+    const saved = vi.fn()
+    render(
+      <QuickOptionsHarness
+        channelType={CHANNEL_TYPE_NEW_API}
+        layout={layout}
+        confirm={() => Promise.resolve(true)}
+        onSave={saved}
+      />
+    )
+    const convert = screen.getByRole('switch', {
+      name: 'Responses → Chat Completions / Claude Messages',
+    })
+    await user.click(convert)
+    const waiver = screen.getByRole('switch', {
+      name: "Don't charge failures without output",
+    })
+    await user.click(waiver)
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'OK, I understand the risk of loss',
+      })
+    )
+    await waitFor(() => expect(waiver).toBeChecked())
+    expect(convert).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(saved).toHaveBeenCalledWith(
+        expect.objectContaining({
+          auto_convert_chat_to_responses: true,
+          no_charge_empty_failure: true,
+        })
+      )
+    )
+  }
+)
+
 describe('responses websocket quick option', () => {
   const WEBSOCKET_SWITCH = { name: 'Responses WebSocket' }
 
