@@ -23,7 +23,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -33,6 +33,7 @@ import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
 import { ForgotPassword } from '../forgot-password'
 import { SignUp } from '../sign-up'
+import { UserAuthForm } from '../sign-in/components/user-auth-form'
 import type { SystemStatus } from '../types'
 
 async function renderAuthPage(page: typeof SignUp, status: SystemStatus) {
@@ -49,6 +50,11 @@ async function renderAuthPage(page: typeof SignUp, status: SystemStatus) {
     </QueryClientProvider>
   )
   await screen.findByRole('heading', { level: 2 })
+  return client
+}
+
+function PasswordSignIn() {
+  return <><h2>Sign in</h2><UserAuthForm /></>
 }
 
 afterEach(() => {
@@ -126,7 +132,7 @@ it('lets existing users request a reset when registration and Turnstile are off'
   expect(await screen.findByRole('button', { name: /Resend/ })).toBeDisabled()
   expect(await screen.findByText(/If this email is registered/)).toBeVisible()
   expect(get).toHaveBeenCalledExactlyOnceWith('/api/reset_password', {
-    params: { email: 'user@example.org', turnstile: '' },
+    params: { email: 'user@example.org', turnstile: '', recaptcha: '' },
   })
 })
 
@@ -213,7 +219,7 @@ it.each([
     await user.click(send)
     await waitFor(() =>
       expect(get).toHaveBeenCalledWith(path, {
-        params: { email: 'user@example.org', turnstile: 'first' },
+        params: { email: 'user@example.org', turnstile: 'first', recaptcha: '' },
       })
     )
     expect(await screen.findByRole('button', { name })).toBeDisabled()
@@ -222,7 +228,7 @@ it.each([
     await user.click(send)
     await waitFor(() =>
       expect(get).toHaveBeenLastCalledWith(path, {
-        params: { email: 'user@example.org', turnstile: 'second' },
+        params: { email: 'user@example.org', turnstile: 'second', recaptcha: '' },
       })
     )
   }
