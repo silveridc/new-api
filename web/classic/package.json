@@ -96,7 +96,7 @@
     "@typescript-eslint/parser": "8.76.0",
     "autoprefixer": "^10.7.1",
     "code-inspector-plugin": "^2.0.9",
-    "eslint": "9.39.5",
+    "eslint": "10.17.0",
     "eslint-plugin-header": "^3.1.1",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
