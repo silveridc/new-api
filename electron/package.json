@@ -28,6 +28,16 @@
     "electron": "42.11.16",
     "electron-builder": "^26.15.3"
   },
+  "overrides": {
+    "app-builder-lib": {
+      "tar@^7.5.7": "8.1.9",
+      "semver@~7.7.3": "7.8.6",
+      "minimatch@^10.2.5": "11.0.13"
+    },
+    "@electron/universal": {
+      "minimatch@^9.0.3": "11.0.13"
+    }
+  },
   "build": {
     "appId": "com.newapi.desktop",
     "productName": "New-API-App",
