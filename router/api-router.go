@@ -51,9 +51,9 @@ func SetApiRouter(router *gin.Engine) {
 		// 放在 CriticalRateLimit 之前：后者与登录/注册共享同一份 IP 预算，被拒时
 		// 只返回空体 429；发信限流先给出带等待秒数的可读提示，且被拒的请求不再
 		// 消耗那份共享预算。
-		apiRouter.GET("/verification", middleware.EmailSendRateLimit("email"), middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), middleware.RecaptchaCheck(), controller.SendEmailVerification)
-		apiRouter.GET("/reset_password", middleware.EmailSendRateLimit("email"), middleware.CriticalRateLimit(), middleware.TurnstileCheck(), middleware.RecaptchaCheck(), controller.SendPasswordResetEmail)
-		apiRouter.POST("/user/reset", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ResetPassword)
+		apiRouter.GET("/verification", middleware.DisableCache(), middleware.EmailSendRateLimit("email"), middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), middleware.RecaptchaCheck(), controller.SendEmailVerification)
+		apiRouter.GET("/reset_password", middleware.DisableCache(), middleware.EmailSendRateLimit("email"), middleware.CriticalRateLimit(), middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), middleware.RecaptchaCheck(), controller.SendPasswordResetEmail)
+		apiRouter.POST("/user/reset", middleware.DisableCache(), middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ResetPassword)
 		// OAuth routes - specific routes must come before :provider wildcard
 		apiRouter.POST("/oauth/state", middleware.CriticalRateLimit(), middleware.DisableCache(), middleware.TryUserAuth(), anonymousRequestBodyLimit, controller.GenerateOAuthCode)
 		apiRouter.POST("/oauth/email/bind/start", middleware.UserAuth(), middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("account-security"), middleware.EmailVerificationRateLimit(), middleware.DisableCache(), controller.EmailBindStart)

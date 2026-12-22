@@ -348,6 +348,7 @@ const SENSITIVE_FORM_FIELDS = [
   'http_protocol',
   'http2_connection_shards',
   'tls_insecure_skip_verify',
+  'no_charge_empty_failure',
   'pass_through_body_enabled',
   'responses_websocket_enabled',
   'auto_convert_chat_to_responses',

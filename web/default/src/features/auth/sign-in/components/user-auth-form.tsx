@@ -81,7 +81,6 @@ export function UserAuthForm({
   useEffect(() => () => passkeyOperation.current?.abort(), [])
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
   const [isWeChatSubmitting, setIsWeChatSubmitting] = useState(false)
-  const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
   const [recaptchaWidgetKey, setRecaptchaWidgetKey] = useState(0)
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
   const loginFailedMessage = t('Login failed')
@@ -100,10 +99,9 @@ export function UserAuthForm({
       false) === true
   const {
     isTurnstileEnabled,
-    turnstileSiteKey,
-    turnstileToken,
-    setTurnstileToken,
-    validateTurnstile,
+    turnstileWidgetKey,
+    turnstileProps,
+    consumeTurnstileToken,
   } = useTurnstile()
   const {
     isRecaptchaEnabled,
@@ -175,14 +173,9 @@ export function UserAuthForm({
       return
     }
 
-    if (!validateTurnstile()) return
     if (!validateRecaptcha()) return
-
-    const submittedTurnstileToken = turnstileToken
-    if (isTurnstileEnabled) {
-      setTurnstileToken('')
-      setTurnstileWidgetKey((current) => current + 1)
-    }
+    const submittedTurnstileToken = consumeTurnstileToken()
+    if (submittedTurnstileToken === null) return
     const submittedRecaptchaToken = recaptchaToken
     if (isRecaptchaEnabled) {
       setRecaptchaToken('')
@@ -425,12 +418,7 @@ export function UserAuthForm({
             {/* Turnstile */}
             {isTurnstileEnabled && (
               <div className='mt-2'>
-                <Turnstile
-                  key={turnstileWidgetKey}
-                  siteKey={turnstileSiteKey}
-                  onVerify={setTurnstileToken}
-                  onExpire={() => setTurnstileToken('')}
-                />
+                <Turnstile key={turnstileWidgetKey} {...turnstileProps} />
               </div>
             )}
 

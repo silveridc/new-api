@@ -29,16 +29,14 @@ import { sendEmailVerification } from '../api'
 import { EMAIL_VERIFICATION_COUNTDOWN } from '../constants'
 
 interface UseEmailVerificationOptions {
-  turnstileToken?: string
-  validateTurnstile?: () => boolean
-  recaptchaToken?: string
-  validateRecaptcha?: () => boolean
+  consumeTurnstileToken: () => string | null
+  consumeRecaptchaToken: () => string | null
 }
 
 /**
  * Hook for managing email verification code sending
  */
-export function useEmailVerification(options?: UseEmailVerificationOptions) {
+export function useEmailVerification(options: UseEmailVerificationOptions) {
   const [isSending, setIsSending] = useState(false)
   const {
     secondsLeft,
@@ -50,29 +48,27 @@ export function useEmailVerification(options?: UseEmailVerificationOptions) {
    * Send verification code to email
    */
   const sendCode = async (email: string) => {
+    if (isSending || isActive) return false
     if (!email) {
       toast.error(i18next.t('Please enter your email first'))
       return false
     }
 
-    // Validate turnstile if validation function is provided
-    if (options?.validateTurnstile && !options.validateTurnstile()) {
-      return false
-    }
-    if (options?.validateRecaptcha && !options.validateRecaptcha()) {
-      return false
-    }
+    const recaptchaToken = options.consumeRecaptchaToken()
+    if (recaptchaToken === null) return false
+    const turnstileToken = options.consumeTurnstileToken()
+    if (turnstileToken === null) return false
 
     setIsSending(true)
     try {
       const res = await sendEmailVerification(
         email,
-        options?.turnstileToken,
-        options?.recaptchaToken
+        turnstileToken,
+        recaptchaToken
       )
       if (res?.success) {
         startCountdown()
-        toast.success(i18next.t('Verification email sent'))
+        toast.success(i18next.t('If this email is available for registration, we will send a verification code.'))
         return true
       }
       handleServerError(

@@ -93,7 +93,8 @@ func ReportChannelAttemptError(c *gin.Context, channelError types.ChannelError, 
 
 // RecordRelayErrorLog preserves the opt-outs used by task and WebSocket paths.
 func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {
-	if c != nil && err != nil && constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {
+	emptyFailure := relayInfo != nil && relayInfo.StreamStatus.EndedWithoutEvent()
+	if c != nil && err != nil && (constant.ErrorLogEnabled || emptyFailure) && types.IsRecordErrorLog(err) {
 		recordRelayErrorLog(c, channelId, err, relayInfo, err.MaskSensitiveErrorWithStatusCode(common.UpstreamAddresses(c)...))
 	}
 }
@@ -102,7 +103,8 @@ func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 // A request that already has a consumption row keeps that row rather than
 // adding an unbilled duplicate.
 func RecordFinalRelayError(c *gin.Context, channelID int, err *types.NewAPIError, info *relaycommon.RelayInfo) {
-	if !constant.ErrorLogEnabled || c == nil || err == nil || common.GetContextKeyBool(c, constant.ContextKeyRelayErrorLogged) {
+	emptyFailure := info != nil && info.StreamStatus.EndedWithoutEvent()
+	if (!constant.ErrorLogEnabled && !emptyFailure) || c == nil || err == nil || common.GetContextKeyBool(c, constant.ContextKeyRelayErrorLogged) {
 		return
 	}
 	if _, settled := common.GetContextKey(c, constant.ContextKeyConsumeLog); common.LogConsumeEnabled && settled {
@@ -130,7 +132,8 @@ func RecordFinalRelayError(c *gin.Context, channelID int, err *types.NewAPIError
 }
 
 func recordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo, content string) {
-	if c == nil || err == nil || !constant.ErrorLogEnabled || c.GetInt("id") <= 0 {
+	emptyFailure := relayInfo != nil && relayInfo.StreamStatus.EndedWithoutEvent()
+	if c == nil || err == nil || (!constant.ErrorLogEnabled && !emptyFailure) || c.GetInt("id") <= 0 {
 		return
 	}
 	userId := c.GetInt("id")
@@ -145,6 +148,9 @@ func recordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 	other.SetPublic("error_type", err.GetErrorType())
 	other.SetPublic("error_code", err.GetErrorCode())
 	other.SetPublic("status_code", err.StatusCode)
+	if emptyFailure {
+		other.SetPublic("empty_failure", true)
+	}
 	AppendRelayLogAdminInfo(c, relayInfo, other)
 	appendRequestPluginRecord(relayInfo, other)
 	AppendResponseModelLogInfo(relayInfo, other)

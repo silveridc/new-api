@@ -59,10 +59,10 @@ export function ForgotPasswordForm({
 
   const {
     isTurnstileEnabled,
-    turnstileSiteKey,
-    turnstileToken,
-    setTurnstileToken,
-    validateTurnstile,
+    turnstileReady,
+    turnstileWidgetKey,
+    turnstileProps,
+    consumeTurnstileToken,
   } = useTurnstile()
   const {
     isRecaptchaEnabled,
@@ -82,29 +82,31 @@ export function ForgotPasswordForm({
     defaultValues: { email: '' },
   })
   const captchaReady =
-    (!isTurnstileEnabled || Boolean(turnstileToken)) &&
+    turnstileReady &&
     (!isRecaptchaEnabled || Boolean(recaptchaToken))
 
   async function onSubmit(data: z.infer<typeof forgotPasswordFormSchema>) {
-    if (!validateTurnstile()) return
+    if (isLoading || isActive) return
     if (!validateRecaptcha()) return
+    const turnstileToken = consumeTurnstileToken()
+    if (turnstileToken === null) return
+    const submittedRecaptchaToken = recaptchaToken
+    if (isRecaptchaEnabled) {
+      setRecaptchaToken('')
+      setRecaptchaWidgetKey((current) => current + 1)
+    }
 
     setIsLoading(true)
     try {
       const res = await sendPasswordResetEmail(
         data.email,
         turnstileToken,
-        recaptchaToken
+        submittedRecaptchaToken
       )
       if (res?.success) {
         form.reset()
         startCountdown()
-        toast.success(t('Reset email sent, please check your inbox'))
-        if (isRecaptchaEnabled) {
-          // reCAPTCHA token 只能用一次，发送成功后需要重新验证
-          setRecaptchaToken('')
-          setRecaptchaWidgetKey((current) => current + 1)
-        }
+        toast.success(t('If this email is registered, we will send a password reset link.'))
       } else {
         handleServerError(
           createServerError(res, t('Failed to send reset email'))
@@ -131,9 +133,9 @@ export function ForgotPasswordForm({
           name='email'
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Email</FormLabel>
+              <FormLabel>{t('Email')}</FormLabel>
               <FormControl>
-                <Input placeholder='name@example.com' {...field} />
+                <Input placeholder={t('name@example.com')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -153,10 +155,7 @@ export function ForgotPasswordForm({
 
         {isTurnstileEnabled && (
           <div className='mt-2'>
-            <Turnstile
-              siteKey={turnstileSiteKey}
-              onVerify={setTurnstileToken}
-            />
+            <Turnstile key={turnstileWidgetKey} {...turnstileProps} />
           </div>
         )}
 

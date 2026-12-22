@@ -3,13 +3,17 @@
   "version": "1.0.0",
   "description": "New API - AI Model Gateway Desktop Application",
   "main": "main.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "start-app": "electron .",
     "dev-app": "cross-env NODE_ENV=development electron .",
     "build": "electron-builder",
     "build:mac": "electron-builder --mac",
     "build:win": "electron-builder --win",
-    "build:linux": "electron-builder --linux"
+    "build:linux": "electron-builder --linux",
+    "test:packaging": "node --test test/packaging.test.cjs"
   },
   "keywords": [
     "ai",
@@ -26,9 +30,10 @@
   "devDependencies": {
     "cross-env": "^7.0.3",
     "electron": "42.11.16",
-    "electron-builder": "^26.15.3"
+    "electron-builder": "^26.18.0"
   },
   "overrides": {
+    "plist": "5.0.1",
     "app-builder-lib": {
       "tar@^7.5.7": "8.1.9",
       "semver@~7.7.3": "7.8.6",

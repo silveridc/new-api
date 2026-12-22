@@ -182,6 +182,9 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 	}
 	ss := relayInfo.StreamStatus
 	outcome := ss.OutcomeSnapshot()
+	if ss.EndedWithoutEvent() {
+		other.SetPublic("empty_failure", true)
+	}
 	streamInfo := map[string]any{
 		"status":     "ok",
 		"end_reason": string(outcome.EndReason),
@@ -207,6 +210,8 @@ func StreamFailureReason(status *relaycommon.StreamStatus) string {
 	}
 	outcome := status.OutcomeSnapshot()
 	switch {
+	case status.EndedWithoutEvent():
+		return "The upstream stream ended without output"
 	case outcome.Response == relaycommon.ResponseOutcomeFailed:
 		return "The upstream reported a stream failure"
 	case outcome.EndReason == relaycommon.StreamEndReasonTimeout:
