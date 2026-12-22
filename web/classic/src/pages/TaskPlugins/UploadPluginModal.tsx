@@ -15,7 +15,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type { TaskPluginDetail } from '../../services/taskPlugins';
 import type { UploadPluginModalProps } from '../../types/task-plugins-pages';
@@ -316,7 +316,7 @@ const UploadPluginModal = ({
             {t('选择 .js 文件')}
           </Button>
           {fileName ? (
-            <Typography.Text {...{ small: true }}>{fileName}</Typography.Text>
+            <Typography.Text size='small'>{fileName}</Typography.Text>
           ) : null}
           <input
             ref={sourceInputRef}

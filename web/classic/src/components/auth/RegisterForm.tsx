@@ -60,8 +60,7 @@ import {
 import OIDCIcon from '../common/logo/OIDCIcon';
 import LinuxDoIcon from '../common/logo/LinuxDoIcon';
 import WeChatIcon from '../common/logo/WeChatIcon';
-import TelegramLoginButton from 'react-telegram-login/src';
-import type { TelegramLoginUser } from 'react-telegram-login';
+
 import type { StatusOAuthProvider } from '../../types/status';
 import type {
   GitHubButtonState,
@@ -75,7 +74,8 @@ import {
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 import { useTranslation } from 'react-i18next';
-import { SiDiscord } from 'react-icons/si';
+import { SiDiscord, SiTelegram } from 'react-icons/si';
+import { onTelegramOAuthClicked } from '../../helpers/api';
 
 const RegisterForm = (): React.JSX.Element => {
   const navigate = useNavigate();
@@ -218,7 +218,7 @@ const RegisterForm = (): React.JSX.Element => {
         localStorage.setItem('user', JSON.stringify(data));
         setUserData(data);
         updateAPI();
-        navigate('/');
+        void navigate('/');
         showSuccess('登录成功！');
         setShowWeChatLoginModal(false);
       } else {
@@ -265,7 +265,7 @@ const RegisterForm = (): React.JSX.Element => {
         );
         const { success, message } = readApiBody(res.data);
         if (success) {
-          navigate('/login');
+          void navigate('/login');
           showSuccess('注册成功！');
         } else {
           showError(message);
@@ -390,43 +390,21 @@ const RegisterForm = (): React.JSX.Element => {
     setOtherRegisterOptionsLoading(false);
   };
 
-  const onTelegramLoginClicked = async (
-    response: TelegramLoginUser,
-  ): Promise<void> => {
-    const fields = [
-      'id',
-      'first_name',
-      'last_name',
-      'username',
-      'photo_url',
-      'auth_date',
-      'hash',
-      'lang',
-    ] as const;
-    const params: Record<string, string | number> = {};
-    fields.forEach((field) => {
-      if (response[field]) {
-        params[field] = response[field];
-      }
-    });
+  const [telegramLoading, setTelegramLoading] = useState(false);
+  const onTelegramLoginClicked = async (): Promise<void> => {
+    if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
+      showInfo(t('请先阅读并同意用户协议和隐私政策'));
+      return;
+    }
+    setTelegramLoading(true);
     try {
-      const res = await API.get(`/api/oauth/telegram/login`, { params });
-      const { success, message, data } = readApiBody(res.data);
-      if (success && isRecord(data)) {
-        userDispatch({ type: 'login', payload: data });
-        localStorage.setItem('user', JSON.stringify(data));
-        showSuccess('登录成功！');
-        setUserData(data);
-        updateAPI();
-        navigate('/');
-      } else {
-        showError(message);
-      }
+      await onTelegramOAuthClicked({ shouldLogout: true });
     } catch {
-      showError('登录失败，请重试');
+      showError(t('Telegram authorization failed. Please try again.'));
+    } finally {
+      setTelegramLoading(false);
     }
   };
-
   const renderOAuthOptions = () => {
     return (
       <div className='flex flex-col items-center'>
@@ -548,14 +526,17 @@ const RegisterForm = (): React.JSX.Element => {
                   ))}
 
                 {status.telegram_oauth && (
-                  <div className='flex justify-center my-2'>
-                    <TelegramLoginButton
-                      dataOnauth={(response) => {
-                        void onTelegramLoginClicked(response);
-                      }}
-                      botName={status.telegram_bot_name || ''}
-                    />
-                  </div>
+                  <Button
+                    theme='outline'
+                    type='tertiary'
+                    className='w-full h-12 flex items-center justify-center !rounded-full border border-gray-200 hover:bg-gray-50 transition-colors'
+                    icon={<SiTelegram size={20} />}
+                    loading={telegramLoading}
+                    disabled={telegramLoading}
+                    onClick={() => void onTelegramLoginClicked()}
+                  >
+                    {t('使用 {{name}} 继续', { name: 'Telegram' })}
+                  </Button>
                 )}
 
                 <Divider margin='12px' align='center'>

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   Card,
@@ -270,6 +270,7 @@ const LoginSessionsCard = ({ t }: TranslatedSettingsProps) => {
 
   return (
     <Card
+      className='!rounded-2xl shadow-sm border-0'
       title={t('登录会话')}
       headerExtraContent={
         <div style={{ display: 'flex', gap: 8 }}>

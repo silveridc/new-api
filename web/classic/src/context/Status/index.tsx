@@ -39,8 +39,6 @@ export const StatusProvider = (props: StatusProviderProps): ReactElement => {
   const [state, dispatch] = React.useReducer(reducer, initialState);
 
   return (
-    <StatusContext.Provider value={[state, dispatch]}>
-      {props.children}
-    </StatusContext.Provider>
+    <StatusContext value={[state, dispatch]}>{props.children}</StatusContext>
   );
 };

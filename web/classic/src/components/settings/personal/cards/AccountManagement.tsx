@@ -40,7 +40,7 @@ import {
 } from '@douyinfe/semi-icons';
 import { SiTelegram, SiWechat, SiLinux, SiDiscord } from 'react-icons/si';
 import { UserPlus, ShieldCheck } from 'lucide-react';
-import TelegramLoginButton from 'react-telegram-login';
+import { onTelegramOAuthClicked } from '../../../../helpers/api';
 import {
   API,
   showError,
@@ -150,8 +150,18 @@ const AccountManagement = ({
     if (!token) return;
     await start({ intent: 'bind', proof: token });
   };
-  const [showTelegramBindModal, setShowTelegramBindModal] =
+  const [telegramBindingLoading, setTelegramBindingLoading] =
     React.useState(false);
+  const handleTelegramBinding = async (): Promise<void> => {
+    setTelegramBindingLoading(true);
+    try {
+      await startBinding('telegram', onTelegramOAuthClicked);
+    } catch {
+      showError(t('Telegram authorization failed. Please try again.'));
+    } finally {
+      setTelegramBindingLoading(false);
+    }
+  };
   const [customOAuthBindings, setCustomOAuthBindings] = React.useState<
     OAuthBinding[]
   >([]);
@@ -540,7 +550,9 @@ const AccountManagement = ({
                           type='primary'
                           theme='outline'
                           size='small'
-                          onClick={() => setShowTelegramBindModal(true)}
+                          loading={telegramBindingLoading}
+                          disabled={telegramBindingLoading}
+                          onClick={() => void handleTelegramBinding()}
                         >
                           {t('绑定')}
                         </Button>
@@ -558,24 +570,6 @@ const AccountManagement = ({
                   </div>
                 </div>
               </Card>
-              <Modal
-                title={t('绑定 Telegram')}
-                visible={showTelegramBindModal}
-                onCancel={() => setShowTelegramBindModal(false)}
-                footer={null}
-              >
-                <div className='my-3 text-sm text-gray-600'>
-                  {t('点击下方按钮通过 Telegram 完成绑定')}
-                </div>
-                <div className='flex justify-center'>
-                  <div className='scale-90'>
-                    <TelegramLoginButton
-                      dataAuthUrl='/api/oauth/telegram/bind'
-                      botName={status.telegram_bot_name || ''}
-                    />
-                  </div>
-                </div>
-              </Modal>
 
               {/* LinuxDO绑定 */}
               <Card className='!rounded-xl'>

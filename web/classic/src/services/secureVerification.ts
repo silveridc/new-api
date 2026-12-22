@@ -129,7 +129,7 @@ function isStatusProvider(value: unknown): value is StatusOAuthProvider {
     isString(value.scopes)
   );
 }
-import { getOAuthState } from '../helpers/api';
+import { getOAuthFlow } from '../helpers/api';
 import { buildOAuthAuthorizationUrl } from '../helpers/oauthUrls';
 import {
   buildAssertionResult,
@@ -286,17 +286,21 @@ export class SecureVerificationService {
       provider,
       intent: 'verify',
       prepare: async () => {
-        const state = await getOAuthState({
+        const flow = await getOAuthFlow({
           intent: 'verify',
           provider,
           scope: operation.scope,
           context: operation.context,
         });
-        if (!state) throw new Error('OAuth 授权请求失败');
+        if (!flow?.flow_token) throw new Error('OAuth 授权请求失败');
+        if (provider === 'telegram') {
+          if (!flow.authorization_url) throw new Error('OAuth 授权请求失败');
+          return { state: flow.flow_token, url: flow.authorization_url };
+        }
         const status = await SecureVerificationService.loadOAuthStatus();
         return {
-          state,
-          url: buildOAuthAuthorizationUrl(provider, state, status),
+          state: flow.flow_token,
+          url: buildOAuthAuthorizationUrl(provider, flow.flow_token, status),
         };
       },
     });

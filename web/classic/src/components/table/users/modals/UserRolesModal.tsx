@@ -174,6 +174,7 @@ function UserRolesContent(props: {
             <label htmlFor='managed-admin-roles'>{t('Use custom roles')}</label>
             <Switch
               id='managed-admin-roles'
+              size='small'
               aria-label={t('Use custom roles')}
               checked={draft.managed}
               disabled={busy}

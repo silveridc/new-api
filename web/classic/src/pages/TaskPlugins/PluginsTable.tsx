@@ -173,6 +173,7 @@ const PluginsTable = ({
   const columns = useMemo<ColumnProps<InstalledTaskPlugin>[]>(() => {
     return [
       {
+        key: 'plugin',
         title: t('插件'),
         dataIndex: 'meta',
         render: (_value: unknown, record?: InstalledTaskPlugin) => {
@@ -210,10 +211,11 @@ const PluginsTable = ({
         },
       },
       {
+        key: 'version',
         title: t('当前版本'),
         dataIndex: 'meta',
         render: (_value: unknown, record?: InstalledTaskPlugin) => (
-          <Typography.Text {...{ mono: true, small: true }}>
+          <Typography.Text size='small' className='font-mono'>
             {record?.meta.version}
           </Typography.Text>
         ),
@@ -225,6 +227,7 @@ const PluginsTable = ({
           renderPluginSource(record?.source, record?.factory_meta, t),
       },
       {
+        key: 'models',
         title: t('模型数'),
         dataIndex: 'meta',
         render: (_value: unknown, record?: InstalledTaskPlugin) =>

@@ -29,6 +29,7 @@ import {
   TooltipComponent,
 } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
+import { LegacyGridContainLabel } from 'echarts/features';
 import { useActualTheme } from '../../context/Theme';
 
 registerCharts([
@@ -40,6 +41,7 @@ registerCharts([
   LegendComponent,
   TitleComponent,
   TooltipComponent,
+  LegacyGridContainLabel,
   SVGRenderer,
 ]);
 
@@ -74,8 +76,22 @@ export default function DashboardChart(props: {
   }, [theme]);
 
   useEffect(() => {
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     instance.current?.setOption(
-      { backgroundColor: 'transparent', ...props.option },
+      {
+        backgroundColor: 'transparent',
+        animation: true,
+        animationThreshold: 5000,
+        animationDuration: 850,
+        animationEasing: 'cubicOut',
+        animationDurationUpdate: 500,
+        animationEasingUpdate: 'cubicInOut',
+        ...props.option,
+        ...(reducedMotion ? { animation: false } : {}),
+      },
       { notMerge: true },
     );
   }, [props.option, theme]);

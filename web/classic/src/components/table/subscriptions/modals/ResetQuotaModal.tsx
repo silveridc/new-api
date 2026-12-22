@@ -93,6 +93,7 @@ const ResetQuotaModal = ({
         <div className='flex items-center justify-between gap-3 rounded-lg border border-solid px-3 py-2'>
           <Text>{t('同时推进下次重置时间')}</Text>
           <Switch
+            size='small'
             checked={advanceResetTime}
             onChange={setAdvanceResetTime}
             aria-label={t('同时推进下次重置时间')}

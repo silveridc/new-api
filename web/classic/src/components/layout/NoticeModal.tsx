@@ -39,6 +39,7 @@ import { Bell, Megaphone } from 'lucide-react';
 import type { TimelineItemProps } from '@douyinfe/semi-ui/lib/es/timeline/item';
 import type { StatusAnnouncement } from '../../types/status';
 import { readApiBody, responseErrorMessage } from '../../types/auth-layout';
+import NoticeRichContent from '../common/NoticeRichContent';
 
 interface NoticeModalProps {
   visible: boolean;
@@ -155,9 +156,9 @@ const NoticeModal = ({
     }
 
     return (
-      <div
-        dangerouslySetInnerHTML={{ __html: noticeContent }}
-        className='notice-content-scroll max-h-[55vh] overflow-y-auto pr-2'
+      <NoticeRichContent
+        html={noticeContent}
+        className='notice-content-scroll notice-rich-content max-h-[55vh] overflow-y-auto pr-2'
       />
     );
   };

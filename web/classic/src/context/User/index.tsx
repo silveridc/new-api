@@ -74,9 +74,5 @@ export const UserProvider = (props: UserProviderProps): ReactElement => {
     }
   }, [state.user?.setting, i18n]);
 
-  return (
-    <UserContext.Provider value={[state, dispatch]}>
-      {props.children}
-    </UserContext.Provider>
-  );
+  return <UserContext value={[state, dispatch]}>{props.children}</UserContext>;
 };

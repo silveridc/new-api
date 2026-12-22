@@ -683,7 +683,7 @@ const CustomOAuthSetting = ({ serverAddress }: { serverAddress?: string }) => {
     .join(', ');
 
   return (
-    <Card>
+    <Card className='!rounded-2xl'>
       <Form.Section text={t('自定义 OAuth 提供商')}>
         <Banner
           type='info'
@@ -740,6 +740,7 @@ const CustomOAuthSetting = ({ serverAddress }: { serverAddress?: string }) => {
               <Space spacing={8} align='center'>
                 <Text type='secondary'>{t('启用供应商')}</Text>
                 <Switch
+                  size='small'
                   checked={!!formValues.enabled}
                   onChange={(checked) =>
                     mergeFormValues({ enabled: !!checked })

@@ -30,6 +30,28 @@ import type {
   processUserData,
 } from '../../helpers/dashboard';
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+const HTML_TOOLTIP_STYLE = {
+  renderMode: 'html' as const,
+  confine: true,
+  transitionDuration: 0.25,
+  backgroundColor: 'var(--semi-color-bg-3, rgba(255, 255, 255, 0.96))',
+  borderColor: 'var(--semi-color-border, rgba(148, 163, 184, 0.25))',
+  borderWidth: 1,
+  padding: [10, 12] as [number, number],
+  textStyle: { color: 'var(--semi-color-text-0, #1c1f23)', fontSize: 12 },
+  extraCssText:
+    'border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); backdrop-filter: blur(8px);',
+};
+
 export interface ModelChartData {
   names: string[];
   times: string[];
@@ -63,24 +85,37 @@ const amount = (value: number) => String(renderQuota(value, 2));
 function axisTooltip(
   total: string,
   format: (value: number) => string,
+  pointerType: 'line' | 'shadow' = 'line',
 ): TooltipComponentOption {
   return {
+    ...HTML_TOOLTIP_STYLE,
     trigger: 'axis',
-    confine: true,
-    renderMode: 'richText',
+    axisPointer: {
+      type: pointerType,
+      animation: true,
+      animationDurationUpdate: 200,
+      lineStyle: { type: 'dashed', color: 'rgba(148, 163, 184, 0.55)' },
+      shadowStyle: { color: 'rgba(59, 130, 246, 0.08)' },
+    },
     formatter(params) {
       const points = Array.isArray(params) ? params : [params];
       const sum = points.reduce((n, point) => n + Number(point.value), 0);
-      return [
-        points[0]?.name,
-        total + '：' + format(sum),
-        ...points
-          .slice()
-          .sort((a, b) => Number(b.value) - Number(a.value))
-          .map(
-            (point) => point.seriesName + '：' + format(Number(point.value)),
-          ),
-      ].join('\n');
+      const header = escapeHtml(String(points[0]?.name ?? ''));
+      const summary = `${escapeHtml(total)}：${escapeHtml(format(sum))}`;
+      const rows = points
+        .slice()
+        .sort((a, b) => Number(b.value) - Number(a.value))
+        .map((point) => {
+          const color =
+            typeof point.color === 'string'
+              ? escapeHtml(point.color)
+              : '#3b82f6';
+          const name = escapeHtml(String(point.seriesName ?? ''));
+          const val = escapeHtml(format(Number(point.value)));
+          return `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:3px"><span style="display:inline-flex;align-items:center;gap:6px"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};flex-shrink:0"></span><span>${name}</span></span><span style="font-weight:600;font-variant-numeric:tabular-nums">${val}</span></div>`;
+        })
+        .join('');
+      return `<div style="min-width:140px"><div style="font-weight:600;margin-bottom:4px">${header}</div><div style="font-weight:600;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid rgba(148,163,184,0.22)">${summary}</div>${rows}</div>`;
     },
   };
 }
@@ -114,19 +149,37 @@ export function buildDashboardOption(
         subtext: total + '：' + value,
         textStyle: { fontSize: 15 },
       },
-      animationDuration: 300,
+      animation: true,
+      animationThreshold: 5000,
+      animationDuration: 850,
+      animationEasing: 'cubicOut',
+      animationDurationUpdate: 500,
+      animationEasingUpdate: 'cubicInOut',
       ...option,
     },
   });
   const tooltip: TooltipComponentOption = {
+    ...HTML_TOOLTIP_STYLE,
     trigger: 'item',
-    renderMode: 'richText',
-    confine: true,
   };
   const axisLabel = {
     hideOverlap: true,
     overflow: 'truncate' as const,
     width: mobile ? 66 : 110,
+  };
+  const xAxisChrome = {
+    axisTick: { show: false },
+    axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.3)' } },
+  };
+  const yAxisChrome = {
+    splitLine: {
+      lineStyle: {
+        type: 'dashed' as const,
+        color: 'rgba(148, 163, 184, 0.22)',
+      },
+    },
+    axisLine: { show: false },
+    axisTick: { show: false },
   };
 
   if (tab === '5' || tab === '6') {
@@ -141,6 +194,8 @@ export function buildDashboardOption(
           inverse: true,
           data: users.topUsers,
           axisLabel,
+          axisTick: { show: false },
+          axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.3)' } },
         },
         tooltip: {
           ...tooltip,
@@ -149,6 +204,19 @@ export function buildDashboardOption(
         series: [
           {
             type: 'bar',
+            barMaxWidth: 26,
+            itemStyle: { borderRadius: [0, 6, 6, 0] },
+            animationDuration: 800,
+            animationDelay: (idx: number) => Math.min(idx * 35, 350),
+            emphasis: {
+              itemStyle: {
+                borderColor: 'rgba(15, 23, 42, 0.35)',
+                borderWidth: 1,
+                shadowBlur: 8,
+                shadowColor: 'rgba(0, 0, 0, 0.16)',
+              },
+            },
+            blur: { itemStyle: { opacity: 0.35 } },
             label: {
               show: true,
               position: 'right',
@@ -174,16 +242,26 @@ export function buildDashboardOption(
         type: 'category',
         data: [...new Set(users.trendData.map((row) => row.Time))],
         axisLabel,
+        ...xAxisChrome,
       },
-      yAxis: { type: 'value', axisLabel: { formatter: amount } },
-      tooltip: axisTooltip(total, quota),
+      yAxis: {
+        type: 'value',
+        axisLabel: { formatter: amount },
+        ...yAxisChrome,
+      },
+      tooltip: axisTooltip(total, quota, 'line'),
       series: users.topUsers.map((name, index): LineSeriesOption => ({
         type: 'line',
         name,
         data: trends.get(name),
+        smooth: 0.3,
         showSymbol: false,
         color: USER_COLORS[index],
-        areaStyle: { opacity: 0.15 },
+        lineStyle: { width: 2.2 },
+        areaStyle: { opacity: 0.18 },
+        emphasis: { focus: 'series', scale: true },
+        blur: { lineStyle: { opacity: 0.2 }, areaStyle: { opacity: 0.04 } },
+        animationDuration: 900,
       })),
     });
   }
@@ -200,10 +278,49 @@ export function buildDashboardOption(
           name,
           data,
           color: modelToColor(name),
-          emphasis: { focus: 'series' as const },
         };
-        if (usage) return { ...common, type: 'bar', stack: 'quota' };
-        return { ...common, type: 'line', showSymbol: !mobile };
+        if (usage) {
+          return {
+            ...common,
+            type: 'bar',
+            stack: 'quota',
+            barMaxWidth: 40,
+            itemStyle: { borderRadius: [3, 3, 0, 0] },
+            animationDuration: 800,
+            animationDelay: (idx: number) => Math.min(idx * 20, 260),
+            emphasis: {
+              focus: 'series',
+              itemStyle: {
+                borderColor: 'rgba(15, 23, 42, 0.35)',
+                borderWidth: 1,
+                shadowBlur: 8,
+                shadowColor: 'rgba(0, 0, 0, 0.16)',
+              },
+            },
+            blur: { itemStyle: { opacity: 0.32 } },
+          };
+        }
+        return {
+          ...common,
+          type: 'line',
+          smooth: 0.3,
+          symbol: 'circle',
+          symbolSize: 6,
+          showSymbol: !mobile,
+          lineStyle: { width: 2.2 },
+          areaStyle: { opacity: 0.06 },
+          emphasis: {
+            focus: 'series',
+            scale: true,
+            itemStyle: {
+              borderWidth: 2,
+              borderColor: '#fff',
+              shadowBlur: 6,
+            },
+          },
+          blur: { lineStyle: { opacity: 0.2 }, areaStyle: { opacity: 0.02 } },
+          animationDuration: 900,
+        };
       },
     );
     return chart(
@@ -213,12 +330,22 @@ export function buildDashboardOption(
         grid,
         legend,
         series,
-        xAxis: { type: 'category', data: models.times, axisLabel },
+        xAxis: {
+          type: 'category',
+          data: models.times,
+          axisLabel,
+          ...xAxisChrome,
+        },
         yAxis: {
           type: 'value',
           axisLabel: { formatter: usage ? amount : count },
+          ...yAxisChrome,
         },
-        tooltip: axisTooltip(total, usage ? quota : count),
+        tooltip: axisTooltip(
+          total,
+          usage ? quota : count,
+          usage ? 'shadow' : 'line',
+        ),
       },
     );
   }
@@ -233,17 +360,43 @@ export function buildDashboardOption(
     valueFormatter: (value) => count(Number(value)),
   };
   if (tab === '3') {
+    const pieLegend = mobile
+      ? legend
+      : {
+          ...legend,
+          orient: 'vertical' as const,
+          left: 8,
+          top: 'middle' as const,
+          bottom: undefined,
+          right: undefined,
+        };
     return chart(t('模型调用次数占比'), count(models.count), {
-      legend,
+      legend: pieLegend,
       tooltip: countTooltip,
       series: [
         {
           type: 'pie',
-          center: ['50%', '52%'],
-          radius: ['40%', '64%'],
+          center: mobile ? ['50%', '52%'] : ['60%', '54%'],
+          radius: ['48%', '76%'],
+          padAngle: 1.5,
           stillShowZeroSum: false,
+          animationType: 'expansion',
+          animationDuration: 850,
+          animationEasing: 'cubicOut',
           label: { show: !mobile, overflow: 'truncate', width: 118 },
-          itemStyle: { borderRadius: 6 },
+          labelLine: { smooth: 0.25, length: 14, length2: 10 },
+          itemStyle: { borderRadius: 10 },
+          emphasis: {
+            scale: true,
+            scaleSize: 10,
+            itemStyle: {
+              borderColor: 'rgba(15, 23, 42, 0.45)',
+              borderWidth: 1,
+              shadowBlur: 12,
+              shadowColor: 'rgba(0, 0, 0, 0.2)',
+            },
+          },
+          blur: { itemStyle: { opacity: 0.35 } },
           data: ranked.map((row) => ({
             ...row,
             itemStyle: { color: modelToColor(row.name) },
@@ -267,14 +420,29 @@ export function buildDashboardOption(
       type: 'category',
       data: ranked.map((row) => row.name),
       axisLabel: { ...axisLabel, rotate: 30 },
+      ...xAxisChrome,
     },
-    yAxis: { type: 'value', axisLabel: { formatter: count } },
+    yAxis: { type: 'value', axisLabel: { formatter: count }, ...yAxisChrome },
     tooltip: countTooltip,
     series: ranked.map((row, i): BarSeriesOption => ({
       type: 'bar',
       name: row.name,
       stack: 'rank',
+      barMaxWidth: 36,
       color: modelToColor(row.name),
+      itemStyle: { borderRadius: [6, 6, 0, 0] },
+      animationDuration: 800,
+      animationDelay: (idx: number) => Math.min(idx * 25, 320),
+      emphasis: {
+        focus: 'series',
+        itemStyle: {
+          borderColor: 'rgba(15, 23, 42, 0.35)',
+          borderWidth: 1,
+          shadowBlur: 8,
+          shadowColor: 'rgba(0, 0, 0, 0.16)',
+        },
+      },
+      blur: { itemStyle: { opacity: 0.32 } },
       data: ranked.map((_, index) => (index === i ? row.value : '-')),
     })),
   });

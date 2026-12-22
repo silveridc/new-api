@@ -41,7 +41,6 @@ export default defineConfig(({ envMode }) => {
     plugins: [pluginReact()],
     source: {
       entry: { index: './src/index.tsx' },
-      include: [/node_modules[\\/]react-telegram-login[\\/]/],
       define: env.publicVars,
     },
     resolve: {
@@ -108,13 +107,20 @@ export default defineConfig(({ envMode }) => {
           Once(css, { postcss }) {
             const filename = css.source?.input.file || '';
             if (
-              /[\\/]@douyinfe[\\/]semi-(ui|icons|foundation)[\\/]lib[\\/].+\.css$/.test(
+              /[\\/]@douyinfe[\\/]semi-(ui|icons|foundation)[\\/](lib|dist)[\\/].+\.css$/.test(
                 filename,
               )
             ) {
               // Semi ships default-theme CSS; keep the existing cascade layer without recompiling Sass.
               const layer = postcss.atRule({ name: 'layer', params: 'semi' });
               layer.append(css.nodes);
+              css.append(
+                postcss.atRule({
+                  name: 'layer',
+                  params:
+                    'tailwind-base, semi, tailwind-components, tailwind-utils',
+                }),
+              );
               css.append(layer);
             }
           },

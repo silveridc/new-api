@@ -26,7 +26,11 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AxiosHeaders } from 'axios';
+import DOMPurify from 'dompurify';
 import { API } from '../../../helpers';
+import NoticeRichContent, {
+  noticeHtmlPolicy,
+} from '../../common/NoticeRichContent';
 import OtherSetting from '../OtherSetting';
 
 vi.mock('react-i18next', () => ({
@@ -121,5 +125,111 @@ it('applies supported formatting to the source field and saves only on request',
       key: 'Notice',
       value: html,
     }),
+  );
+});
+
+it('inserts Semi UI components, previews them live, and preserves them when re-opened', async () => {
+  render(<OtherSetting />);
+  const dialog = await openEditor();
+  await dialog.findByRole('heading', { level: 2, name: 'Release notes' });
+
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'noticeEditor.semi.banner' }),
+  );
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'noticeEditor.semi.card' }),
+  );
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'noticeEditor.semi.tag' }),
+  );
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'noticeEditor.semi.button' }),
+  );
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'noticeEditor.semi.divider' }),
+  );
+
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'noticeEditor.modePreview' }),
+  );
+  const preview = screen
+    .getByRole('dialog')
+    .querySelector('.notice-visual-preview');
+  expect(preview).not.toBeNull();
+  expect(preview?.querySelector('.semi-banner')).not.toBeNull();
+  expect(preview?.querySelector('.semi-card')).not.toBeNull();
+  expect(preview?.querySelector('.semi-tag')).not.toBeNull();
+  expect(preview?.querySelector('.semi-button')).not.toBeNull();
+  expect(preview?.querySelector('.semi-divider')).not.toBeNull();
+
+  fireEvent.click(
+    dialog.getByRole('button', { name: 'noticeEditor.modeEdit' }),
+  );
+  fireEvent.click(dialog.getByRole('button', { name: '应用' }));
+
+  const noticeField = screen.getByLabelText<HTMLTextAreaElement>('公告');
+  expect(noticeField.value).toContain('data-semi-component="banner"');
+  expect(noticeField.value).toContain('data-semi-component="card"');
+  expect(noticeField.value).toContain('data-semi-component="tag"');
+  expect(noticeField.value).toContain('data-semi-component="button"');
+  expect(noticeField.value).toContain('data-semi-component="divider"');
+
+  const reopened = await openEditor();
+  expect(
+    await reopened.findByText('noticeEditor.semi.bannerDefaultTitle'),
+  ).toBeVisible();
+  expect(
+    reopened.getByDisplayValue('noticeEditor.semi.cardDefaultTitle'),
+  ).toBeVisible();
+  expect(reopened.getByText('noticeEditor.semi.cardDefaultBody')).toBeVisible();
+});
+
+it('hydrates Semi UI notice HTML safely while sanitizing unsafe attributes and protocols', () => {
+  const dirty =
+    '<div data-semi-component="banner" data-semi-type="warning" data-semi-anim="fade-up" data-evil="1"><p>Warning body</p><img src="/x.png" alt="x" /></div>';
+  const clean = DOMPurify.sanitize(dirty, noticeHtmlPolicy);
+  expect(clean).toContain('data-semi-component="banner"');
+  expect(clean).toContain('data-semi-type="warning"');
+  expect(clean).toContain('data-semi-anim="fade-up"');
+  expect(clean).not.toContain('data-evil');
+  expect(clean).not.toContain('<img');
+
+  const html = [
+    '<div data-semi-component="banner" data-semi-type="success" data-semi-anim="fade-up" data-semi-title="Released"><p>All good</p></div>',
+    '<div data-semi-component="card" data-semi-anim="bogus" data-semi-title="Details"><p><span data-semi-component="tag" data-semi-color="green" data-semi-variant="solid" data-semi-anim="shine">v2.0</span></p></div>',
+    '<p><a data-semi-component="button" data-semi-type="primary" data-semi-theme="solid" data-semi-anim="pulse" href="https://example.com">Docs</a><a data-semi-component="button" href="javascript:alert(1)">BadLink</a></p>',
+    '<hr data-semi-component="divider" data-semi-text="More" />',
+  ].join('');
+
+  const { container, unmount } = render(<NoticeRichContent html={html} />);
+  expect(container.querySelector('.semi-banner-success')).not.toBeNull();
+  expect(container.querySelector('.semi-banner')).toHaveClass(
+    'notice-semi-anim-fade-up',
+  );
+  const card = container.querySelector('.semi-card');
+  expect(card).not.toBeNull();
+  expect(card).not.toHaveClass('notice-semi-anim-bogus');
+  expect(container.querySelector('.semi-tag')).toHaveTextContent('v2.0');
+  expect(container.querySelector('.semi-tag')).toHaveClass(
+    'notice-semi-anim-shine',
+  );
+  expect(container.querySelector('.semi-divider')).toHaveTextContent('More');
+
+  const safeLink = container.querySelector('a.semi-button');
+  expect(safeLink).toHaveAttribute('href', 'https://example.com');
+  expect(safeLink).toHaveAttribute('target', '_blank');
+  expect(safeLink).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(safeLink).toHaveClass('notice-semi-anim-pulse');
+
+  const blockedButton = container.querySelector('button.semi-button');
+  expect(blockedButton).toBeDisabled();
+  expect(blockedButton).toHaveTextContent('BadLink');
+  unmount();
+
+  const { container: legacyContainer } = render(
+    <NoticeRichContent html='<p><strong>Plain HTML</strong></p>' />,
+  );
+  expect(legacyContainer.querySelector('strong')).toHaveTextContent(
+    'Plain HTML',
   );
 });

@@ -24,7 +24,6 @@ import React, {
   useCallback,
   useMemo,
   useImperativeHandle,
-  forwardRef,
 } from 'react';
 
 /**
@@ -50,6 +49,7 @@ export interface ScrollableContainerHandle {
 }
 
 export interface ScrollableContainerProps extends React.HTMLAttributes<HTMLDivElement> {
+  ref?: React.Ref<ScrollableContainerHandle>;
   maxHeight?: React.CSSProperties['maxHeight'];
   contentClassName?: string;
   fadeIndicatorClassName?: string;
@@ -61,212 +61,203 @@ export interface ScrollableContainerProps extends React.HTMLAttributes<HTMLDivEl
   ) => void;
 }
 
-const ScrollableContainer = forwardRef<
-  ScrollableContainerHandle,
-  ScrollableContainerProps
->(
-  (
-    {
-      children,
-      maxHeight = '24rem',
-      className = '',
-      contentClassName = '',
-      fadeIndicatorClassName = '',
-      checkInterval = 100,
-      scrollThreshold = 5,
-      debounceDelay = 16, // ~60fps
-      onScroll,
-      onScrollStateChange,
-      ...props
+const ScrollableContainer = ({
+  children,
+  maxHeight = '24rem',
+  className = '',
+  contentClassName = '',
+  fadeIndicatorClassName = '',
+  checkInterval = 100,
+  scrollThreshold = 5,
+  debounceDelay = 16, // ~60fps
+  onScroll,
+  onScrollStateChange,
+  ref,
+  ...props
+}: ScrollableContainerProps) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const onScrollStateChangeRef = useRef(onScrollStateChange);
+  const onScrollRef = useRef(onScroll);
+
+  const [showScrollHint, setShowScrollHint] = useState(false);
+
+  useEffect(() => {
+    onScrollStateChangeRef.current = onScrollStateChange;
+  }, [onScrollStateChange]);
+
+  useEffect(() => {
+    onScrollRef.current = onScroll;
+  }, [onScroll]);
+
+  const debounce = useCallback((func: () => void, delay: number) => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      debounceTimerRef.current = setTimeout(func, delay);
+    };
+  }, []);
+
+  const checkScrollable = useCallback(() => {
+    if (!scrollRef.current) return;
+
+    const element = scrollRef.current;
+    const isScrollable = element.scrollHeight > element.clientHeight;
+    const isAtBottom =
+      element.scrollTop + element.clientHeight >=
+      element.scrollHeight - scrollThreshold;
+    const shouldShowHint = isScrollable && !isAtBottom;
+
+    setShowScrollHint(shouldShowHint);
+
+    if (onScrollStateChangeRef.current) {
+      onScrollStateChangeRef.current({
+        isScrollable,
+        isAtBottom,
+        showScrollHint: shouldShowHint,
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+      });
+    }
+  }, [scrollThreshold]);
+
+  const debouncedCheckScrollable = useMemo(
+    () => debounce(checkScrollable, debounceDelay),
+    [debounce, checkScrollable, debounceDelay],
+  );
+
+  const handleScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      debouncedCheckScrollable();
+      if (onScrollRef.current) {
+        onScrollRef.current(e);
+      }
     },
+    [debouncedCheckScrollable],
+  );
+
+  useImperativeHandle(
     ref,
-  ) => {
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const resizeObserverRef = useRef<ResizeObserver | null>(null);
-    const onScrollStateChangeRef = useRef(onScrollStateChange);
-    const onScrollRef = useRef(onScroll);
-
-    const [showScrollHint, setShowScrollHint] = useState(false);
-
-    useEffect(() => {
-      onScrollStateChangeRef.current = onScrollStateChange;
-    }, [onScrollStateChange]);
-
-    useEffect(() => {
-      onScrollRef.current = onScroll;
-    }, [onScroll]);
-
-    const debounce = useCallback((func: () => void, delay: number) => {
-      return () => {
-        if (debounceTimerRef.current) {
-          clearTimeout(debounceTimerRef.current);
+    () => ({
+      checkScrollable: () => {
+        checkScrollable();
+      },
+      scrollToTop: () => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = 0;
         }
-        debounceTimerRef.current = setTimeout(func, delay);
-      };
-    }, []);
-
-    const checkScrollable = useCallback(() => {
-      if (!scrollRef.current) return;
-
-      const element = scrollRef.current;
-      const isScrollable = element.scrollHeight > element.clientHeight;
-      const isAtBottom =
-        element.scrollTop + element.clientHeight >=
-        element.scrollHeight - scrollThreshold;
-      const shouldShowHint = isScrollable && !isAtBottom;
-
-      setShowScrollHint(shouldShowHint);
-
-      if (onScrollStateChangeRef.current) {
-        onScrollStateChangeRef.current({
-          isScrollable,
-          isAtBottom,
-          showScrollHint: shouldShowHint,
+      },
+      scrollToBottom: () => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+      },
+      getScrollInfo: () => {
+        if (!scrollRef.current) return null;
+        const element = scrollRef.current;
+        return {
           scrollTop: element.scrollTop,
           scrollHeight: element.scrollHeight,
           clientHeight: element.clientHeight,
-        });
-      }
-    }, [scrollThreshold]);
-
-    const debouncedCheckScrollable = useMemo(
-      () => debounce(checkScrollable, debounceDelay),
-      [debounce, checkScrollable, debounceDelay],
-    );
-
-    const handleScroll = useCallback(
-      (e: React.UIEvent<HTMLDivElement>) => {
-        debouncedCheckScrollable();
-        if (onScrollRef.current) {
-          onScrollRef.current(e);
-        }
+          isScrollable: element.scrollHeight > element.clientHeight,
+          isAtBottom:
+            element.scrollTop + element.clientHeight >=
+            element.scrollHeight - scrollThreshold,
+        };
       },
-      [debouncedCheckScrollable],
-    );
+    }),
+    [checkScrollable, scrollThreshold],
+  );
 
-    useImperativeHandle(
-      ref,
-      () => ({
-        checkScrollable: () => {
-          checkScrollable();
-        },
-        scrollToTop: () => {
-          if (scrollRef.current) {
-            scrollRef.current.scrollTop = 0;
-          }
-        },
-        scrollToBottom: () => {
-          if (scrollRef.current) {
-            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-          }
-        },
-        getScrollInfo: () => {
-          if (!scrollRef.current) return null;
-          const element = scrollRef.current;
-          return {
-            scrollTop: element.scrollTop,
-            scrollHeight: element.scrollHeight,
-            clientHeight: element.clientHeight,
-            isScrollable: element.scrollHeight > element.clientHeight,
-            isAtBottom:
-              element.scrollTop + element.clientHeight >=
-              element.scrollHeight - scrollThreshold,
-          };
-        },
-      }),
-      [checkScrollable, scrollThreshold],
-    );
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      checkScrollable();
+    }, checkInterval);
+    return () => clearTimeout(timer);
+  }, [checkScrollable, checkInterval]);
 
-    useEffect(() => {
-      const timer = setTimeout(() => {
-        checkScrollable();
-      }, checkInterval);
-      return () => clearTimeout(timer);
-    }, [checkScrollable, checkInterval]);
+  useEffect(() => {
+    if (!scrollRef.current) return;
 
-    useEffect(() => {
-      if (!scrollRef.current) return;
-
-      if (typeof ResizeObserver === 'undefined') {
-        if (typeof MutationObserver !== 'undefined') {
-          const observer = new MutationObserver(() => {
-            debouncedCheckScrollable();
-          });
-
-          observer.observe(scrollRef.current, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            characterData: true,
-          });
-
-          return () => observer.disconnect();
-        }
-        return;
-      }
-
-      resizeObserverRef.current = new ResizeObserver((entries) => {
-        for (const _entry of entries) {
+    if (typeof ResizeObserver === 'undefined') {
+      if (typeof MutationObserver !== 'undefined') {
+        const observer = new MutationObserver(() => {
           debouncedCheckScrollable();
-        }
-      });
+        });
 
-      resizeObserverRef.current.observe(scrollRef.current);
+        observer.observe(scrollRef.current, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          characterData: true,
+        });
 
-      return () => {
-        if (resizeObserverRef.current) {
-          resizeObserverRef.current.disconnect();
-        }
-      };
-    }, [debouncedCheckScrollable]);
+        return () => observer.disconnect();
+      }
+      return;
+    }
 
-    useEffect(() => {
-      return () => {
-        if (debounceTimerRef.current) {
-          clearTimeout(debounceTimerRef.current);
-        }
-      };
-    }, []);
+    resizeObserverRef.current = new ResizeObserver((entries) => {
+      for (const _entry of entries) {
+        debouncedCheckScrollable();
+      }
+    });
 
-    const containerStyle = useMemo(
-      () => ({
-        maxHeight,
-      }),
-      [maxHeight],
-    );
+    resizeObserverRef.current.observe(scrollRef.current);
 
-    const fadeIndicatorStyle = useMemo(
-      () => ({
-        opacity: showScrollHint ? 1 : 0,
-      }),
-      [showScrollHint],
-    );
+    return () => {
+      if (resizeObserverRef.current) {
+        resizeObserverRef.current.disconnect();
+      }
+    };
+  }, [debouncedCheckScrollable]);
 
-    return (
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const containerStyle = useMemo(
+    () => ({
+      maxHeight,
+    }),
+    [maxHeight],
+  );
+
+  const fadeIndicatorStyle = useMemo(
+    () => ({
+      opacity: showScrollHint ? 1 : 0,
+    }),
+    [showScrollHint],
+  );
+
+  return (
+    <div
+      ref={containerRef}
+      className={`card-content-container ${className}`}
+      {...props}
+    >
       <div
-        ref={containerRef}
-        className={`card-content-container ${className}`}
-        {...props}
+        ref={scrollRef}
+        className={`overflow-y-auto card-content-scroll ${contentClassName}`}
+        style={containerStyle}
+        onScroll={handleScroll}
       >
-        <div
-          ref={scrollRef}
-          className={`overflow-y-auto card-content-scroll ${contentClassName}`}
-          style={containerStyle}
-          onScroll={handleScroll}
-        >
-          {children}
-        </div>
-        <div
-          className={`card-content-fade-indicator ${fadeIndicatorClassName}`}
-          style={fadeIndicatorStyle}
-        />
+        {children}
       </div>
-    );
-  },
-);
-
-ScrollableContainer.displayName = 'ScrollableContainer';
+      <div
+        className={`card-content-fade-indicator ${fadeIndicatorClassName}`}
+        style={fadeIndicatorStyle}
+      />
+    </div>
+  );
+};
 
 export default ScrollableContainer;

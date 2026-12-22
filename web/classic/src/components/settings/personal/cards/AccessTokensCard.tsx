@@ -17,13 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Banner,
@@ -435,6 +429,7 @@ const AccessTokensCard = ({ t: tProp }: { t?: TFunction }) => {
 
   return (
     <Card
+      className='!rounded-2xl shadow-sm border-0'
       title={t('访问令牌')}
       headerExtraContent={
         <div style={{ display: 'flex', gap: 8 }}>

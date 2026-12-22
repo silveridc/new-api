@@ -499,9 +499,12 @@ function popupFixture() {
   vi.spyOn(window, 'open').mockReturnValue(popup);
   return { popup, close, replace, postMessage };
 }
-async function deliverOAuthCallback(popup: Window): Promise<void> {
+async function deliverOAuthCallback(
+  popup: Window,
+  provider = 'github',
+): Promise<void> {
   await vi.waitFor(() =>
-    expect(sessionStorage.getItem('oauth_popup_flow:github')).toBe(
+    expect(sessionStorage.getItem(`oauth_popup_flow:${provider}`)).toBe(
       JSON.stringify({ state: 'flow-1', intent: 'verify' }),
     ),
   );
@@ -510,7 +513,7 @@ async function deliverOAuthCallback(popup: Window): Promise<void> {
     data: {
       type: OAUTH_POPUP_CALLBACK_MESSAGE,
       intent: 'verify',
-      provider: 'github',
+      provider,
       state: 'flow-1',
       code: 'code-1',
     },
@@ -519,6 +522,35 @@ async function deliverOAuthCallback(popup: Window): Promise<void> {
   window.dispatchEvent(event);
 }
 describe('OAuth verification', () => {
+  it('uses the server PKCE URL to verify a Telegram-only account without loading public client configuration', async () => {
+    const browser = popupFixture();
+    const url =
+      'https://oauth.telegram.org/auth?client_id=123&response_type=code&state=flow-1&code_challenge=server-challenge&code_challenge_method=S256';
+    transport.post.mockResolvedValue(
+      okBody({ flow_token: 'flow-1', authorization_url: url }),
+    );
+    transport.get.mockResolvedValue(okBody(proof({ method: 'oauth' })));
+    const pending = SecureVerificationService.verifyOAuth(
+      'telegram',
+      OPERATION,
+    );
+    await deliverOAuthCallback(browser.popup, 'telegram');
+    expect((await pending).method).toBe('oauth');
+    expect(browser.replace).toHaveBeenCalledWith(url);
+    expect(API.get).toHaveBeenCalledWith('/api/oauth/telegram', {
+      params: {
+        state: 'flow-1',
+        code: 'code-1',
+        error: undefined,
+        error_description: undefined,
+      },
+      singleUseAuthorization: true,
+    });
+    expect(
+      transport.get.mock.calls.some(([config]) => config.url === '/api/status'),
+    ).toBe(false);
+    expect(browser.close).toHaveBeenCalledTimes(1);
+  });
   it('requires an enrolled provider selection', async () => {
     await expect(
       SecureVerificationService.verify('oauth', {}, OPERATION),

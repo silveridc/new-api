@@ -112,10 +112,10 @@ export const ThemeProvider = ({ children }: PropsWithChildren) => {
   }, []);
 
   return (
-    <SetThemeContext.Provider value={setTheme}>
-      <ActualThemeContext.Provider value={actualTheme}>
-        <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>
-      </ActualThemeContext.Provider>
-    </SetThemeContext.Provider>
+    <SetThemeContext value={setTheme}>
+      <ActualThemeContext value={actualTheme}>
+        <ThemeContext value={theme}>{children}</ThemeContext>
+      </ActualThemeContext>
+    </SetThemeContext>
   );
 };

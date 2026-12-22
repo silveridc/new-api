@@ -24,40 +24,18 @@ import StarterKit from '@tiptap/starter-kit';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { useTranslation } from 'react-i18next';
+import NoticeRichContent, {
+  noticeHtmlPolicy,
+} from '../common/NoticeRichContent';
+import { semiNoticeExtensions } from './NoticeSemiExtensions';
 import './NoticeVisualEditor.css';
-
-const noticeHtmlPolicy = {
-  ALLOWED_TAGS: [
-    'p',
-    'h2',
-    'h3',
-    'strong',
-    'b',
-    'em',
-    'i',
-    's',
-    'del',
-    'u',
-    'blockquote',
-    'ul',
-    'ol',
-    'li',
-    'br',
-    'hr',
-    'pre',
-    'code',
-    'a',
-  ],
-  ALLOWED_ATTR: ['href', 'start'],
-  ALLOW_DATA_ATTR: false,
-  ALLOW_ARIA_ATTR: false,
-};
 
 const extensions = [
   StarterKit.configure({
     heading: { levels: [2, 3] },
     link: { openOnClick: false },
   }),
+  ...semiNoticeExtensions,
 ];
 
 type NoticeVisualEditorProps = {
@@ -72,6 +50,7 @@ export default function NoticeVisualEditor({
   onCancel,
 }: NoticeVisualEditorProps) {
   const { t } = useTranslation();
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
   const [initialHtml] = useState(() =>
     DOMPurify.sanitize(
       marked.parse(source, { async: false }),
@@ -164,6 +143,115 @@ export default function NoticeVisualEditor({
         ]
       : [];
 
+  const semiActions = editor
+    ? [
+        {
+          label: t('noticeEditor.semi.banner'),
+          run: () =>
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: 'semiBanner',
+                attrs: {
+                  type: 'info',
+                  title: t('noticeEditor.semi.bannerDefaultTitle'),
+                },
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [
+                      {
+                        type: 'text',
+                        text: t('noticeEditor.semi.bannerDefaultBody'),
+                      },
+                    ],
+                  },
+                ],
+              })
+              .run(),
+        },
+        {
+          label: t('noticeEditor.semi.card'),
+          run: () =>
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: 'semiCard',
+                attrs: {
+                  title: t('noticeEditor.semi.cardDefaultTitle'),
+                },
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [
+                      {
+                        type: 'text',
+                        text: t('noticeEditor.semi.cardDefaultBody'),
+                      },
+                    ],
+                  },
+                ],
+              })
+              .run(),
+        },
+        {
+          label: t('noticeEditor.semi.tag'),
+          run: () =>
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: 'semiTag',
+                attrs: {
+                  text: t('noticeEditor.semi.tagDefault'),
+                  color: 'blue',
+                  variant: 'light',
+                },
+              })
+              .run(),
+        },
+        {
+          label: t('noticeEditor.semi.button'),
+          run: () =>
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: 'semiButton',
+                attrs: {
+                  text: t('noticeEditor.semi.buttonDefault'),
+                  href: '',
+                  buttonType: 'primary',
+                  theme: 'solid',
+                },
+              })
+              .run(),
+        },
+        {
+          label: t('noticeEditor.semi.divider'),
+          run: () =>
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: 'semiDivider',
+                attrs: { text: '' },
+              })
+              .run(),
+        },
+      ]
+    : [];
+
+  const previewHtml =
+    mode === 'preview'
+      ? DOMPurify.sanitize(
+          editor ? editor.getHTML() : initialHtml,
+          noticeHtmlPolicy,
+        )
+      : '';
+
   return (
     <Modal
       visible
@@ -176,35 +264,93 @@ export default function NoticeVisualEditor({
       onCancel={onCancel}
       onOk={() => {
         if (!editor || !changed) return;
+        const doc = editor.state.doc;
+        const isDocEmpty =
+          doc.childCount === 1 &&
+          doc.firstChild?.type.name === 'paragraph' &&
+          doc.firstChild.childCount === 0;
         onApply(
-          editor.isEmpty
+          isDocEmpty
             ? ''
             : DOMPurify.sanitize(editor.getHTML(), noticeHtmlPolicy),
         );
       }}
     >
-      <p className='notice-visual-hint'>{t('noticeEditor.hint')}</p>
-      <div className='notice-visual-editor'>
+      <div className='notice-visual-header'>
+        <p className='notice-visual-hint'>{t('noticeEditor.hint')}</p>
         <div
-          className='notice-visual-toolbar'
+          className='notice-visual-mode-switch'
           role='group'
-          aria-label={t('noticeEditor.toolbar')}
+          aria-label={t('noticeEditor.title')}
         >
-          {actions.map(({ label, pressed, disabled, run }) => (
-            <Button
-              key={label}
-              size='small'
-              theme={pressed ? 'light' : 'borderless'}
-              aria-pressed={pressed}
-              disabled={disabled}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={run}
-            >
-              {label}
-            </Button>
-          ))}
+          <Button
+            size='small'
+            theme={mode === 'edit' ? 'light' : 'borderless'}
+            aria-pressed={mode === 'edit'}
+            onClick={() => setMode('edit')}
+          >
+            {t('noticeEditor.modeEdit')}
+          </Button>
+          <Button
+            size='small'
+            theme={mode === 'preview' ? 'light' : 'borderless'}
+            aria-pressed={mode === 'preview'}
+            onClick={() => setMode('preview')}
+          >
+            {t('noticeEditor.modePreview')}
+          </Button>
         </div>
-        <EditorContent editor={editor} className='notice-visual-content' />
+      </div>
+      <div className='notice-visual-editor'>
+        <div className={mode === 'preview' ? 'hidden' : undefined}>
+          <div
+            className='notice-visual-toolbar'
+            role='group'
+            aria-label={t('noticeEditor.toolbar')}
+          >
+            {actions.map(({ label, pressed, disabled, run }) => (
+              <Button
+                key={label}
+                size='small'
+                theme={pressed ? 'light' : 'borderless'}
+                aria-pressed={pressed}
+                disabled={disabled}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={run}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          <div
+            className='notice-visual-toolbar notice-visual-toolbar-semi'
+            role='group'
+            aria-label={t('noticeEditor.semiToolbar')}
+          >
+            <span className='notice-visual-toolbar-label'>
+              {t('noticeEditor.semiToolbar')}
+            </span>
+            {semiActions.map(({ label, run }) => (
+              <Button
+                key={label}
+                size='small'
+                theme='light'
+                type='tertiary'
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={run}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          <EditorContent editor={editor} className='notice-visual-content' />
+        </div>
+        {mode === 'preview' ? (
+          <NoticeRichContent
+            html={previewHtml}
+            className='notice-visual-preview notice-rich-content'
+          />
+        ) : null}
       </div>
     </Modal>
   );

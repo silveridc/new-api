@@ -51,6 +51,15 @@ const { Text } = Typography;
 
 const CHART_HEIGHT = 420;
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 function buildSankeyOption(
   flow: FlowGraph,
   t: TFunction,
@@ -60,26 +69,35 @@ function buildSankeyOption(
   const names = new Map(flow.nodes.map((node) => [node.key, node.name]));
   const metric = isQuota ? t('消费') : t('调用次数');
   return {
-    animationDuration: 350,
+    animation: true,
+    animationDuration: 800,
+    animationEasing: 'cubicOut',
+    animationDurationUpdate: 500,
+    animationEasingUpdate: 'cubicInOut',
     tooltip: {
       trigger: 'item',
       confine: true,
-      renderMode: 'richText',
+      renderMode: 'html',
+      transitionDuration: 0.25,
+      backgroundColor: 'var(--semi-color-bg-3, rgba(255, 255, 255, 0.96))',
+      borderColor: 'var(--semi-color-border, rgba(148, 163, 184, 0.25))',
+      borderWidth: 1,
+      padding: [10, 12],
+      textStyle: { color: 'var(--semi-color-text-0, #1c1f23)', fontSize: 12 },
+      extraCssText:
+        'border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); backdrop-filter: blur(8px);',
       formatter(params) {
         const point = Array.isArray(params) ? params[0] : params;
         const link = flow.links[point.dataIndex];
         const title =
           point.dataType === 'edge' && link
-            ? names.get(link.source) + ' → ' + names.get(link.target)
-            : names.get(point.name);
+            ? (names.get(link.source) ?? '') +
+              ' → ' +
+              (names.get(link.target) ?? '')
+            : (names.get(point.name) ?? point.name ?? '');
         const value = Number(point.value);
-        return (
-          title +
-          '\n' +
-          metric +
-          '：' +
-          (isQuota ? renderQuota(value, 6) : value)
-        );
+        const formattedValue = isQuota ? renderQuota(value, 6) : String(value);
+        return `<div><div style="font-weight:600;margin-bottom:4px">${escapeHtml(String(title))}</div><div style="display:flex;justify-content:space-between;gap:12px"><span>${escapeHtml(metric)}</span><span style="font-weight:600">${escapeHtml(String(formattedValue))}</span></div></div>`;
       },
     },
     series: [
@@ -92,8 +110,19 @@ function buildSankeyOption(
         draggable: false,
         nodeGap: 14,
         nodeWidth: 16,
-        emphasis: { focus: 'adjacency', lineStyle: { opacity: 0.82 } },
-        lineStyle: { opacity: 0.28 },
+        emphasis: {
+          focus: 'adjacency',
+          lineStyle: { opacity: 0.85 },
+          itemStyle: {
+            borderColor: 'rgba(15, 23, 42, 0.5)',
+            borderWidth: 1,
+          },
+        },
+        blur: {
+          itemStyle: { opacity: 0.18 },
+          lineStyle: { opacity: 0.08 },
+        },
+        lineStyle: { color: 'gradient', opacity: 0.32, curveness: 0.5 },
         label: {
           fontSize: 11,
           fontWeight: 600,
@@ -107,7 +136,7 @@ function buildSankeyOption(
           label: {
             position: node.kind === flow.stages.at(-1) ? 'left' : 'right',
           },
-          itemStyle: { color: node.color, opacity: 0.92 },
+          itemStyle: { color: node.color, opacity: 0.92, borderRadius: 3 },
         })),
         links: flow.links.map((link) => ({
           ...link,
@@ -197,6 +226,8 @@ const FlowPanel = ({
 
   return (
     <Card
+      bordered={false}
+      className='!rounded-xl'
       title={
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {t('流量分析')}

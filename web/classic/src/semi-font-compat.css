@@ -3,8 +3,10 @@
  * 2.104 把中文字体排到 "Segoe UI" 之前，Windows 上拉丁字母会落到微软雅黑：
  * 400 字重看起来偏黑、600 字重直接变粗体；`.semi-button` 还改成继承应用字体。
  * 这里按 2.69 的选择器恢复旧字体栈，保证升级前后的字重观感一致。
+ * 包在 @layer semi 中，避免覆盖 Tailwind 工具类（如 font-mono）。
  */
-.semi-anchor,
+@layer semi {
+  .semi-anchor,
 .semi-anchor-link-tooltip-small,
 .semi-anchor-size-small,
 .semi-autocomplete-option,
@@ -163,5 +165,17 @@ h3.semi-typography,
 h4.semi-typography,
 h5.semi-typography,
 h6.semi-typography {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-family:
+      'Inter',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      'PingFang SC',
+      'Hiragino Sans GB',
+      'Microsoft YaHei',
+      'Helvetica Neue',
+      Helvetica,
+      Arial,
+      sans-serif;
+  }
 }

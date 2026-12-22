@@ -15,7 +15,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ColumnProps } from '@douyinfe/semi-ui/lib/es/table';
 import type {
@@ -177,7 +177,6 @@ export const PluginVersionsModal = ({
 
   useEffect(() => {
     if (visible) void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, key]);
 
   const handleActivate = async (version: string) => {
@@ -214,7 +213,7 @@ export const PluginVersionsModal = ({
       dataIndex: 'version',
       render: (_version: unknown, record?: TaskPluginVersion) => (
         <SpaceInline>
-          <Typography.Text {...{ mono: true }}>
+          <Typography.Text className='font-mono'>
             {record?.version}
           </Typography.Text>
           {record?.active ? (

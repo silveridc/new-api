@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { Card, Avatar, Skeleton, Tag } from '@douyinfe/semi-ui';
 import LazyDashboardChart from './LazyDashboardChart';
 import { useNavigate } from 'react-router-dom';
@@ -27,21 +27,35 @@ import type { DashboardStatGroup } from '../../types/dashboard-hooks';
 import type { EChartsOption } from 'echarts';
 
 const Trend = memo(function Trend(props: { data: number[]; color: string }) {
-  const option: EChartsOption = {
-    animation: false,
-    grid: { top: 2, bottom: 2, left: 1, right: 1 },
-    xAxis: { type: 'category', show: false, boundaryGap: false },
-    yAxis: { type: 'value', show: false },
-    series: [
-      {
-        type: 'line',
-        silent: true,
-        showSymbol: false,
-        data: props.data,
-        lineStyle: { width: 2, color: props.color },
-      },
-    ],
-  };
+  const option: EChartsOption = useMemo(
+    () => ({
+      animation: true,
+      animationDuration: 800,
+      animationEasing: 'cubicOut',
+      animationDurationUpdate: 500,
+      animationEasingUpdate: 'cubicInOut',
+      grid: { top: 2, bottom: 2, left: 1, right: 1 },
+      xAxis: { type: 'category', show: false, boundaryGap: false },
+      yAxis: { type: 'value', show: false },
+      series: [
+        {
+          type: 'line',
+          silent: true,
+          smooth: 0.3,
+          showSymbol: false,
+          data: props.data,
+          lineStyle: {
+            width: 2,
+            color: props.color,
+            cap: 'round',
+            join: 'round',
+          },
+          areaStyle: { color: props.color, opacity: 0.1 },
+        },
+      ],
+    }),
+    [props.data, props.color],
+  );
   return <LazyDashboardChart option={option} />;
 });
 

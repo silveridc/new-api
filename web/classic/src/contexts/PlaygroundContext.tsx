@@ -61,11 +61,7 @@ export const PlaygroundProvider = ({
 }: React.PropsWithChildren<{
   value: PlaygroundContextValue;
 }>): React.ReactElement => {
-  return (
-    <PlaygroundContext.Provider value={value}>
-      {children}
-    </PlaygroundContext.Provider>
-  );
+  return <PlaygroundContext value={value}>{children}</PlaygroundContext>;
 };
 
 export default PlaygroundContext;

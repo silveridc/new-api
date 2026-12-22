@@ -17,9 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import i18next from 'i18next';
+import { I18nextProvider } from 'react-i18next';
+import { MemoryRouter } from 'react-router-dom';
 import { getInstanceByDom } from 'echarts/core';
 import {
   aggregateDataByTimeAndModel,
@@ -27,6 +37,7 @@ import {
 } from '../../../helpers/dashboard';
 import { buildDashboardOption } from '../../../hooks/dashboard/chart-options';
 import DashboardChart from '../DashboardChart';
+import StatsCards from '../StatsCards';
 
 const i18n = i18next.createInstance();
 void i18n.init({ lng: 'zh-CN', resources: {}, initAsync: false });
@@ -56,9 +67,27 @@ function modelChart(tab: string, data = rows, mobile = false) {
   return chart;
 }
 
+const originalRangeRect = Object.getOwnPropertyDescriptor(
+  Range.prototype,
+  'getBoundingClientRect',
+);
+
 beforeEach(() => {
   localStorage.setItem('quota_per_unit', '1000');
   localStorage.setItem('quota_display_type', 'USD');
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    writable: true,
+    value: () => new DOMRect(0, 0, 100, 20),
+  });
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(368);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -67,10 +96,21 @@ beforeEach(() => {
 afterEach(() => {
   localStorage.removeItem('quota_per_unit');
   localStorage.removeItem('quota_display_type');
+  vi.unstubAllGlobals();
+});
+
+afterAll(() => {
+  if (originalRangeRect)
+    Object.defineProperty(
+      Range.prototype,
+      'getBoundingClientRect',
+      originalRangeRect,
+    );
+  else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
 });
 
 describe('Dashboard charts', () => {
-  it('sorts the tooltip by quota and formats the total before rounding individual amounts', () => {
+  it('sorts the HTML tooltip by quota, escapes series names, and formats total before rounding', () => {
     const { tooltip } = modelChart('1').option;
     if (
       !tooltip ||
@@ -79,12 +119,23 @@ describe('Dashboard charts', () => {
     ) {
       throw new Error('Missing axis tooltip');
     }
+    expect(tooltip.renderMode).toBe('html');
     const points = [
-      { name: '10:00', seriesName: 'a', value: 5 },
-      { name: '10:00', seriesName: 'b', value: 20 },
+      { name: '10:00', seriesName: 'a', value: 5, color: '#111' },
+      { name: '10:00', seriesName: 'b<script>', value: 20, color: '#222' },
     ] as Parameters<typeof tooltip.formatter>[0];
-    expect(tooltip.formatter(points, '', () => {})).toBe(
-      '10:00\n总计：$0.0250\nb：$0.0200\na：$0.0050',
+    const formatted = tooltip.formatter(points, '', () => {});
+    if (typeof formatted !== 'string') {
+      throw new Error('Expected an HTML tooltip string');
+    }
+    expect(formatted).toContain('10:00');
+    expect(formatted).toContain('总计：$0.0250');
+    expect(formatted).toContain('b&lt;script&gt;');
+    expect(formatted).not.toContain('<script>');
+    expect(formatted).toContain('$0.0200');
+    expect(formatted).toContain('$0.0050');
+    expect(formatted.indexOf('$0.0200')).toBeLessThan(
+      formatted.indexOf('$0.0050'),
     );
   });
 
@@ -161,5 +212,89 @@ describe('Dashboard charts', () => {
     expect(
       buildDashboardOption('5', undefined, undefined, false, i18n.t),
     ).toBeUndefined();
+  });
+
+  it('enables smooth animations and VChart-style visual polish across dashboard charts', () => {
+    const line = modelChart('2');
+    expect(line.option).toMatchObject({
+      animation: true,
+      animationThreshold: 5000,
+      animationEasing: 'cubicOut',
+    });
+    expect(line.option.animationDuration).toBeGreaterThanOrEqual(800);
+    expect(line.option.series).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'line', smooth: 0.3 }),
+      ]),
+    );
+
+    const pie = modelChart('3');
+    expect(pie.option.legend).toMatchObject({
+      orient: 'vertical',
+      left: 8,
+      top: 'middle',
+    });
+    expect(pie.option.series).toMatchObject([
+      {
+        type: 'pie',
+        padAngle: 1.5,
+        animationType: 'expansion',
+        emphasis: { scale: true },
+      },
+    ]);
+
+    const rank = modelChart('4');
+    expect(rank.option.series).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'bar',
+          itemStyle: { borderRadius: [6, 6, 0, 0] },
+        }),
+      ]),
+    );
+  });
+
+  it('renders StatsCards trend sparklines with smooth curve animation enabled', async () => {
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <StatsCards
+            loading={false}
+            CARD_PROPS={{}}
+            groupedStatsData={[
+              {
+                title: '使用统计',
+                color: 'bg-green-50',
+                items: [
+                  {
+                    title: '统计次数',
+                    value: 42,
+                    icon: <span>icon</span>,
+                    avatarColor: 'cyan',
+                    trendData: [1, 3, 2, 5],
+                    trendColor: '#06b6d4',
+                  },
+                ],
+              },
+            ]}
+          />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+
+    const sparklineHost = await waitFor(() => {
+      const host = Array.from(container.querySelectorAll('div')).find((node) =>
+        Boolean(getInstanceByDom(node)),
+      );
+      if (!host) throw new Error('Sparkline chart not mounted yet');
+      return host;
+    });
+    const option = getInstanceByDom(sparklineHost)?.getOption();
+    expect(option).toMatchObject({
+      animation: true,
+      animationThreshold: 5000,
+      animationEasing: 'cubicOut',
+      series: [{ type: 'line', smooth: 0.3, data: [1, 3, 2, 5] }],
+    });
   });
 });

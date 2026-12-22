@@ -57,8 +57,7 @@ import {
 } from '@douyinfe/semi-ui';
 import Title from '@douyinfe/semi-ui/lib/es/typography/title';
 import Text from '@douyinfe/semi-ui/lib/es/typography/text';
-import TelegramLoginButton from 'react-telegram-login';
-import type { TelegramLoginUser } from 'react-telegram-login';
+
 import type { Profile } from '../../types/auth';
 import type { StatusOAuthProvider } from '../../types/status';
 import type {
@@ -84,7 +83,8 @@ import WeChatIcon from '../common/logo/WeChatIcon';
 import LinuxDoIcon from '../common/logo/LinuxDoIcon';
 import TwoFAVerification from './TwoFAVerification';
 import { useTranslation } from 'react-i18next';
-import { SiDiscord } from 'react-icons/si';
+import { SiDiscord, SiTelegram } from 'react-icons/si';
+import { onTelegramOAuthClicked } from '../../helpers/api';
 
 const LoginForm = (): React.JSX.Element => {
   const navigate = useNavigate();
@@ -114,7 +114,7 @@ const LoginForm = (): React.JSX.Element => {
       window.location.assign(target);
       return;
     }
-    navigate('/console');
+    void navigate('/console');
   };
   const [, userDispatch] = useContext(UserContext);
   const [statusState] = useContext(StatusContext);
@@ -312,47 +312,21 @@ const LoginForm = (): React.JSX.Element => {
   }
 
   // 添加Telegram登录处理函数
-  const onTelegramLoginClicked = async (
-    response: TelegramLoginUser,
-  ): Promise<void> => {
+  const [telegramLoading, setTelegramLoading] = useState(false);
+  const onTelegramLoginClicked = async (): Promise<void> => {
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
-    const fields = [
-      'id',
-      'first_name',
-      'last_name',
-      'username',
-      'photo_url',
-      'auth_date',
-      'hash',
-      'lang',
-    ] as const;
-    const params: Record<string, string | number> = {};
-    fields.forEach((field) => {
-      if (response[field]) {
-        params[field] = response[field];
-      }
-    });
+    setTelegramLoading(true);
     try {
-      const res = await API.get(`/api/oauth/telegram/login`, { params });
-      const { success, message, data } = readApiBody(res.data);
-      if (success) {
-        const user = applyAuthBundle(data);
-        if (!user) throw new Error('登录响应无效');
-        userDispatch({ type: 'login', payload: user });
-        storeUserProfile(user);
-        setUserData(user);
-        navigateAfterLogin();
-      } else {
-        showError(message);
-      }
+      await onTelegramOAuthClicked({ shouldLogout: true });
     } catch {
-      showError('登录失败，请重试');
+      showError(t('Telegram authorization failed. Please try again.'));
+    } finally {
+      setTelegramLoading(false);
     }
   };
-
   // 包装的GitHub登录点击处理
   const handleGitHubClick = () => {
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
@@ -527,7 +501,7 @@ const LoginForm = (): React.JSX.Element => {
   // 包装的重置密码点击处理
   const handleResetPasswordClick = () => {
     setResetPasswordLoading(true);
-    navigate('/reset');
+    void navigate('/reset');
     setResetPasswordLoading(false);
   };
 
@@ -677,14 +651,17 @@ const LoginForm = (): React.JSX.Element => {
                   ))}
 
                 {status.telegram_oauth && (
-                  <div className='flex justify-center my-2'>
-                    <TelegramLoginButton
-                      dataOnauth={(response) => {
-                        void onTelegramLoginClicked(response);
-                      }}
-                      botName={status.telegram_bot_name || ''}
-                    />
-                  </div>
+                  <Button
+                    theme='outline'
+                    type='tertiary'
+                    className='w-full h-12 flex items-center justify-center !rounded-full border border-gray-200 hover:bg-gray-50 transition-colors'
+                    icon={<SiTelegram size={20} />}
+                    loading={telegramLoading}
+                    disabled={telegramLoading}
+                    onClick={() => void onTelegramLoginClicked()}
+                  >
+                    {t('使用 {{name}} 继续', { name: 'Telegram' })}
+                  </Button>
                 )}
 
                 {status.passkey_login && passkeySupported && (

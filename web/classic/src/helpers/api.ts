@@ -185,9 +185,14 @@ export const processGroupsData = (
   return groupOptions;
 };
 
-export async function getOAuthState(
+export interface OAuthFlow {
+  flow_token: string;
+  authorization_url?: string;
+}
+
+export async function getOAuthFlow(
   options: OAuthStateOptions = {},
-): Promise<string> {
+): Promise<OAuthFlow | null> {
   const {
     intent = options.shouldLogout ? 'login' : 'bind',
     provider = '',
@@ -214,7 +219,7 @@ export async function getOAuthState(
     requestConfig,
   );
   const body = response.data;
-  if (!body || typeof body !== 'object') return '';
+  if (!body || typeof body !== 'object') return null;
   if ('success' in body && body.success) {
     const data = 'data' in body ? body.data : undefined;
     if (
@@ -222,18 +227,48 @@ export async function getOAuthState(
       typeof data === 'object' &&
       'flow_token' in data &&
       typeof data.flow_token === 'string'
-    )
-      return data.flow_token;
-    return typeof data === 'string' ? data : '';
+    ) {
+      if (provider === 'telegram') {
+        if (
+          !('authorization_url' in data) ||
+          typeof data.authorization_url !== 'string'
+        )
+          throw new Error('Telegram authorization failed. Please try again.');
+        const url = new URL(data.authorization_url);
+        if (
+          url.origin !== 'https://oauth.telegram.org' ||
+          url.pathname !== '/auth' ||
+          url.username ||
+          url.password ||
+          url.searchParams.get('state') !== data.flow_token ||
+          url.searchParams.get('response_type') !== 'code' ||
+          url.searchParams.get('code_challenge_method') !== 'S256' ||
+          !url.searchParams.get('code_challenge')
+        )
+          throw new Error('Telegram authorization failed. Please try again.');
+        return {
+          flow_token: data.flow_token,
+          authorization_url: url.toString(),
+        };
+      }
+      return { flow_token: data.flow_token };
+    }
+    return typeof data === 'string' ? { flow_token: data } : null;
   }
   showError('message' in body ? body.message : undefined);
-  return '';
+  return null;
 }
 
-async function prepareOAuthState(
-  provider: string,
+export async function getOAuthState(
   options: OAuthStateOptions = {},
 ): Promise<string> {
+  return (await getOAuthFlow(options))?.flow_token || '';
+}
+
+async function prepareOAuthFlow(
+  provider: string,
+  options: OAuthStateOptions = {},
+): Promise<OAuthFlow | null> {
   const { shouldLogout = false, intent = 'login' } = options;
   if (shouldLogout) {
     try {
@@ -246,7 +281,21 @@ async function prepareOAuthState(
     }
     clearAuth();
   }
-  return getOAuthState({ ...options, provider, intent });
+  return getOAuthFlow({ ...options, provider, intent });
+}
+
+async function prepareOAuthState(
+  provider: string,
+  options: OAuthStateOptions = {},
+): Promise<string> {
+  return (await prepareOAuthFlow(provider, options))?.flow_token || '';
+}
+
+export async function onTelegramOAuthClicked(
+  options: OAuthStateOptions = {},
+): Promise<void> {
+  const flow = await prepareOAuthFlow('telegram', options);
+  if (flow?.authorization_url) redirectToOAuthUrl(flow.authorization_url);
 }
 
 export async function onDiscordOAuthClicked(
